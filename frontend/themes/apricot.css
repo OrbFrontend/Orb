@@ -160,7 +160,20 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .modal, .modal-crop { background: var(--bg-surface) !important; border: 2px solid var(--ink) !important;
   border-radius: 18px !important; box-shadow: var(--shadow-pop) !important; }
 .modal h2, .modal h3 { color: var(--apricot-deep) !important; }
-.tab.active { color: var(--accent) !important; border-bottom-color: var(--mint-deep) !important; }
+.tabs, .tab-row, .lb-tabs { gap: 0 !important; border-bottom: none !important; padding-top: 6px !important;
+  filter: drop-shadow(3px 3px 0 var(--shadow-ink)); }
+.tab, .tab-button, .lb-tab { position: relative; margin: 0 0 0 -2px !important; padding: 7px 14px !important;
+  background: var(--bg-elevated) !important; border: 2px solid var(--ink) !important; border-radius: 0 !important;
+  color: var(--ink) !important; font-weight: 700 !important; text-transform: none !important;
+  letter-spacing: 0 !important; box-shadow: none !important; }
+.tab:first-child, .tab-button:first-child, .lb-tab:first-child { margin-left: 0 !important;
+  border-radius: 10px 0 0 10px !important; }
+.tab:last-child, .tab-button:last-child, .lb-tab:last-child { border-radius: 0 10px 10px 0 !important; }
+.tab:not(.active):hover, .tab-button:not(.tab-button-active):hover, .lb-tab:not(.active):hover {
+  background: var(--bg-hover) !important; }
+.tab.active, .tab-button.tab-button-active, .lb-tab.active { z-index: 1; margin-top: -6px !important;
+  padding-top: 13px !important; padding-bottom: 9px !important; border-bottom-width: 0 !important;
+  border-radius: 10px 10px 0 0 !important; background: #fffaf1 !important; }
 #doc-help pre { background: var(--bg-deep) !important; border: 2px solid var(--ink) !important;
   border-radius: 12px !important; color: #5c4a3c !important; }
 #doc-editor-scroll { background: transparent !important; }
