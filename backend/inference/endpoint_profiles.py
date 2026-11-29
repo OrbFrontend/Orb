@@ -273,6 +273,9 @@ def _is_tool_choice_auto_only(status: int, text: str) -> bool:
 
 
 _THINKING_REFUSAL_RE = re.compile(r"thinking (?:budget|level)\b.*\bnot supported")
+_REASONING_MANDATORY_RE = re.compile(
+    r"mandatory|reasoning(?: is|_is)?[ _]required|(?:cannot|can ?not|can't|unable to|not support\w*|not allow\w*)\s+(?:be\s+)?disabl"
+)
 
 
 def _is_reasoning_effort_rejected(status: int, text: str) -> bool:
@@ -308,16 +311,22 @@ def _settle_effort(body: dict, refused: set[str]) -> str | None:
     return f"reasoning_effort {original!r} -> {effort!r}"
 
 
-def _disables_reasoning(body: Mapping[str, Any]) -> bool:
-    """Whether the body's ``reasoning`` object turns reasoning off."""
+def _reasoning_off_switches(body: Mapping[str, Any]) -> list[str]:
+    """Return the body's top-level objects that turn reasoning off."""
+    switches: list[str] = []
     reasoning = body.get("reasoning")
-    return isinstance(reasoning, Mapping) and (reasoning.get("enabled") is False or reasoning.get("effort") == "none")
+    if isinstance(reasoning, Mapping) and (reasoning.get("enabled") is False or reasoning.get("effort") == "none"):
+        switches.append("reasoning")
+    thinking = body.get("thinking")
+    if isinstance(thinking, Mapping) and thinking.get("type") == "disabled":
+        switches.append("thinking")
+    return switches
 
 
 def _is_reasoning_mandatory(status: int, text: str) -> bool:
     """Return True when the body says reasoning cannot be turned off here."""
     low = text.lower()
-    return status == 400 and "reasoning" in low and ("cannot be disabled" in low or "mandatory" in low)
+    return status == 400 and "reasoning" in low and _REASONING_MANDATORY_RE.search(low) is not None
 
 
 def _drop_replay_fields(body: dict, fields: set[str]) -> list[str]:
@@ -437,9 +446,11 @@ def prepare_request_body(endpoint_url: str, model: str, body: dict, route: Endpo
     if settled:
         actions.append(f"{settled} (session-learned unsupported)")
 
-    if facts.reasoning_mandatory and _disables_reasoning(body):
-        body.pop("reasoning")
-        actions.append("reasoning-off object dropped (session-learned: this endpoint always reasons)")
+    switches = _reasoning_off_switches(body) if facts.reasoning_mandatory else []
+    for key in switches:
+        body.pop(key)
+    if switches:
+        actions.append(f"reasoning-off {switches} dropped (session-learned: this endpoint always reasons)")
 
     if facts.replay_refused:
         dropped = _drop_replay_fields(body, facts.replay_refused)
@@ -504,10 +515,12 @@ def recover_from_error(endpoint_url: str, model: str, body: dict, status: int, t
             facts.effort_suspected = "none"
             settled = _settle_effort(body, facts.effort_refused | {"none"})
             return f"Model {model} answered reasoning_effort='none' with a bare 400; {settled}, retrying."
-    if _disables_reasoning(body) and _is_reasoning_mandatory(status, text):
+    switches = _reasoning_off_switches(body)
+    if switches and _is_reasoning_mandatory(status, text):
         facts.reasoning_mandatory = True
-        body.pop("reasoning")
-        return f"Model {model} always reasons and refused a reasoning-off request; retrying without that switch."
+        for key in switches:
+            body.pop(key)
+        return f"Model {model} always reasons and refused a reasoning-off request; retrying without {switches}."
     refused = _refused_replay_fields(body, status, text)
     if refused:
         facts.replay_refused.update(refused)

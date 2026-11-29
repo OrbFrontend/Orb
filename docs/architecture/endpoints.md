@@ -115,11 +115,13 @@ per-provider list.
 
 An endpoint that always reasons refuses a request that turns reasoning off:
 OpenRouter answers "Reasoning is mandatory for this endpoint and cannot be
-disabled" to a disabling `reasoning` object, and takes the `thinking` and
-template-kwarg off switches beside it. Orb then drops that object from every
-reasoning-off call to the same URL and model for the session, and the call
-runs, reasoning. A reasoning-on call keeps its `reasoning` object, and the
-effort level in it.
+disabled", NanoGPT "does not support disabling reasoning" or
+`reasoning_required`. A refusal that names reasoning as mandatory, required, or
+not able to be disabled counts. Some refuse the disabling `reasoning` object
+alone, others the `thinking: {type: "disabled"}` beside it too; both take the
+template-kwarg switch. Orb then drops both objects from every reasoning-off call
+to the same URL and model for the session, and the call runs, reasoning. A
+reasoning-on call keeps its `reasoning` object, and the effort level in it.
 
 A 401 or 403 can trigger one alternate native/Bearer auth attempt for a Messages
 route or an ambiguous route. An explicit OpenAI resource only retries when the

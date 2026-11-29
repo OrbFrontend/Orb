@@ -8,6 +8,7 @@ from typing import Any, TypedDict
 from ...core import agent_lane_cut_off
 from ...core.settings import Settings
 from ...inference import BRACES, LLMClient, ReplyCutOff, forced_draft, normalize
+from ...prompting import PassReasoning
 
 _PROFILE_TOOL_NAME = "draft_public_profile"
 
@@ -167,14 +168,14 @@ def _build_scene_message(
     return "\n\n".join(parts)
 
 
-async def _draft(client: LLMClient, model: str, system: str, user: str, settings: Settings) -> PublicProfileDraft:
+async def _draft(
+    client: LLMClient, model: str, system: str, user: str, settings: Settings, reasoning: PassReasoning
+) -> PublicProfileDraft:
     """One forced ``draft_public_profile`` call, drained and contract-checked.
 
     ``LLMCallError`` propagates untouched -- it already carries the provider's own
     sentence, and the routes turn it into a 502 verbatim.
     """
-    # Thinking pinned off, not left to the endpoint's default. The whole answer is two phrases under 30 words each, and
-    # reasoning is spent from the same budget, so a thinking model left unpinned only adds latency and cost.
     try:
         args = await forced_draft(
             client,
@@ -183,7 +184,8 @@ async def _draft(client: LLMClient, model: str, system: str, user: str, settings
             user=user,
             tool=DRAFT_PROFILE_TOOL,
             settings=settings,
-            reasoning_on=False,
+            reasoning_on=reasoning.on,
+            reasoning_prefill=reasoning.prefill,
         )
     except ReplyCutOff:
         raise ProfileDraftUnavailable(agent_lane_cut_off(settings)) from None
@@ -195,10 +197,10 @@ async def _draft(client: LLMClient, model: str, system: str, user: str, settings
 
 
 async def draft_card_profile(
-    client: LLMClient, model: str, card: Mapping[str, Any], *, settings: Settings
+    client: LLMClient, model: str, card: Mapping[str, Any], *, settings: Settings, reasoning: PassReasoning
 ) -> PublicProfileDraft:
     """Draft the card-level public profile for *card*. Never persists."""
-    return await _draft(client, model, CARD_SYSTEM_PROMPT, build_card_message(card), settings)
+    return await _draft(client, model, CARD_SYSTEM_PROMPT, build_card_message(card), settings, reasoning)
 
 
 async def draft_scene_profile(
@@ -207,6 +209,7 @@ async def draft_scene_profile(
     card: Mapping[str, Any],
     *,
     settings: Settings,
+    reasoning: PassReasoning,
     display_name: str = "",
     cast_names: Sequence[str] = (),
     premise: str = "",
@@ -225,4 +228,4 @@ async def draft_scene_profile(
         card_profile=card_profile,
         omitted_cast=omitted_cast,
     )
-    return await _draft(client, model, SCENE_SYSTEM_PROMPT, message, settings)
+    return await _draft(client, model, SCENE_SYSTEM_PROMPT, message, settings, reasoning)

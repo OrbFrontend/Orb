@@ -75,6 +75,7 @@ from ..prompting import char_context as _char_context
 from ..prompting import conversation_macro_seed as _conversation_macro_seed
 from ..prompting import conversation_sections as _conversation_sections
 from ..prompting import macro_identity as _macro_identity
+from ..prompting import pass_reasoning
 from ..prompting import persona_macros as _persona_macros
 from ..prompting import resolve_persona_id as _resolve_persona_id
 from ..prompting.lorebook import compute_constant_lorebook_block as _compute_constant_lorebook_block
@@ -196,6 +197,7 @@ __all__ = [
     "strip_protected_markup",
     "strip_quotes",
     "forced_tool_call",
+    "pass_reasoning",
     "build_targets",
     "format_numbered_report",
     "format_report",

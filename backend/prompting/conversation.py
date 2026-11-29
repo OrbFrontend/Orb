@@ -7,7 +7,7 @@ these functions, so an off-turn prefix cannot drift from the turn's (KV cache pr
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple, TypeAlias
 
 from ..core import Macros, TurnCast, card_description, card_personality, fill_original
 from ..core.prompt_layout import LayoutBlock, main_prompt_text
@@ -21,6 +21,26 @@ def resolve_persona_id(conv: Mapping[str, Any], card: Mapping[str, Any] | None, 
     Priority: conversation pin -> character-card pin -> global active persona.
     """
     return conv.get("persona_lock_id") or (card.get("persona_lock_id") if card else None) or settings.get("active_persona_id")
+
+
+PassName: TypeAlias = Literal["director", "writer", "editor"]
+
+
+class PassReasoning(NamedTuple):
+    on: bool
+    prefill: str
+
+
+def pass_reasoning(settings: Settings, pass_name: PassName, macros: Macros) -> PassReasoning:
+    """The Inspector's reasoning toggle and prefill for *pass_name*, for every call doing that pass's work on any lane.
+
+    The prefill resolves at ``prefill:<pass>``, so {{random}}/{{roll}} pin per conversation like fragment text.
+    """
+    raw = str((settings.get("reasoning_prefill_passes") or {}).get(pass_name) or "")
+    return PassReasoning(
+        on=bool((settings.get("reasoning_enabled_passes") or {}).get(pass_name, False)),
+        prefill=macros.at(f"prefill:{pass_name}").resolve_message(raw) if raw else "",
+    )
 
 
 def conversation_macro_seed(conv: Mapping[str, Any]) -> str:

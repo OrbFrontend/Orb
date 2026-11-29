@@ -141,7 +141,7 @@ async def state_step(
     reply_text: str | None = None,
     writer_request: Sequence[ChatMessage] = (),
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:

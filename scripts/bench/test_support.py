@@ -53,7 +53,13 @@ async def test_auditor_matches_actual_editor(draft, history, user):
     events = [
         event
         async for event in editor_pass(
-            client, base, user, draft, {**DEFAULT_SETTINGS, "editor_audit_toggles": DEFAULT_TOGGLES}, PHRASE_BANK
+            client,
+            base,
+            user,
+            draft,
+            {**DEFAULT_SETTINGS, "editor_audit_toggles": DEFAULT_TOGGLES},
+            PHRASE_BANK,
+            reasoning_on=False,
         )
     ]
     done = events[-1]

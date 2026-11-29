@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator
 from .. import database as db
 from ..core.settings import Settings
 from ..features.cards import SHEET_TOOL_NAME, SheetUpdateUnavailable, build_exchange_transcript, propose_sheet_update
+from ..prompting import PassReasoning
 from .events import CoreTurnEvent
 from .failures import STAGE_AFTER_REPLY, step_failure_warning
 from .state import PipelineConfig, SheetUpdateTurn, TurnState
@@ -87,7 +88,13 @@ async def sheet_update_stage(
             continue
         try:
             update = await propose_sheet_update(
-                client, model, member_name=member.name, sheet=carried, transcript=transcript, settings=settings
+                client,
+                model,
+                member_name=member.name,
+                sheet=carried,
+                transcript=transcript,
+                settings=settings,
+                reasoning=PassReasoning(cfg.editor_reasoning_on, cfg.editor_reasoning_prefill),
             )
         except SheetUpdateUnavailable as exc:
             logger.info("Sheet update for %s produced nothing usable: %s", member.name, exc)

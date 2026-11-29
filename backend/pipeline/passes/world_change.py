@@ -52,7 +52,7 @@ async def world_change_step(
     original_user_message: str = "",
     exchange_text: str = "",
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Make one forced proposal call over all opted-in Worlds.

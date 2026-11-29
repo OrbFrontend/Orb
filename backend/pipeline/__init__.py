@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from .context import load_pipeline_context, offturn_config, resolve_card_and_persona, resolve_judge_config
+from .context import (
+    card_macros,
+    conversation_turn_macros,
+    load_pipeline_context,
+    offturn_config,
+    resolve_card_and_persona,
+    resolve_judge_config,
+)
 from .context_size import estimate_context_size
 from .entrypoints import (
     handle_continue_reply,

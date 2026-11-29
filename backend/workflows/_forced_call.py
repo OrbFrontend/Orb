@@ -81,7 +81,8 @@ async def forced_tool_call(
     kv_tracker: KVCacheTracker | None = None,
     cache_shape: str = "",
     model_name: str | None = None,
-    reasoning_on: bool = True,
+    reasoning_on: bool,
+    reasoning_prefill: str = "",
     tools_in_prompt: bool = True,
     call_id: str | None = None,
     raise_errors: bool = False,
@@ -95,7 +96,7 @@ async def forced_tool_call(
     tool = require_tool(tool_name)
     schema = tool["schema"]
     resolved_model = model_name or settings["model_name"]
-    reasoning_params = reasoning_cfg(reasoning_on)
+    reasoning_params = reasoning_cfg(reasoning_on, reasoning_prefill)
     samplers = agent_lane_params(settings)
     # Agent-lane calls render text-mode prompts the way the turn's passes on that lane do.
     template_thinking = lane_template_thinking(

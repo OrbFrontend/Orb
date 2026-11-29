@@ -59,6 +59,8 @@ from ...features.cards import expressions as card_expressions
 from ...features.cards import parsing as tavern_cards
 from ...features.lorebook import lorebook_to_book, normalise_lorebook_entry, project_lorebook_view
 from ...inference import agent_lane_from_settings, client_from_settings
+from ...pipeline import card_macros
+from ...prompting import pass_reasoning
 from ..deps import cached_image_response, idle_chats_guard, image_not_modified, profile_draft_failures, rows_response
 from ..schemas import (
     AvatarFocusUpdate,
@@ -251,7 +253,8 @@ async def api_generate_public_profile(card_id: str):
     client = client_from_settings(settings)
     agent_client, model = agent_lane_from_settings(settings, writer_client=client)
     with profile_draft_failures(f"Public-profile generation for card {scrub_log(card_id)!r}"):
-        return await draft_card_profile(agent_client, model or "", card, settings=settings)
+        reasoning = pass_reasoning(settings, "director", await card_macros(card, settings))
+        return await draft_card_profile(agent_client, model or "", card, settings=settings, reasoning=reasoning)
 
 
 @router.put("/api/characters/{card_id}/public-profile")

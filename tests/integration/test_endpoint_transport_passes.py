@@ -375,6 +375,37 @@ async def test_googles_bare_400_is_learned_as_a_none_refusal_only_once_the_stepp
     assert efforts == ["none", "minimal", "none", "none", "none", "minimal", "minimal"]
 
 
+async def test_an_always_reasoning_model_learns_to_drop_every_reasoning_off_switch():
+    """Measured on NanoGPT 2026-11-29: Muse Spark refuses ``reasoning.enabled=false`` and ``thinking.type=disabled`` alike, with
+    "does not support disabling reasoning"; the call goes through once both are gone."""
+    from backend.inference.client import reasoning_cfg
+
+    LEDGER.reset()
+    transport = _ScriptedTransport(
+        [
+            _Refusal("Muse Spark does not support disabling reasoning. Use reasoning.exclude=true to hide reasoning output."),
+            _openai_text(),
+            _openai_text(),
+        ]
+    )
+    client = LLMClient("https://nano-gpt.com/api/v1", "secret")
+
+    async def run() -> None:
+        async for _ in client.complete(
+            [{"role": "user", "content": "turn"}], "muse-test", max_tokens=100, **reasoning_cfg(False)
+        ):
+            pass
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        await run()
+        await run()
+
+    bodies = [request["body"] for request in transport.requests]
+    assert len(bodies) == 3
+    assert {"reasoning", "thinking"} <= bodies[0].keys()
+    assert not any({"reasoning", "thinking"} & body.keys() for body in bodies[1:])
+
+
 async def test_a_route_probed_onto_googles_surface_gets_its_dialect_on_the_first_call():
     """The dialect follows the route being called, not the configured URL, so the call that discovers the route already speaks
     it instead of sending the reasoning fields that surface refuses by name."""

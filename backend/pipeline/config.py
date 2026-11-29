@@ -9,6 +9,7 @@ from ..core import REPLY_EDIT_FIELD_TYPES, STATE_FIELD_TYPE, ChatMessage, Macros
 from ..core.settings import Settings
 from ..database.models import PhraseGroup
 from ..inference import CachedBase, LLMClient, lane_template_thinking
+from ..prompting import pass_reasoning
 from ..prompting.tool_catalog import enabled_schemas
 from ..prompting.tool_schemas import build_state_tool
 from ..workflows.enablement import disabled_workflow_tool_names
@@ -45,14 +46,9 @@ def resolve_pipeline_config(
 
     agent_on = agent_enabled(settings)
     reasoning_passes = settings.get("reasoning_enabled_passes") or {}
-    prefills = settings.get("reasoning_prefill_passes") or {}
-
-    def _prefill(key: str) -> str:
-        # Seeded by conversation and pass, so {{random}}/{{roll}} pin per conversation exactly like fragment text -- the tail
-        # stays byte-stable turn over turn.
-        raw = str(prefills.get(key) or "")
-        return macros.at(f"prefill:{key}").resolve_message(raw) if raw else ""
-
+    director = pass_reasoning(settings, "director", macros)
+    writer = pass_reasoning(settings, "writer", macros)
+    editor = pass_reasoning(settings, "editor", macros)
     audit_enabled = agent_on and bool(enabled_tools.get("editor_apply_patch", False)) and phrase_bank is not None
     length_guard: LengthGuard | None = resolve_length_guard(settings, agent_on)
 
@@ -98,12 +94,12 @@ def resolve_pipeline_config(
         agent_on=agent_on,
         enabled_tools=enabled_tools,
         active_tools=active_tools,
-        director_reasoning_on=bool(reasoning_passes.get("director", False)),
-        writer_reasoning_on=bool(reasoning_passes.get("writer", False)),
-        editor_reasoning_on=bool(reasoning_passes.get("editor", False)),
-        director_reasoning_prefill=_prefill("director"),
-        writer_reasoning_prefill=_prefill("writer"),
-        editor_reasoning_prefill=_prefill("editor"),
+        director_reasoning_on=director.on,
+        writer_reasoning_on=writer.on,
+        editor_reasoning_on=editor.on,
+        director_reasoning_prefill=director.prefill,
+        writer_reasoning_prefill=writer.prefill,
+        editor_reasoning_prefill=editor.prefill,
         audit_enabled=audit_enabled,
         length_guard=length_guard,
         do_edit=audit_enabled or length_guard is not None,

@@ -11,10 +11,12 @@ from ..toolkit import (
     AxisStyle,
     PostCtx,
     PostEvent,
+    conversation_macros,
     forced_tool_call,
     get_workflow_config,
     local_feature_ready,
     markup_axes,
+    pass_reasoning,
 )
 from . import capture
 from .config import (
@@ -88,6 +90,7 @@ async def _voice_rewrite(ctx: PostCtx, text: str, phrases: list[str], reference:
     if reference:
         instruction += _REFERENCE.format(reference=reference)
     instruction += _PASSAGE.format(draft=text)
+    reasoning = pass_reasoning(ctx.settings, "editor", await conversation_macros(ctx.conversation_id, ctx.settings))
     args: dict = {}
     async for event in forced_tool_call(
         client=ctx.agent_client or ctx.client,
@@ -100,7 +103,8 @@ async def _voice_rewrite(ctx: PostCtx, text: str, phrases: list[str], reference:
         enabled_tools=None,
         kv_tracker=ctx.kv_tracker,
         cache_shape="format_consistency:voice_rewrite",
-        reasoning_on=False,
+        reasoning_on=reasoning.on,
+        reasoning_prefill=reasoning.prefill,
     ):
         if event.get("type") == "result" and isinstance(event.get("args"), dict):
             args = event["args"]

@@ -114,7 +114,7 @@ async def _forced_edit_call(
     writer_request: Sequence[ChatMessage],
     tool_choice: dict,
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """One Editor call over *draft*, forced to the tool *tool_choice* names, that extends the Writer's prefix; the reply lands
@@ -163,7 +163,7 @@ async def reply_edit_step(
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
@@ -281,7 +281,7 @@ async def subject_fixation_step(
     *,
     writer_request: Sequence[ChatMessage],
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Tag *draft*; flag subjects every recent reply in *history* (newest first) also had, and ask the pair comparer whether

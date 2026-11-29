@@ -55,7 +55,7 @@ async def feedback_step(
     *,
     writer_request: Sequence[ChatMessage],
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Yield call reasoning followed by one result event."""

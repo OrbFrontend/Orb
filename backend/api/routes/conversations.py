@@ -59,11 +59,13 @@ from ...features.chat_titles import name_chat, title_request
 from ...features.summarization import stream_summary, summary_request
 from ...inference import AbortToken, KVCacheTracker, agent_lane_from_settings, client_from_settings
 from ...pipeline import (
+    conversation_turn_macros,
     estimate_context_size,
     load_pipeline_context,
     offturn_config,
     remap_decision_anchors,
 )
+from ...prompting import pass_reasoning
 from ...workflows.contracts import PublicEvent
 from ..conversation_copy import checkpoint_conversation, checkpoint_title, continuation_title, copy_member_map
 from ..conversation_start import start_solo_chat
@@ -237,6 +239,7 @@ async def api_generate_scene_profile(
             model or "",
             card,
             settings=settings,
+            reasoning=pass_reasoning(settings, "director", await conversation_turn_macros(conv, settings)),
             display_name=data.display_name,
             cast_names=cast_names,
             # The premise is the server's, never the client's -- it is durable scene configuration, not modal state.

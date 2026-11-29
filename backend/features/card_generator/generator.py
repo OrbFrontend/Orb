@@ -190,7 +190,7 @@ async def generate_card(
     idea: str,
     *,
     settings: Settings,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     library_digest: str = "",
     image: Mapping[str, Any] | None = None,
 ) -> dict[str, Any]:

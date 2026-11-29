@@ -12,10 +12,10 @@ from ..core.settings import Settings
 from ..database.models import WorldRow
 from ..features.lorebook import dynamic_enabled, split_by_world
 from ..inference import CachedBase, agent_lane_from_settings, client_from_settings
-from ..prompting import conversation_macro_seed, macro_identity, persona_macros
+from ..prompting import pass_reasoning
 from ..prompting.tool_catalog import enabled_schemas
 from ..workflows.toolkit import build_offturn_prefix
-from .context import resolve_card_and_persona
+from .context import conversation_turn_macros
 from .events import CoreTurnEvent
 from .failures import STAGE_AFTER_REPLY, step_failure_warning
 from .passes.world_change import world_change_step
@@ -152,11 +152,9 @@ async def reevaluate_changeset(changeset: Mapping[str, Any]):
     if not prefix:
         raise db.OverlayStateConflict("cannot re-evaluate: the Agent context is unavailable")
 
-    card, persona = await resolve_card_and_persona(conv, settings)
-    # Same three substitutions the turn made, so the replayed exchange resolves the way it did when it was written: a group's
+    # Same substitutions the turn made, so the replayed exchange resolves the way it did when it was written: a group's
     # {{char}} is the scene title (read live, so a rename follows) and {{cast}} is its roster.
-    macro_char, cast_names = macro_identity(conv, await db.resolve_cast(conv))
-    macros, _ = persona_macros(settings, macro_char, persona, seed=conversation_macro_seed(conv), card=card, cast=cast_names)
+    macros = await conversation_turn_macros(conv, settings)
     client = client_from_settings(settings)
     agent_client, model = agent_lane_from_settings(settings, writer_client=client)
     base = CachedBase(
@@ -172,7 +170,7 @@ async def reevaluate_changeset(changeset: Mapping[str, Any]):
         resolve_trailing=macros.resolve_prompt_messages,
     )
 
-    reasoning_on = bool((settings.get("reasoning_enabled_passes") or {}).get("editor", False))
+    editor = pass_reasoning(settings, "editor", macros)
     result = None
     async for ev in world_change_step(
         agent_client,
@@ -183,7 +181,8 @@ async def reevaluate_changeset(changeset: Mapping[str, Any]):
         reply_text=assistant_msg["content"],
         writer_request=[{"role": "user", "content": user_msg["content"]}],
         exchange_text=f"{user_msg['content']}\n{assistant_msg['content']}",
-        reasoning_on=reasoning_on,
+        reasoning_on=editor.on,
+        reasoning_prefill=editor.prefill,
     ):
         if ev["type"] == "done":
             result = ev["result"]

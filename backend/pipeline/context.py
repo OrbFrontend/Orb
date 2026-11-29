@@ -262,6 +262,22 @@ async def resolve_card_and_persona(
     return card, persona
 
 
+async def conversation_turn_macros(conv: Mapping[str, Any], settings: Settings) -> Macros:
+    """The macros a turn in *conv* resolves with: its {{char}} (a group's scene title), persona, seed, card, and cast."""
+    card, persona = await resolve_card_and_persona(conv, settings)
+    macro_char, cast_names = macro_identity(conv, await db.resolve_cast(conv))
+    macros, _ = persona_macros(settings, macro_char, persona, seed=conversation_macro_seed(conv), card=card, cast=cast_names)
+    return macros
+
+
+async def card_macros(card: Mapping[str, Any], settings: Settings) -> Macros:
+    """The macros a new chat with *card* would resolve with, for a card-level call outside any conversation."""
+    persona_id = resolve_persona_id({}, card, settings)
+    persona = await db.get_user_persona(persona_id) if persona_id else None
+    macros, _ = persona_macros(settings, str(card.get("name") or ""), persona, card=card)
+    return macros
+
+
 def build_turn_prefix(
     ctx: PipelineContext,
     history: Sequence[Mapping[str, Any]],

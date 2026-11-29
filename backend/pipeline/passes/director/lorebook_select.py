@@ -54,7 +54,7 @@ async def lorebook_select_step(
     user_message: str,
     entries: Sequence[Mapping[str, object]] | None = None,
     kv_tracker=None,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Yield reasoning chunks during the call, then a single done dict.

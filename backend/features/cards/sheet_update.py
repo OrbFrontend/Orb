@@ -9,6 +9,7 @@ from typing import Any, TypedDict
 from ...core import agent_lane_cut_off
 from ...core.settings import Settings
 from ...inference import BRACES, LLMClient, ReplyCutOff, fence_quote, forced_draft, normalize
+from ...prompting import PassReasoning
 
 SHEET_TOOL_NAME = "update_character_sheet"
 
@@ -149,7 +150,14 @@ def build_update_message(*, member_name: str, sheet: str, transcript: str) -> st
 
 
 async def propose_sheet_update(
-    client: LLMClient, model: str, *, member_name: str, sheet: str, transcript: str, settings: Settings
+    client: LLMClient,
+    model: str,
+    *,
+    member_name: str,
+    sheet: str,
+    transcript: str,
+    settings: Settings,
+    reasoning: PassReasoning,
 ) -> SheetUpdate | None:
     """Drain and validate one forced sheet-update call; None means no lasting change.
 
@@ -164,9 +172,8 @@ async def propose_sheet_update(
             user=build_update_message(member_name=member_name, sheet=sheet, transcript=transcript),
             tool=UPDATE_SHEET_TOOL,
             settings=settings,
-            # Pinned off: the task is mostly copying the sheet word for word, which thinking does not help, and reasoning
-            # is spent from the same budget the restated sheet needs.
-            reasoning_on=False,
+            reasoning_on=reasoning.on,
+            reasoning_prefill=reasoning.prefill,
         )
     except ReplyCutOff:
         raise SheetUpdateUnavailable(agent_lane_cut_off(settings)) from None

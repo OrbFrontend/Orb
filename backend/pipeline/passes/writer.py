@@ -119,7 +119,7 @@ async def writer_pass(
     request: Sequence[ChatMessage],
     *,
     kv_tracker: KVCacheTracker | None = None,
-    reasoning_on: bool = True,
+    reasoning_on: bool,
     reasoning_prefill: str = "",
     text_record: TextCallRecord | None = None,
 ) -> AsyncIterator[ContentDelta | ReasoningDelta]:

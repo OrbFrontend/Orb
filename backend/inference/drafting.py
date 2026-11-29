@@ -58,7 +58,15 @@ def tool_result(call_id: str, content: str) -> ToolResultMessage:
 
 
 async def forced_draft(
-    client: LLMClient, model: str, *, system: str, user: str, tool: dict[str, Any], settings: Settings, reasoning_on: bool
+    client: LLMClient,
+    model: str,
+    *,
+    system: str,
+    user: str,
+    tool: dict[str, Any],
+    settings: Settings,
+    reasoning_on: bool,
+    reasoning_prefill: str = "",
 ) -> dict[str, Any] | None:
     """Make one forced tool call and return its arguments, or ``None`` if absent.
 
@@ -68,7 +76,14 @@ async def forced_draft(
     name = tool["function"]["name"]
     messages: list[ChatMessage] = [{"role": "system", "content": system}, {"role": "user", "content": user}]
     response = await forced_turn(
-        client, model, messages=messages, tools=[tool], forced=name, settings=settings, reasoning_on=reasoning_on
+        client,
+        model,
+        messages=messages,
+        tools=[tool],
+        forced=name,
+        settings=settings,
+        reasoning_on=reasoning_on,
+        reasoning_prefill=reasoning_prefill,
     )
     if response.get("finish_reason") == "length":
         raise ReplyCutOff
@@ -84,6 +99,7 @@ async def forced_turn(
     forced: str,
     settings: Settings,
     reasoning_on: bool,
+    reasoning_prefill: str = "",
     one_call: bool = False,
 ) -> CompletionMessage:
     """Make one forced tool call and return its complete response.
@@ -99,7 +115,7 @@ async def forced_turn(
         tool_choice={"type": "function", "function": {"name": forced}},
         **agent_lane_params(settings),
         **({"single_tool_call": True} if one_call else {}),
-        **reasoning_cfg(reasoning_on),
+        **reasoning_cfg(reasoning_on, reasoning_prefill),
     ):
         if event["type"] == "done":
             response = event.get("message") or {}

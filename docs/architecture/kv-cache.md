@@ -404,6 +404,13 @@ prompt cache restores each side on hybrid-attention models such as Qwen3.8, but
 not on sliding-window models such as Gemma 4. Keep the setting uniform when
 cross-pass reuse matters on chat endpoints.
 
+Every call reads its reasoning toggle and prefill from the Inspector through
+`pass_reasoning`, whichever lane serves it. An off-turn call takes the pass it
+stands in for: the Director for chat titles and public or scene profiles, the
+Editor for after-reply work (state, World changes, sheet updates, the voice
+rewrite), the Writer for summaries. The Assistant, auto-tagging, the card
+generator and the image prompter have toggles of their own.
+
 Templates such as Gemma 4's and Qwen3.8's render an assistant turn's reasoning
 only after the latest user message unless `preserve_thinking` is set, and GLM's
 unless `clear_thinking` is false. Without them a replayed turn loses its

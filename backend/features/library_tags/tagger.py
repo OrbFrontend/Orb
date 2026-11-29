@@ -178,7 +178,7 @@ async def tag_card(
     system: str,
     tool: dict[str, Any],
     settings: Settings,
-    reasoning_on: bool = False,
+    reasoning_on: bool,
 ) -> list[str]:
     """Tag one card without persisting the result."""
     try:

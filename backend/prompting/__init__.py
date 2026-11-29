@@ -3,10 +3,12 @@
 from .base import build_prefix, format_message_with_attachments, group_speaker_label, render_history
 from .conversation import (
     CharContext,
+    PassReasoning,
     char_context,
     chat_instructions,
     conversation_macro_seed,
     conversation_sections,
+    pass_reasoning,
     persona_macros,
     resolve_persona_id,
 )

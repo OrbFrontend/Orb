@@ -98,6 +98,37 @@ async def test_voice_rewrite_carries_no_conversation(client, llm_mock, voice_on)
     assert len(_wire(rewrite["messages"])) < len(_wire(director["messages"]))
 
 
+async def test_voice_rewrite_reasons_as_the_editor_toggle_says(client, llm_mock, voice_on):
+    """The rewrite does the Editor's work, so the Inspector's Editor toggle and prefill are what it sends, not a pinned value."""
+    cid = await _seed(client)
+    await client.put_checked(
+        "/api/settings",
+        json={
+            "reasoning_enabled_passes": {"director": False, "writer": False, "editor": True},
+            "reasoning_prefill_passes": {"editor": "{{char}} first checks"},
+        },
+    )
+    llm_mock.enqueue_director([{"id": "c1", "type": "function", "function": {"name": "direct_scene", "arguments": "{}"}}])
+    llm_mock.enqueue_writer(DRIFTING_DRAFT)
+    llm_mock.enqueue_workflow(
+        {
+            "tool_calls": [
+                {
+                    "id": "c2",
+                    "type": "function",
+                    "function": {"name": VOICE_REWRITE_TOOL_NAME, "arguments": json.dumps({"rewritten_text": REWRITTEN})},
+                }
+            ]
+        }
+    )
+
+    _ = (await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "and then?", "attachments": []})).text
+
+    params = next(c for c in llm_mock.captured if c["pass"] == "workflow")["params"]
+    assert params["reasoning"] == {"enabled": True}
+    assert params["reasoning_prefill"] == "Aria first checks"
+
+
 @pytest.mark.parametrize("manual", [False, True])
 async def test_voice_repair_runs_once_before_local_prose_rewrite(client, llm_mock, voice_on, monkeypatch, manual):
     cid = await _seed(client)
