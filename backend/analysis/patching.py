@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass, fields
-from typing import Any
+from typing import Any, TypeVar
 
 from .audit import AuditReport
 from .detectors.opening_monotony import FlaggedOpener, MonotonyResult
@@ -18,19 +18,23 @@ from .text.roleplay_segmentation import split_narration_sentences
 
 logger = logging.getLogger(__name__)
 
+_Flagged = TypeVar("_Flagged", FlaggedOpener, FlaggedTemplate)
+
 
 def _split_target_sentences(target_text: str) -> set[str]:
     """Split *target_text* into a sentence set using the same heuristic as the detectors."""
     return set(split_narration_sentences(target_text))
 
 
-def _filter_flagged_items(items, sentences: set[str], total: int, *, cls, label_field: str):
+def _filter_flagged_items(
+    items: Sequence[_Flagged], sentences: set[str], total: int, *, cls: type[_Flagged], label_field: str
+) -> list[_Flagged]:
     """Filter findings to the supplied sentences.
 
     If the original was filtered out, set ``original_listed=False``: all remaining
     sentences are repeats. Drop groups left with only their original.
     """
-    filtered = []
+    filtered: list[_Flagged] = []
     for item in items:
         kept = [s for s in item.sentences if s in sentences]
         original_listed = item.original_listed and item.sentences[0] in sentences

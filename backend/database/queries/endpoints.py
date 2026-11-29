@@ -2,6 +2,8 @@ from __future__ import annotations
 
 from typing import cast
 
+import aiosqlite
+
 from ...core.domain_types import EndpointKind
 from ..connection import build_set_clause, get_db, immediate_tx, select_rows
 from ..models import EndpointRow, ModelConfigRow
@@ -11,7 +13,7 @@ from ..models import EndpointRow, ModelConfigRow
 _ENDPOINT_COLS = "id, url, api_key, active_model_config_id, agent_active_model_config_id, completion_mode, proxy, kind"
 
 
-async def _endpoint_on(db, endpoint_id: int) -> EndpointRow | None:
+async def _endpoint_on(db: aiosqlite.Connection, endpoint_id: int) -> EndpointRow | None:
     """Read one endpoint over an open connection; None when it does not exist."""
     rows = list(await db.execute_fetchall(f"SELECT {_ENDPOINT_COLS} FROM endpoints WHERE id = ?", (endpoint_id,)))  # nosec B608
     return cast(EndpointRow, dict(rows[0])) if rows else None

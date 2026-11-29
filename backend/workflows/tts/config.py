@@ -6,7 +6,7 @@ import math
 from collections.abc import Mapping
 from typing import Any
 
-CONFIG_DEFAULTS = {
+CONFIG_DEFAULTS: dict[str, Any] = {
     "auto_play": False,
     "volume": 0.75,
     "click_granularity": "block",

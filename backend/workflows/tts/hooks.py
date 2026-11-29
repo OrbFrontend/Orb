@@ -165,7 +165,7 @@ async def on_demand(ctx: OnDemandCtx, body: dict):
     return {"error": f"unknown action: {action!r}"}
 
 
-async def _create(ctx, body) -> dict:
+async def _create(ctx: OnDemandCtx, body: dict) -> dict:
     mid = body.get("message_id")
     if not isinstance(mid, int) or isinstance(mid, bool):
         return {"error": "message_id (int) required"}
@@ -191,14 +191,14 @@ async def _create(ctx, body) -> dict:
     return {"attachment_id": new_id}
 
 
-async def _get_profile(ctx) -> dict:
+async def _get_profile(ctx: OnDemandCtx) -> dict:
     if not ctx.character_id:
         return {"profile": None, "character_id": None}
     profile = normalize_profile(await get_workflow_character_state(ctx.character_id, WORKFLOW_ID))
     return {"profile": profile, "character_id": ctx.character_id}
 
 
-async def _set_profile(ctx, body) -> dict:
+async def _set_profile(ctx: OnDemandCtx, body: dict) -> dict:
     if not ctx.character_id:
         return {"error": "no active character"}
     raw = body.get("profile")
@@ -209,7 +209,7 @@ async def _set_profile(ctx, body) -> dict:
     return {"ok": True, "profile": profile}
 
 
-async def _clear_voice(ctx, body) -> dict:
+async def _clear_voice(ctx: OnDemandCtx, body: dict) -> dict:
     """Forget the character's cloned voice for ``body["backend"]`` and stop speaking for it; the backend stays selected."""
     if not ctx.character_id:
         return {"error": "no active character"}
@@ -278,7 +278,7 @@ async def query(ctx: QueryCtx, body: dict) -> dict:
     return {"error": f"unknown action: {action!r}"}
 
 
-async def _list_voices(body) -> dict:
+async def _list_voices(body: dict) -> dict:
     backend = body.get("backend") or "spark"
     try:
         adapter = get_adapter(backend)
@@ -294,7 +294,7 @@ async def _list_voices(body) -> dict:
     return {"voices": voices}
 
 
-async def _list_models(body) -> dict:
+async def _list_models(body: dict) -> dict:
     backend = body.get("backend") or "spark"
     try:
         adapter = get_adapter(backend)
@@ -305,7 +305,7 @@ async def _list_models(body) -> dict:
     return {"models": models}
 
 
-async def _preview(body) -> dict:
+async def _preview(body: dict) -> dict:
     profile = normalize_profile(body)
     text = body.get("text") or PREVIEW_TEXT
     try:
@@ -322,7 +322,7 @@ async def _preview(body) -> dict:
     return {"audio_b64": base64.b64encode(audio).decode("ascii"), "mime": mime}
 
 
-async def _reference_audio(body) -> dict:
+async def _reference_audio(body: dict) -> dict:
     """The form's advanced reference excerpt as audio, to check its transcript by ear."""
     profile = normalize_profile(body)
     if not profile["reference_tokens"] or not profile["speaker_tokens"]:

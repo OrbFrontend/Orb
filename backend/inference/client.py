@@ -432,7 +432,7 @@ class LLMClient:
         model: str,
         tools: list[dict] | None = None,
         tool_choice: dict | str | None = None,
-        **params,
+        **params: Any,
     ) -> AsyncIterator[CompletionEvent]:
         """Stream one completion and yield deltas followed by the assembled message."""
         # Transport choice and chat-only param scrubbing happen once, outside the
@@ -550,7 +550,7 @@ class LLMClient:
         model: str,
         tools: list[dict] | None = None,
         tool_choice: dict | str | None = None,
-        **params,
+        **params: Any,
     ) -> AsyncIterator[CompletionEvent]:
         """The OpenAI-compatible ``/chat/completions`` transport (default)."""
         # Rewrite forced tool calls as strict response_format when the profile opts in
@@ -797,7 +797,7 @@ class LLMClient:
 
         yield _done("", message, acc.usage)
 
-    async def _iter_sse_payloads(self, resp, *, include_done: bool = False) -> AsyncIterator[str]:
+    async def _iter_sse_payloads(self, resp: httpx.Response, *, include_done: bool = False) -> AsyncIterator[str]:
         """Yield SSE data payloads, racing reads against abort.
 
         Exit the HTTP context normally to close the connection. Stop at [DONE],
@@ -1014,7 +1014,7 @@ class LLMClient:
         model: str,
         tools: list[dict] | None = None,
         tool_choice: dict | str | None = None,
-        **params,
+        **params: Any,
     ) -> AsyncIterator[CompletionEvent]:
         """llama.cpp native text-completion transport (``/apply-template`` + ``/completion``).
 
@@ -1163,7 +1163,7 @@ class LLMClient:
 
         yield _done(" (text)", message, usage)
 
-    async def complete_raw(self, prompt: str, model: str, **params) -> AsyncIterator[CompletionEvent]:
+    async def complete_raw(self, prompt: str, model: str, **params: Any) -> AsyncIterator[CompletionEvent]:
         """Stream a raw completion for prompt."""
         async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait) as admitted:
             if not admitted:
@@ -1171,7 +1171,7 @@ class LLMClient:
             async for event in self._with_retry(lambda: self._complete_raw(prompt, model, **params)):
                 yield event
 
-    async def _complete_raw(self, prompt: str, model: str, **params) -> AsyncIterator[CompletionEvent]:
+    async def _complete_raw(self, prompt: str, model: str, **params: Any) -> AsyncIterator[CompletionEvent]:
         """Raw ``/completion`` stream backing :meth:`complete_raw` (one attempt)."""
         grammar = params.pop("grammar", None)
         schema = params.pop("json_schema", None)

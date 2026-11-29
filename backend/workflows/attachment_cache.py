@@ -10,6 +10,8 @@ import os
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
+import aiosqlite
+
 from ..database.connection import get_db
 from ..database.queries.messages import register_workflow_attachment_persister
 from ..database.queries.workflow_attachments import (
@@ -115,7 +117,7 @@ def _decode_recent_accesses(raw: Any) -> list[int] | None:
     return parsed
 
 
-async def _get_budget_bytes_on(db) -> int:
+async def _get_budget_bytes_on(db: aiosqlite.Connection) -> int:
     rows = list(await db.execute_fetchall("SELECT attachment_cache_budget_bytes FROM settings WHERE id = 1"))
     return int(rows[0]["attachment_cache_budget_bytes"]) if rows else 0
 
@@ -126,7 +128,7 @@ async def _get_budget_bytes_on(db) -> int:
 _SIZE_EXPR = "((length(data_b64) / 4) * 3) - (length(data_b64) - length(rtrim(data_b64, '='))) AS size"
 
 
-async def _byte_bearing_candidates_on(db) -> list[dict]:
+async def _byte_bearing_candidates_on(db: aiosqlite.Connection) -> list[dict]:
     rows = list(
         await db.execute_fetchall(
             f"SELECT id, {_SIZE_EXPR}, recent_accesses, seed, generation_metadata "  # nosec B608
@@ -201,7 +203,7 @@ async def rehydrate_attachment(attachment_id: int, data: bytes, *, consumption_m
         await db.commit()
 
 
-async def _evict_on(db, attachment_id: int) -> None:
+async def _evict_on(db: aiosqlite.Connection, attachment_id: int) -> None:
     rows = list(
         await db.execute_fetchall(
             "SELECT data_b64, seed, generation_metadata FROM workflow_attachments WHERE id = ?", (attachment_id,)
@@ -228,7 +230,7 @@ async def evict(attachment_id: int) -> None:
         await db.commit()
 
 
-async def _aged_candidates_on(db, cutoff: str | None) -> list[tuple[int, int]]:
+async def _aged_candidates_on(db: aiosqlite.Connection, cutoff: str | None) -> list[tuple[int, int]]:
     """``(id, size)`` for every byte-bearing, evictable row older than ``cutoff``.
 
     ``cutoff`` is an ISO-8601 UTC string (None = no age limit). ``created_at`` is stored in that same format, so a plain string
@@ -275,7 +277,7 @@ async def evict_older_than(cutoff: str | None) -> tuple[int, int]:
     return len(candidates), sum(size for _, size in candidates)
 
 
-async def _record_access_inner(db, attachment_ids: list[int]) -> None:
+async def _record_access_inner(db: aiosqlite.Connection, attachment_ids: list[int]) -> None:
     """Counter bump + recent_accesses prepend over an existing connection.
 
     Caller owns the transaction lifecycle -- this helper does not commit.
@@ -409,7 +411,7 @@ def validate_workflow_attachment_shape(attachment: Any) -> tuple[bool, str | Non
     return True, None
 
 
-async def _check_flat_parent_on(db, parent_id: int, expected_message_id: int) -> None:
+async def _check_flat_parent_on(db: aiosqlite.Connection, parent_id: int, expected_message_id: int) -> None:
     """Verify a parent attachment belongs to the expected message."""
     rows = list(
         await db.execute_fetchall(
@@ -447,7 +449,9 @@ async def workflow_group_ids(root_id: int) -> list[int]:
     return [row["id"] for row in rows]
 
 
-async def _may_activate_on(db, message_id: int, attachment: Mapping[str, Any], on_show: int | None, shown: int | None) -> bool:
+async def _may_activate_on(
+    db: aiosqlite.Connection, message_id: int, attachment: Mapping[str, Any], on_show: int | None, shown: int | None
+) -> bool:
     """Whether a new variant may take the screen: the user has not paged to
     another one since *shown*, and the message still reads as it was rendered."""
     if shown is not None and on_show != shown:
@@ -513,7 +517,7 @@ async def insert_workflow_variant(
         raise
 
 
-async def _surviving_root_on(db, message_id: int, group: Sequence[int]) -> int | None:
+async def _surviving_root_on(db: aiosqlite.Connection, message_id: int, group: Sequence[int]) -> int | None:
     for att_id in reversed(group):
         rows = list(
             await db.execute_fetchall(
@@ -526,7 +530,7 @@ async def _surviving_root_on(db, message_id: int, group: Sequence[int]) -> int |
     return None
 
 
-async def _variant_on_show_on(db, root_id: int) -> int | None:
+async def _variant_on_show_on(db: aiosqlite.Connection, root_id: int) -> int | None:
     """The group member the renderer shows: the active one, else the newest."""
     rows = list(
         await db.execute_fetchall(
@@ -553,7 +557,7 @@ async def set_workflow_consumption_metadata(attachment_id: int, consumption_meta
         await db.commit()
 
 
-async def _insert_one_on(db, message_id: int, attachment: dict) -> tuple[int | None, dict | None]:
+async def _insert_one_on(db: aiosqlite.Connection, message_id: int, attachment: dict) -> tuple[int | None, dict | None]:
     """Evict for, then insert, one attachment inside the caller's write transaction."""
     parent_id = attachment.get("parent_attachment_id")
     new_size = _estimate_size(attachment)
@@ -594,12 +598,17 @@ async def _insert_one_on(db, message_id: int, attachment: dict) -> tuple[int | N
     return (new_id, None)
 
 
-async def _set_active_sibling_on(db, root_id: int, sibling_id: int | None) -> None:
+async def _set_active_sibling_on(db: aiosqlite.Connection, root_id: int, sibling_id: int | None) -> None:
     await db.execute("UPDATE workflow_attachments SET active_sibling_id = ? WHERE id = ?", (sibling_id, root_id))
 
 
 async def insert_workflow_attachments(
-    message_id: int, attachments: list[dict], *, db=None, mark_active: bool = True, shown: int | None = None
+    message_id: int,
+    attachments: list[dict],
+    *,
+    db: aiosqlite.Connection | None = None,
+    mark_active: bool = True,
+    shown: int | None = None,
 ) -> tuple[list[int], list[dict]]:
     """Cache and insert workflow attachments atomically."""
     if not attachments:
@@ -618,7 +627,7 @@ async def insert_workflow_attachments(
     sizes: dict[int, int] = {i: _estimate_size(attachments[i]) for i in effective_indices}
     new_total = sum(sizes.values())
 
-    async def _run(conn) -> tuple[list[int], list[dict]]:
+    async def _run(conn: aiosqlite.Connection) -> tuple[list[int], list[dict]]:
         # Enforce the caller-owned-transaction contract: the read-then-evict-then-insert sequence below relies on the write
         # lock to keep the candidate snapshot stable. Self-managed branch below acquires BEGIN IMMEDIATE before calling in, so
         # this guard only ever fires for a caller-provided `db` that skipped it.
@@ -744,7 +753,7 @@ async def set_active_sibling(root_id: int, sibling_id: int | None, *, expected_m
         await db.commit()
 
 
-async def _active_sibling_on(db, root_id: int) -> int | None:
+async def _active_sibling_on(db: aiosqlite.Connection, root_id: int) -> int | None:
     """Read a group root's ``active_sibling_id``; None when the row is gone."""
     rows = list(await db.execute_fetchall("SELECT active_sibling_id FROM workflow_attachments WHERE id = ?", (root_id,)))
     return rows[0]["active_sibling_id"] if rows else None

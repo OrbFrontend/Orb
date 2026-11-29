@@ -11,7 +11,7 @@ from typing import Any
 from ....core import ChatMessage, extract_hyperparams
 from ....core.llm_types import CompletionMessage
 from ....core.settings import Settings
-from ....inference import CachedBase, LLMClient, parse_tool_calls, reasoning_cfg
+from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.layout import replay_reply
 from ....prompting.tool_schemas import GIVE_FEEDBACK_CHOICE, build_feedback_tool
 from .prompts import build_feedback_prompt
@@ -54,7 +54,7 @@ async def feedback_step(
     feedback_fragments: Sequence[Mapping[str, Any]],
     *,
     writer_request: Sequence[ChatMessage],
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:

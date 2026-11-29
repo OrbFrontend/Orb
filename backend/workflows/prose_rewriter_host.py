@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncIterator, Mapping
+from collections.abc import AsyncIterator, Coroutine, Mapping
 from typing import Any
 
 from ..core.settings import Settings
@@ -96,7 +96,7 @@ async def post_pipeline(ctx: PostCtx) -> AsyncIterator[PostEvent]:
     yield {"event": "phase_status", "data": {"channel": channel, "state": "done"}}
 
 
-def _spawn(coro, *also: set[asyncio.Task]) -> None:
+def _spawn(coro: Coroutine[Any, Any, Any], *also: set[asyncio.Task]) -> None:
     task = asyncio.create_task(coro)
     for tasks in (_BACKGROUND, *also):
         tasks.add(task)

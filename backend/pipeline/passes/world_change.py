@@ -12,7 +12,7 @@ from ...core import ChatMessage, extract_hyperparams
 from ...core.llm_types import CompletionMessage, ParsedToolCall
 from ...core.settings import Settings
 from ...features.lorebook import build_world_change_catalog, parse_proposal_call, validate_proposal
-from ...inference import CachedBase, LLMClient, parse_tool_calls, reasoning_cfg
+from ...inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ...prompting.layout import replay_reply
 from ...prompting.tool_schemas import PROPOSE_WORLD_CHANGES_CHOICE, PROPOSE_WORLD_CHANGES_TOOL
 from .world_change_prompt import build_world_change_prompt
@@ -51,7 +51,7 @@ async def world_change_step(
     writer_request: Sequence[ChatMessage] = (),
     original_user_message: str = "",
     exchange_text: str = "",
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:

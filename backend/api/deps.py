@@ -17,6 +17,7 @@ from typing import Any, TypeVar, cast
 
 from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
+from starlette.types import Receive, Scope, Send
 
 from ..database import get_conversation, get_lorebook_entry, get_workflow_attachment_by_id, get_world, get_world_changeset
 from ..database.models import ConversationRow
@@ -267,7 +268,7 @@ class CleanupStreamingResponse(StreamingResponse):
     Starlette's default StreamingResponse does not close it when send() fails.
     """
 
-    async def __call__(self, scope, receive, send):
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         try:
             await super().__call__(scope, receive, send)
         finally:

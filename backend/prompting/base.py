@@ -93,7 +93,7 @@ def render_history(
                 else:
                     labelled.append({"role": "assistant", "content": text})
             else:
-                content_parts = list(content)
+                content_parts: list[ContentPart] = list(content)
                 if content_parts and content_parts[0]["type"] == "text":
                     first = content_parts[0]
                     content_parts = [{"type": "text", "text": f"{label}: {first['text']}"}, *content_parts[1:]]

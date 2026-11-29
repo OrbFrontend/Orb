@@ -189,9 +189,9 @@ def _build_schema_model(conn: sqlite3.Connection) -> _Schema:
         fks: list[_FK] = []
         for r in conn.execute(f"PRAGMA foreign_key_list({name})").fetchall():
             parent, from_col, to_col, on_delete = r[2], r[3], r[4], r[6]
-            # to_col may be None (implicit reference to the parent's PK); it is
-            # resolved in a second pass below, once every table's PK is known.
-            fks.append(_FK(name, from_col, parent, to_col, on_delete, notnull.get(from_col, False)))
+            # A NULL to_col is an implicit reference to the parent's PK; it stays "" until the second pass below resolves it,
+            # once every table's PK is known.
+            fks.append(_FK(name, from_col, parent, to_col or "", on_delete, notnull.get(from_col, False)))
 
         if _SINGLETON_RE.search(ddl[name]):
             kind = "singleton"
@@ -211,7 +211,7 @@ def _build_schema_model(conn: sqlite3.Connection) -> _Schema:
     # (a child read before its parent used to silently get "id" instead of the parent's real PK).
     for t in tables.values():
         for f in t.fks:
-            if f.to_col is None:
+            if not f.to_col:
                 f.to_col = tables[f.parent].pk[0] if f.parent in tables else "id"
 
     order, deferred = _topo_order(tables)
@@ -909,7 +909,9 @@ def _existing(conn: sqlite3.Connection, cache: dict[str, set], parent: str, to_c
     return cache[parent]
 
 
-def _resolve_fk(value, fk: _FK, idmaps: dict[str, dict[int, int]], conn, cache) -> tuple[object, bool]:
+def _resolve_fk(
+    value: object, fk: _FK, idmaps: dict[str, dict[int, int]], conn: sqlite3.Connection, cache: dict[str, set]
+) -> tuple[object, bool]:
     """Translate a foreign key; return (new_value, drop).
 
     None stays None. Surrogate parents resolve only through this merge's id map; stable/untouched parents must exist in main.
@@ -919,7 +921,7 @@ def _resolve_fk(value, fk: _FK, idmaps: dict[str, dict[int, int]], conn, cache) 
         return None, False
     pmap = idmaps.get(fk.parent)
     if pmap is not None:
-        if value in pmap:
+        if isinstance(value, int) and value in pmap:
             return pmap[value], False
     elif value in _existing(conn, cache, fk.parent, fk.to_col):
         return value, False
@@ -944,7 +946,14 @@ def _scope_clause(schema: _Schema, table: str, root: str) -> str:
     return f"{fk.from_col} IN (SELECT {fk.to_col} FROM main.{fk.parent} WHERE {inner})"
 
 
-def _merge_table(conn, schema, table, idmaps, cache, insert_only: frozenset = frozenset()) -> None:
+def _merge_table(
+    conn: sqlite3.Connection,
+    schema: _Schema,
+    table: str,
+    idmaps: dict[str, dict[int, int]],
+    cache: dict[str, set],
+    insert_only: frozenset = frozenset(),
+) -> None:
     """Insert/upsert one covered table, rewriting FKs and recording its id-map. A stable row whose key is in *insert_only* is inserted
     only when it is missing, never overwriting the live one."""
     t = schema.tables[table]
@@ -1024,7 +1033,14 @@ def _break_self_cycles(pointer: dict) -> None:
             cur = pointer[cur]
 
 
-def _fixup_deferred(conn, schema, table, from_col, idmaps, cache) -> None:
+def _fixup_deferred(
+    conn: sqlite3.Connection,
+    schema: _Schema,
+    table: str,
+    from_col: str,
+    idmaps: dict[str, dict[int, int]],
+    cache: dict[str, set],
+) -> None:
     """Resolve deferred FK values after all id maps exist.
 
     Translate original values to new identities; break self-link cycles before writing.
@@ -1048,7 +1064,7 @@ def _fixup_deferred(conn, schema, table, from_col, idmaps, cache) -> None:
         conn.execute(f"UPDATE main.{table} SET {from_col} = ? WHERE {pk} = ?", (new_val, new_pk))  # nosec B608 -- schema-derived identifier, values parameterised
 
 
-def _reconcile_crossref(conn, fk: _FK, idmaps, remap: bool) -> None:
+def _reconcile_crossref(conn: sqlite3.Connection, fk: _FK, idmaps: dict[str, dict[int, int]], remap: bool) -> None:
     """Reconcile soft pointers after parent rows are remapped."""
     table, col = fk.table, fk.from_col
     pmap = idmaps.get(fk.parent)

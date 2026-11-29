@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import Any
+
 from ..core.settings import ConnectionSettings, Settings
 
 SEED_MOOD_FRAGMENTS = [
@@ -113,7 +115,7 @@ STARTER_STATE_FRAGMENTS = [
 
 # Free-form notes the user keeps by hand. Migration 0067 moves user-authored
 # direction notes here, taking its Inject setting from the old global one.
-NOTES_STATE_FRAGMENT = {
+NOTES_STATE_FRAGMENT: dict[str, Any] = {
     "id": "notes",
     "label": "Notes",
     "description": "Your own lasting notes for this conversation.",

@@ -11,7 +11,7 @@ from ..core import ChatMessage
 from ..core.settings import Settings
 from ..database.models import WorldRow
 from ..features.lorebook import dynamic_enabled, split_by_world
-from ..inference import CachedBase, agent_lane_from_settings, client_from_settings
+from ..inference import CachedBase, KVCacheTracker, agent_lane_from_settings, client_from_settings
 from ..prompting import pass_reasoning
 from ..prompting.tool_catalog import enabled_schemas
 from ..workflows.toolkit import build_offturn_prefix
@@ -45,7 +45,12 @@ async def _load_targets(world_ids: Sequence[str], conversation_id: str) -> tuple
 
 
 async def world_proposal_stage(
-    cfg: PipelineConfig, state: TurnState, *, settings: Settings, turn: WorldProposalTurn, kv_tracker=None
+    cfg: PipelineConfig,
+    state: TurnState,
+    *,
+    settings: Settings,
+    turn: WorldProposalTurn,
+    kv_tracker: KVCacheTracker | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
     """Run World proposals into state with Editor-labelled reasoning and Inspector calls.
 

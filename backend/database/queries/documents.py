@@ -5,6 +5,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import cast
 
+import aiosqlite
+
 from ..connection import build_set_clause, get_db, immediate_tx, select_rows
 from ..models import DocumentListRow, DocumentRow
 
@@ -23,7 +25,7 @@ async def get_documents() -> list[DocumentListRow]:
     return [cast(DocumentListRow, dict(r)) for r in rows]
 
 
-async def _document_on(db, document_id: str) -> DocumentRow | None:
+async def _document_on(db: aiosqlite.Connection, document_id: str) -> DocumentRow | None:
     rows = list(await db.execute_fetchall("SELECT * FROM documents WHERE id = ?", (document_id,)))
     if not rows:
         return None

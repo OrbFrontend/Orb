@@ -11,7 +11,7 @@ from typing import Any
 from ....core import extract_hyperparams
 from ....core.llm_types import CompletionMessage, ParsedToolCall
 from ....core.settings import Settings
-from ....inference import CachedBase, LLMClient, parse_tool_calls, reasoning_cfg
+from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.lorebook import director_pick_diagnostics
 from ....prompting.tool_schemas import SELECT_LOREBOOK_CHOICE
 from .prompts import build_lorebook_select_prompt
@@ -53,7 +53,7 @@ async def lorebook_select_step(
     catalog: str,
     user_message: str,
     entries: Sequence[Mapping[str, object]] | None = None,
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:

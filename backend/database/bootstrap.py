@@ -3,6 +3,8 @@ from __future__ import annotations
 import json
 from datetime import UTC, datetime
 
+import aiosqlite
+
 from . import connection
 from .connection import get_db
 from .migrations import run_pending, stamp_all
@@ -79,11 +81,11 @@ async def reset_to_defaults() -> None:
         await db.commit()
 
 
-async def _seed_settings(db) -> None:
+async def _seed_settings(db: aiosqlite.Connection) -> None:
     await db.execute("INSERT INTO settings (id, enabled_tools) VALUES (1, ?)", (json.dumps(DEFAULT_ENABLED_TOOLS),))
 
 
-async def _seed_default_persona(db) -> None:
+async def _seed_default_persona(db: aiosqlite.Connection) -> None:
     """Create the default persona and link it as active (was migration 0003)."""
     now = datetime.now(UTC).isoformat()
     cur = await db.execute(
@@ -93,7 +95,7 @@ async def _seed_default_persona(db) -> None:
     await db.execute("UPDATE settings SET active_persona_id = ? WHERE id = 1", (cur.lastrowid,))
 
 
-async def _seed_default_endpoint(db) -> None:
+async def _seed_default_endpoint(db: aiosqlite.Connection) -> None:
     """Create the default endpoint with Writer and Agent model configs, and make it the active endpoint."""
     c = DEFAULT_CONNECTION
     cur = await db.execute("INSERT INTO endpoints (url, api_key) VALUES (?, ?)", (c["endpoint_url"], c["api_key"]))

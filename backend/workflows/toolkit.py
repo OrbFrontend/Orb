@@ -444,7 +444,7 @@ async def conversation_macros(
     return macros._replace(fresh=fresh)
 
 
-async def build_offturn_prefix(conversation_id: str, history, settings: Settings) -> list[Any]:
+async def build_offturn_prefix(conversation_id: str, history: Sequence[Mapping[str, Any]], settings: Settings) -> list[Any]:
     """Build the character and persona prefix for an off-turn call; every model lane shares it."""
     conv = await get_conversation(conversation_id)
     if conv is None:

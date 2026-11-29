@@ -13,6 +13,8 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import cast
 
+import aiosqlite
+
 from ...core import scrub_log
 from ..connection import get_db, select_rows
 from ..models import WorkflowAttachmentMeta, WorkflowAttachmentRow
@@ -106,7 +108,9 @@ async def get_workflow_attachment_bytes(att_id: int) -> bytes | None:
     return base64.b64decode(rows[0]["data_b64"])
 
 
-async def insert_workflow_attachment_row(message_id: int, attachment: dict, *, db=None, insert_as_evicted: bool = False) -> int:
+async def insert_workflow_attachment_row(
+    message_id: int, attachment: dict, *, db: aiosqlite.Connection | None = None, insert_as_evicted: bool = False
+) -> int:
     """Insert one workflow attachment row."""
     workflow_id = attachment.get("workflow_id")
     if not isinstance(workflow_id, str) or not workflow_id:
@@ -167,7 +171,7 @@ async def insert_workflow_attachment_row(message_id: int, attachment: dict, *, d
         attachment.get("consumption_metadata"), "consumption_metadata", workflow_id, filename
     )
 
-    async def _write(conn) -> int:
+    async def _write(conn: aiosqlite.Connection) -> int:
         rows = list(await conn.execute_fetchall("SELECT id FROM messages WHERE id = ?", (message_id,)))
         if not rows:
             raise LookupError(f"message_id {message_id!r} does not exist")

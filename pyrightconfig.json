@@ -1,7 +1,28 @@
 {
-  "include": ["backend"],
+  "include": ["backend", "scripts"],
   "exclude": ["backend/data"],
   "typeCheckingMode": "standard",
   "pythonVersion": "3.11",
-  "reportMissingImports": "warning"
+  "reportMissingImports": "warning",
+  "reportMissingParameterType": "error",
+  "strictListInference": true,
+  "strictDictionaryInference": true,
+  "strictSetInference": true,
+  "reportPrivateUsage": "error",
+  "reportUnnecessaryCast": "error",
+  "reportUnnecessaryTypeIgnoreComment": "error",
+  "reportUnusedClass": "error",
+  "reportUnusedFunction": "error",
+  "reportUnusedVariable": "error",
+  "executionEnvironments": [
+    {
+      "root": "scripts",
+      "extraPaths": ["."],
+      "strictListInference": false,
+      "strictDictionaryInference": false,
+      "strictSetInference": false,
+      "reportPrivateUsage": "none",
+      "reportMissingParameterType": "none"
+    }
+  ]
 }

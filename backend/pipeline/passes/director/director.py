@@ -367,7 +367,7 @@ async def director_pass(
     macros: Macros,
     attachments: Sequence[Mapping[str, Any]] | None = None,
     *,
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
     lorebook_block: str = "",

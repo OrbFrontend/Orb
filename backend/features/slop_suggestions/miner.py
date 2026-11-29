@@ -7,6 +7,7 @@ the parent persists the result, and only the accept endpoint turns a suggestion 
 from __future__ import annotations
 
 import itertools
+import sqlite3
 from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from typing import TypedDict
@@ -186,7 +187,7 @@ def _skipped(reason: str) -> MineResult:
     return {"status": f"skipped: {reason}", "suggestions": None}
 
 
-def _sentence_corpus(conn, baselines: Sequence[str], cutoff: str) -> SentenceCorpus:
+def _sentence_corpus(conn: sqlite3.Connection, baselines: Sequence[str], cutoff: str) -> SentenceCorpus:
     """Reply and card sentences as the bank splits them, for re-scoring regexes."""
     characters: list[CharacterSentences] = []
     recent_characters = older_characters = 0

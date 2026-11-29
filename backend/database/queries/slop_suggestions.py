@@ -83,7 +83,7 @@ def read_names(conn: sqlite3.Connection) -> list[str]:
 # -- app surface -------------------------------------------------------------
 
 
-def _suggestion(row) -> SlopSuggestionRow:
+def _suggestion(row: sqlite3.Row) -> SlopSuggestionRow:
     out = dict(row)
     for column in ("stats", "fillers", "examples"):
         out[column] = json.loads(out[column])

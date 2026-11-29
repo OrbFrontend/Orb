@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from typing import cast
 
 from ..connection import get_db, select_rows
@@ -10,7 +11,7 @@ from ..models import PhraseBankRow, PhraseGroup
 from .active_profile import get_active_profile_id
 
 
-def _row_to_group(row) -> PhraseGroup:
+def _row_to_group(row: sqlite3.Row) -> PhraseGroup:
     """Normalise a DB row into a phrase-bank group dict for the detector."""
     if (row["kind"] or "literal") == "regex":
         return {"kind": "regex", "pattern": row["pattern"] or ""}

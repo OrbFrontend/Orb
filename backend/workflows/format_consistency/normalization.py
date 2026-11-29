@@ -88,7 +88,7 @@ def _wrap_asterisks(raw: str) -> str:
 
 def _strip_block_emphasis(raw: str) -> str:
     """Remove block-emphasis markers and close a bare clause."""
-    lead, core, trail = split_ws(raw)
+    lead, _, trail = split_ws(raw)
     inner = emphasis_inner(raw)
     if inner and inner[-1].isalnum():
         inner += "."

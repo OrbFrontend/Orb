@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
+
+import aiosqlite
 
 from ..connection import build_set_clause, check_expected, get_db, immediate_tx, select_rows
 from ..models import ActiveLorebookEntryRow, LorebookEntryRow, WorldChangesetRow, WorldRow
@@ -78,14 +81,14 @@ async def get_world(world_id: str) -> WorldRow | None:
     return cast(WorldRow, dict(rows[0])) if rows else None
 
 
-async def _set_global(db, world_id: str, profile_id: str, is_global: Any) -> None:
+async def _set_global(db: aiosqlite.Connection, world_id: str, profile_id: str, is_global: Any) -> None:
     if is_global:
         await db.execute("INSERT OR IGNORE INTO profile_worlds (profile_id, world_id) VALUES (?, ?)", (profile_id, world_id))
     else:
         await db.execute("DELETE FROM profile_worlds WHERE profile_id = ? AND world_id = ?", (profile_id, world_id))
 
 
-async def insert_world(db, data: Mapping[str, Any], now: str, profile_id: str | None = None) -> str:
+async def insert_world(db: aiosqlite.Connection, data: Mapping[str, Any], now: str, profile_id: str | None = None) -> str:
     """Insert a World; ``is_global`` in *data* marks it global for *profile_id*, the active profile when None."""
     world_id = data.get("id") or str(uuid.uuid4())
     await db.execute(
@@ -183,7 +186,7 @@ async def delete_world(world_id: str) -> bool:
         return cur.rowcount > 0
 
 
-async def bump_revision(db, world_id: str) -> int:
+async def bump_revision(db: aiosqlite.Connection, world_id: str) -> int:
     """Advance *world_id*'s ``content_revision`` on an open connection, and return it.
 
     Takes the handle rather than opening its own so a multi-statement mutation
@@ -201,7 +204,7 @@ async def get_content_revision(world_id: str) -> int | None:
     return int(rows[0][0]) if rows else None
 
 
-def _parse_lorebook_entry(row) -> LorebookEntryRow:
+def _parse_lorebook_entry(row: sqlite3.Row) -> LorebookEntryRow:
     d = dict(row)
     for col in ("keywords", "secondary_keys"):
         d[col] = json.loads(d[col]) if d.get(col) else []
@@ -251,13 +254,13 @@ _ENTRY_INSERT_SQL = (
 )
 
 
-async def insert_entry(db, world_id: str, data: Mapping[str, Any], now: str) -> int:
+async def insert_entry(db: aiosqlite.Connection, world_id: str, data: Mapping[str, Any], now: str) -> int:
     cur = await db.execute(_ENTRY_INSERT_SQL, _entry_insert_values(world_id, data, now))
     assert cur.lastrowid is not None
     return cur.lastrowid
 
 
-async def _fetch_entry(db, entry_id: int) -> LorebookEntryRow | None:
+async def _fetch_entry(db: aiosqlite.Connection, entry_id: int) -> LorebookEntryRow | None:
     rows = list(await db.execute_fetchall("SELECT * FROM lorebook_entries WHERE id = ?", (entry_id,)))
     return _parse_lorebook_entry(rows[0]) if rows else None
 
@@ -403,14 +406,14 @@ async def get_active_lorebook_entries(world_ids: Sequence[str]) -> list[ActiveLo
     return [cast(ActiveLorebookEntryRow, _parse_lorebook_entry(r)) for r in rows]
 
 
-def _parse_changeset(row) -> WorldChangesetRow:
+def _parse_changeset(row: sqlite3.Row) -> WorldChangesetRow:
     d = dict(row)
     for col in ("operations", "before_entries", "after_entries"):
         d[col] = json.loads(d[col]) if d.get(col) else []
     return cast(WorldChangesetRow, d)
 
 
-async def _fetch_changeset(db, changeset_id: int) -> WorldChangesetRow | None:
+async def _fetch_changeset(db: aiosqlite.Connection, changeset_id: int) -> WorldChangesetRow | None:
     rows = list(await db.execute_fetchall("SELECT * FROM world_changesets WHERE id = ?", (changeset_id,)))
     return _parse_changeset(rows[0]) if rows else None
 
@@ -425,7 +428,7 @@ def _validate_changeset_metadata(data: Mapping[str, Any]) -> tuple[str, str]:
     return str(status), str(origin)
 
 
-async def _insert_changeset(db, data: Mapping[str, Any]) -> int:
+async def _insert_changeset(db: aiosqlite.Connection, data: Mapping[str, Any]) -> int:
     """Insert a changeset on the caller's transaction and return its id."""
     status, origin = _validate_changeset_metadata(data)
     cur = await db.execute(
@@ -635,7 +638,7 @@ async def mark_changesets_stale_for_messages(message_ids: Sequence[int]) -> int:
         return count
 
 
-async def mark_changesets_stale_on(db, message_ids: Sequence[int]) -> int:
+async def mark_changesets_stale_on(db: aiosqlite.Connection, message_ids: Sequence[int]) -> int:
     """:func:`mark_changesets_stale_for_messages` on an open connection, inside the caller's transaction."""
     if not message_ids:
         return 0
@@ -708,7 +711,9 @@ def _after_state_matches(live: Mapping[str, Any] | None, expected: Mapping[str, 
     return lost_target and {**snapshot, "supersedes_entry_id": expected["supersedes_entry_id"]} == expected
 
 
-async def _apply_one(db, world_id: str, op: Mapping[str, Any], now: str) -> tuple[dict | None, dict | None]:
+async def _apply_one(
+    db: aiosqlite.Connection, world_id: str, op: Mapping[str, Any], now: str
+) -> tuple[dict | None, dict | None]:
     """Execute one validated operation. Returns ``(before, after)`` snapshots.
 
     Every branch is expressed as an insert or an update of a *dynamic* row. No branch writes an authored row -- that invariant
@@ -776,7 +781,7 @@ async def _apply_one(db, world_id: str, op: Mapping[str, Any], now: str) -> tupl
 
 
 async def _apply_changeset_tx(
-    db,
+    db: aiosqlite.Connection,
     changeset_id: int,
     operations: Sequence[Mapping[str, Any]],
     *,

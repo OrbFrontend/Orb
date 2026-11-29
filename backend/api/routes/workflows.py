@@ -27,7 +27,7 @@ from ...database import (
     get_workflow_attachment_meta,
 )
 from ...database.models import ConversationRow
-from ...inference import agent_lane_from_settings, client_from_settings
+from ...inference import LLMClient, agent_lane_from_settings, client_from_settings
 from ...workflows import (
     ExportCtx,
     ExportedFile,
@@ -462,7 +462,7 @@ def _apply_param_overrides(params: dict, body: Mapping[str, Any] | None) -> None
             params[key] = value
 
 
-def _split_reroll_gen_result(result, workflow_id: str | None) -> tuple[object, dict | None]:
+def _split_reroll_gen_result(result: object, workflow_id: str | None) -> tuple[object, dict | None]:
     """Normalize reroll_gen results to ``(data, consumption_metadata)``.
 
     Bytes have no metadata; tuples may supply a dict. Warn and drop other metadata shapes. The caller validates non-empty bytes.
@@ -481,7 +481,7 @@ def _split_reroll_gen_result(result, workflow_id: str | None) -> tuple[object, d
 
 
 def _build_reroll_gen_ctx(
-    cid: str, mid: int, aid: int, att: Mapping[str, Any], settings: Settings, client, *, replay: bool
+    cid: str, mid: int, aid: int, att: Mapping[str, Any], settings: Settings, client: LLMClient, *, replay: bool
 ) -> RerollGenCtx:
     prior_cm = _decode_stored_consumption_metadata(att)
     return RerollGenCtx(

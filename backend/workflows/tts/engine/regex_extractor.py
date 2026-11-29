@@ -266,6 +266,14 @@ class SpokenLine:
         return " ".join(part for part in (self.lead, f'"{self.text}"', self.trail) if part)
 
 
+@dataclass(frozen=True)
+class _Beat:
+    is_audible: bool
+    emotion: str
+    tag: str
+    words: int
+
+
 def _sentences(parts: list[str]) -> list[str]:
     """The sentences of *parts* joined; ``[""]`` when there are none."""
     return split_sentence_units(" ".join(" ".join(parts).split())) or [""]
@@ -310,7 +318,7 @@ def regex_extract_lines(
     between: list[str] = []  # narration and beats since the previous spoken line, within the paragraph
     open_line: SpokenLine | None = None  # the line still collecting its trailing narration
     paragraph_tail = ""  # closing narration sentence of the previous paragraph, until a line is spoken
-    last_beat = None  # Most recent beat before the next dialogue
+    last_beat: _Beat | None = None  # Most recent beat before the next dialogue
     gap_words = 0  # Narration, beats included, since the previous spoken line
     for event_type, segment_text in events:
         if event_type == "paragraph":
@@ -327,14 +335,13 @@ def regex_extract_lines(
         if event_type == "beat":
             between.append(segment_text)
             action = _extract_beat_action(segment_text if legacy else _bare_words(segment_text))
-            last_beat = {
-                "action": action,
-                "is_audible": action in AUDIBLE_BEATS or action in AUDIBLE_EMOTION_MAP,
-                "emotion": AUDIBLE_EMOTION_MAP.get(action, ""),
-                "tag": AUDIBLE_TAG_MAP.get(action, ""),
-                "words": _narration_words(segment_text),
-            }
-            gap_words += last_beat["words"]
+            last_beat = _Beat(
+                is_audible=action in AUDIBLE_BEATS or action in AUDIBLE_EMOTION_MAP,
+                emotion=AUDIBLE_EMOTION_MAP.get(action, ""),
+                tag=AUDIBLE_TAG_MAP.get(action, ""),
+                words=_narration_words(segment_text),
+            )
+            gap_words += last_beat.words
             continue
 
         dialogue_text = _spoken_text(segment_text)
@@ -345,11 +352,11 @@ def regex_extract_lines(
         beat_tag = ""
         unvoiced_beat = False
         if last_beat:
-            if last_beat["is_audible"]:
-                beat_emotion = last_beat.get("emotion", "")
-                if supports_emotion_tags and last_beat["tag"]:
-                    beat_tag = last_beat["tag"]
-                    gap_words -= min(last_beat["words"], TAG_BEAT_WORDS)
+            if last_beat.is_audible:
+                beat_emotion = last_beat.emotion
+                if supports_emotion_tags and last_beat.tag:
+                    beat_tag = last_beat.tag
+                    gap_words -= min(last_beat.words, TAG_BEAT_WORDS)
                 else:
                     unvoiced_beat = True
             last_beat = None

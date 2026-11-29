@@ -11,8 +11,11 @@ import tempfile
 import time
 import uuid
 from collections import OrderedDict
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
-from http.cookiejar import CookieJar, DefaultCookiePolicy
+from http.cookiejar import Cookie, CookieJar, DefaultCookiePolicy
+from typing import Any
+from urllib.request import Request
 
 import httpx
 from fastapi import HTTPException
@@ -31,7 +34,7 @@ _page_counts: OrderedDict[tuple[str, str, str], tuple[int, float]] = OrderedDict
 class _NoCookies(DefaultCookiePolicy):
     """Card-site accounts use explicit bearer headers, never shared cookie sessions."""
 
-    def set_ok(self, cookie, request):
+    def set_ok(self, cookie: Cookie, request: Request) -> bool:
         return False
 
 
@@ -102,7 +105,15 @@ _CHUB_SITE_HEADERS = {
 SOURCES: dict[str, dict] = {}
 
 
-def register_source(name: str, browse_fn, download_fn, randomize_fn, *, login_fn=None, account_fn=None):
+def register_source(
+    name: str,
+    browse_fn: Callable[..., Awaitable[dict]],
+    download_fn: Callable[[str], Awaitable[Any]],
+    randomize_fn: Callable[..., Awaitable[dict]],
+    *,
+    login_fn: Callable[[str, str], Awaitable[CardSourceAuth]] | None = None,
+    account_fn: Callable[[str], Awaitable[str | None]] | None = None,
+) -> None:
     """Register an external source for character-card browsing and downloading.
 
     A source with an account hands ``login_fn(username, password) -> CardSourceAuth`` and ``account_fn(token) -> username |
@@ -664,7 +675,7 @@ def _bearer(token: str | None) -> dict | None:
     return {"Authorization": f"Bearer {token}"} if token else None
 
 
-async def _account_call(method: str, url: str, *, what: str, **kwargs) -> tuple[int, dict]:
+async def _account_call(method: str, url: str, *, what: str, **kwargs: Any) -> tuple[int, dict]:
     """Send one account request and return ``(status, JSON object or {})``; refusals are the caller's to read, not raised."""
     try:
         async with _client() as client:

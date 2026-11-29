@@ -149,7 +149,7 @@ jobs:
         run: python -m ruff check backend/ tests/ scripts/
 
       - name: Pyright type check
-        run: python -m pyright backend/
+        run: python -m pyright backend/ scripts/
 
       - name: Backend layer check
         run: python scripts/check_backend_layers.py

@@ -204,7 +204,7 @@ def build_set_clause(
 # character_cards). The read/write pair is identical across them, so only the table and its id column vary; both are
 # module-private constants at the call sites and never reach here from user input, which is what makes the interpolation below
 # safe (a table name cannot be a bound parameter).
-async def get_workflow_slot(table: str, id_col: str, row_id, workflow_id: str) -> dict | None:
+async def get_workflow_slot(table: str, id_col: str, row_id: str | int, workflow_id: str) -> dict | None:
     """Return the workflow's slot on this row, or None if the row is missing or the slot empty."""
     rows = await select_rows(
         f"SELECT json_extract(workflow_state, '$.' || ?) AS slot FROM {table} WHERE {id_col} = ?", (workflow_id, row_id)
@@ -217,7 +217,7 @@ async def get_workflow_slot(table: str, id_col: str, row_id, workflow_id: str) -
     return json.loads(slot)
 
 
-async def set_workflow_slot(table: str, id_col: str, row_id, workflow_id: str, payload: dict | None) -> None:
+async def set_workflow_slot(table: str, id_col: str, row_id: str | int, workflow_id: str, payload: dict | None) -> None:
     """Atomic per-slot write via SQLite JSON1.
 
     payload=None removes the slot. Empty dict stores {}. No-op if the row is missing (UPDATE matches zero rows).

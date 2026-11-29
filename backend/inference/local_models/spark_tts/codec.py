@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
+from typing import TYPE_CHECKING
 
 from .. import onnx_runtime
 from . import catalog, silence
 from .tokens import SEMANTIC_COUNT, validate_speaker_tokens
+
+if TYPE_CHECKING:
+    from numpy.typing import ArrayLike
 
 SAMPLE_RATE = 16000
 
@@ -39,7 +43,7 @@ def decode(semantic: Sequence[int], speaker_tokens: Sequence[int], *, trim: bool
     return to_pcm16(waveform)
 
 
-def to_pcm16(audio) -> bytes:
+def to_pcm16(audio: ArrayLike) -> bytes:
     """Encode a float waveform as 16-bit little-endian PCM."""
     import numpy as np  # noqa: PLC0415 -- deferred; numpy arrives with onnxruntime
 

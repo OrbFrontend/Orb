@@ -10,7 +10,7 @@ import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
-from urllib.parse import urlsplit, urlunsplit
+from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from . import providers
 from .ledger import LEDGER
@@ -42,14 +42,14 @@ def _clean_url(url: str) -> str:
     return url.strip().rstrip("/")
 
 
-def _parsed_http_url(url: str):
+def _parsed_http_url(url: str) -> SplitResult | None:
     parsed = urlsplit(_clean_url(url))
     if parsed.scheme.lower() not in {"http", "https"} or not parsed.netloc:
         return None
     return parsed
 
 
-def _replace_path(parsed, path: str) -> str:
+def _replace_path(parsed: SplitResult, path: str) -> str:
     return urlunsplit((parsed.scheme, parsed.netloc, path, parsed.query, ""))
 
 

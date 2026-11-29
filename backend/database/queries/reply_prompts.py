@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import aiosqlite
+
 from ..connection import immediate_tx, select_rows
 from ..models import ReplyPromptRow
 
@@ -25,7 +27,7 @@ async def set_reply_prompt(conversation_id: str, message_id: int, model: str, pr
         )
 
 
-async def drop_reply_prompt_outdated_by(db, edited_message_id: int) -> None:
+async def drop_reply_prompt_outdated_by(db: aiosqlite.Connection, edited_message_id: int) -> None:
     """Drop the chat's stored prompt once another message's text changed: it quotes the text as it was."""
     await db.execute(
         "DELETE FROM reply_prompts WHERE message_id != ? "

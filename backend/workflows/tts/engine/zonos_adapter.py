@@ -8,6 +8,7 @@ import logging
 import re
 import uuid
 from collections.abc import AsyncIterator
+from typing import Any
 
 import httpx
 
@@ -170,7 +171,7 @@ class ZonosAdapter(TTSAdapter):
         emotion_delivery: bool = True,
         delivery_strength: float = 1.0,
         seed: int | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         """Synthesize each chunk with its line's controls and join the clips into one WAV."""
         codes = clean_reference_codes(zonos_reference_codes)
@@ -226,7 +227,7 @@ class ZonosAdapter(TTSAdapter):
             duration_ms=pcm_duration_ms(raw_pcm, sample_rate),
         )
 
-    async def list_voices(self, language: str = "", **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         return []
 
     @property

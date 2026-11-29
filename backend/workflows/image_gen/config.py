@@ -123,7 +123,7 @@ REFERENCE_SOURCES: dict[str, SourcePolicy] = {
 # likeness of somebody in the scene, which `character` now sends for everyone in frame.
 RETIRED_REFERENCE_SOURCES = {"cast": "character", "cast_or_character": "character"}
 
-CONFIG_DEFAULTS = {
+CONFIG_DEFAULTS: dict[str, Any] = {
     "source": DEFAULT_SOURCE,
     "default_style": "realistic",
     # Default styles leave connection unlinked so source selects the backend until first save. Omit render settings to let

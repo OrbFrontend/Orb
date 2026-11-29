@@ -685,7 +685,7 @@ class AvatarFocusUpdate(BaseModel):
 
     @field_validator("focus")
     @classmethod
-    def validate_focus(cls, v):
+    def validate_focus(cls, v: list[float]) -> list[float]:
         if len(v) != 4 or not all(0.0 <= x <= 1.0 for x in v) or v[2] <= v[0] or v[3] <= v[1]:
             raise ValueError("focus must be [left, top, right, bottom] within the image")
         return v
@@ -878,7 +878,7 @@ class UserPersonaCreate(BaseModel):
 
     @field_validator("avatar_b64")
     @classmethod
-    def validate_avatar_b64(cls, v):
+    def validate_avatar_b64(cls, v: str | None) -> str | None:
         return _validate_persona_avatar_b64(v)
 
 
@@ -891,7 +891,7 @@ class UserPersonaUpdate(BaseModel):
 
     @field_validator("avatar_b64")
     @classmethod
-    def validate_avatar_b64(cls, v):
+    def validate_avatar_b64(cls, v: str | None) -> str | None:
         return _validate_persona_avatar_b64(v)
 
 

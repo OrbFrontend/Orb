@@ -131,7 +131,7 @@ def _editor_done_event(
     draft: str | None, debug_parts: list[str], t0: float, tool_calls: list[ParsedToolCall] | None = None
 ) -> dict:
     """Build a done event dict for the editor pass."""
-    event = {
+    event: dict[str, Any] = {
         "type": "done",
         "draft": draft,
         "debug": "\n---\n".join(debug_parts),
@@ -152,7 +152,7 @@ async def editor_pass(
     audit_enabled: bool = True,
     length_guard: LengthGuard | None = None,
     *,
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
     audit_context_msgs: list[str] | None = None,

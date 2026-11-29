@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
 
+import aiosqlite
+
 from ...core.domain_types import MessageRole
 from ..connection import check_expected, get_db, get_workflow_slot, select_rows, set_workflow_slot
 from ..models import (
@@ -567,7 +569,7 @@ async def set_workflow_message_state(message_id: int, workflow_id: str, payload:
     await set_workflow_slot("messages", "id", message_id, workflow_id, payload)
 
 
-async def _sibling_subtree_on(db, cid: str, parent_id: int | None) -> list[tuple[int, int]]:
+async def _sibling_subtree_on(db: aiosqlite.Connection, cid: str, parent_id: int | None) -> list[tuple[int, int]]:
     """``(depth, id)`` of every child of *parent_id* (root messages for None) and their descendants."""
     sibling_cond, sibling_params = ("parent_id = ?", (parent_id,)) if parent_id is not None else ("parent_id IS NULL", ())
     rows = await db.execute_fetchall(

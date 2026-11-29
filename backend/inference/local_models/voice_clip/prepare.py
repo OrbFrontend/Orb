@@ -6,9 +6,13 @@ import io
 import math
 import wave
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from ..spark_tts.audio_in import UnsupportedAudio, decode_native, resample
 from . import loudness, separator
+
+if TYPE_CHECKING:
+    import numpy as np
 
 SAMPLE_RATE = separator.SAMPLE_RATE
 #: ZONOS3 keeps the first 60 s of a reference.
@@ -28,7 +32,7 @@ class PreparedClip:
     separated: bool
 
 
-def _wav_bytes(signal) -> bytes:
+def _wav_bytes(signal: np.ndarray) -> bytes:
     import numpy as np  # noqa: PLC0415 -- deferred; numpy is an optional runtime dependency
 
     buffer = io.BytesIO()

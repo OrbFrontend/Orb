@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import random
+import sqlite3
 from datetime import UTC, datetime, timedelta
 
 from ..connection import get_db
@@ -123,7 +124,7 @@ async def get_global_stats() -> dict:
         total_messages = next((row[1] for row in usage_rows if row[0] is None), 0)
         characters = [row for row in usage_rows if row[0] is not None]
 
-        def _spotlight(row) -> dict:
+        def _spotlight(row: sqlite3.Row) -> dict:
             return {"name": row[0], "messages": row[1], "conversations": row[2], "card_id": row[3]}
 
         # Favorite character = the one who wrote the most messages. Grouped on

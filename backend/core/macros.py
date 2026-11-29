@@ -16,7 +16,7 @@ from .settings import Settings
 _LITERAL_RE = re.compile(r"`[^`\n]*`")
 
 
-def _outside_literals(text: str, fn) -> str:
+def _outside_literals(text: str, fn: Callable[[str], str]) -> str:
     """Apply *fn* to *text* with single-backtick spans masked out (kept literal).
 
     Spans are swapped for control-char placeholders, *fn* runs on the rest as one string (so occurrence counting spans the whole
@@ -199,7 +199,7 @@ def _resolve_inline(text: str, seed: str = "", pick_seed: str | None = None) -> 
     return _outside_literals(text, _fire)
 
 
-def _apply_content(content: str | list | None, fn) -> str | list | None:
+def _apply_content(content: str | list | None, fn: Callable[[str], str]) -> str | list | None:
     """Apply a text transform to a message content field."""
     if isinstance(content, str):
         return fn(content)

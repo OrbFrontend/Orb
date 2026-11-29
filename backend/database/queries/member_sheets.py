@@ -6,6 +6,8 @@ from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
 
+import aiosqlite
+
 from ..connection import immediate_tx, select_rows
 from ..models import MemberSheetProposalRow
 from .character_cards import get_character_card
@@ -25,7 +27,7 @@ class SheetProposalConflict(RuntimeError):
     """
 
 
-async def _effective_sheet(db, conversation_id: str, member_id: str) -> str | None:
+async def _effective_sheet(db: aiosqlite.Connection, conversation_id: str, member_id: str) -> str | None:
     """Resolve the member sheet exactly as the turn does, or return None.
 
     Use resolve_private_sheet so NULL overrides compare against card text,

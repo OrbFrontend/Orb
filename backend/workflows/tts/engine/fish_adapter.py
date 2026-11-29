@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import httpx
 
@@ -26,7 +27,7 @@ class FishSpeechAdapter(TTSAdapter):
         api_url: str = "",
         api_key: str | None = None,
         model: str = "",
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         text = self._chunks_to_text(chunks)
         if not text.strip():
@@ -39,7 +40,7 @@ class FishSpeechAdapter(TTSAdapter):
         if api_key:
             headers["Authorization"] = f"Bearer {api_key}"
 
-        body = {"text": text, "format": "mp3", "normalize": True}
+        body: dict[str, Any] = {"text": text, "format": "mp3", "normalize": True}
 
         # voice_id = Fish Speech reference_id
         if voice_id and voice_id != "default":
@@ -57,7 +58,7 @@ class FishSpeechAdapter(TTSAdapter):
 
         return SynthesisResult(audio_bytes=resp.content, content_type="audio/mpeg")
 
-    async def list_voices(self, language: str = "", api_url: str = "", api_key: str | None = None, **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", api_url: str = "", api_key: str | None = None, **kwargs: Any) -> list[dict]:
         """Fetch voice references from /v1/references/list."""
         base_url = (api_url or "http://localhost:8080").rstrip("/")
         headers = {}

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import httpx
 
@@ -28,7 +29,7 @@ class ElevenLabsAdapter(TTSAdapter):
         pitch: float = 1.0,
         api_key: str | None = None,
         model_id: str = "eleven_multilingual_v2",
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         if not api_key:
             raise ValueError("ElevenLabs requires an API key")
@@ -53,7 +54,7 @@ class ElevenLabsAdapter(TTSAdapter):
 
         return SynthesisResult(audio_bytes=resp.content, content_type="audio/mpeg")
 
-    async def list_voices(self, language: str = "", api_key: str | None = None, **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", api_key: str | None = None, **kwargs: Any) -> list[dict]:
         if not api_key:
             return []
 

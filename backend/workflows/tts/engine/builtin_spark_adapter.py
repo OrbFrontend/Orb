@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 from ...toolkit import get_settings, spark_voice_speak
 from .base import SpeakableChunk, SynthesisResult, TTSAdapter
@@ -25,7 +26,7 @@ class BuiltinSparkAdapter(TTSAdapter):
         pitch: float = 1.0,
         api_url: str = "",
         api_key: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         """Synthesize and join chunks in the enrolled voice."""
         speaker_tokens = kwargs.get("speaker_tokens") or []
@@ -58,7 +59,7 @@ class BuiltinSparkAdapter(TTSAdapter):
             duration_ms=pcm_duration_ms(raw_pcm, sample_rate),
         )
 
-    async def list_voices(self, language: str = "", **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         return []
 
     @property

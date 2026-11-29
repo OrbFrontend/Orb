@@ -294,7 +294,7 @@ async def generate_deep_card(
         return
     yield _progress(drafting)
     # Initial draft plus one correction and one compact retry.
-    transcript = messages
+    transcript: list[WireMessage] = messages
     rejection = ""
     corrected = compacted = False
     attempt = 0

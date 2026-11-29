@@ -52,7 +52,7 @@ def istft(z: np.ndarray, length: int) -> np.ndarray:
     return out[:, _NFFT // 2 : _NFFT // 2 + length]
 
 
-def _segment_vocals(session, segment: np.ndarray) -> np.ndarray:
+def _segment_vocals(session: onnx_runtime.InferenceSession, segment: np.ndarray) -> np.ndarray:
     """The vocal stem of one normalized ``[2, SEGMENT]`` segment (HDemucs._spec / _magnitude / _mask / _ispec around the graph)."""
     import numpy as np  # noqa: PLC0415 -- deferred; numpy arrives with onnxruntime
 
@@ -60,7 +60,7 @@ def _segment_vocals(session, segment: np.ndarray) -> np.ndarray:
     pad = _HOP // 2 * 3
     z = stft(np.pad(segment, ((0, 0), (pad, pad + frames * _HOP - SEGMENT)), mode="reflect"))[:, :-1, 2 : 2 + frames]
     spec = np.stack([np.real(z), np.imag(z)], axis=1).reshape(1, -1, z.shape[1], frames).astype(np.float32)
-    time, freq = session.run(None, {"wave": segment[None].astype(np.float32), "spec": spec})
+    time, freq = (np.asarray(out) for out in session.run(None, {"wave": segment[None].astype(np.float32), "spec": spec}))
     freq = freq[0].reshape(2, 2, freq.shape[2], frames)
     zout = np.pad(freq[:, 0] + 1j * freq[:, 1], ((0, 0), (0, 1), (2, 2)))
     spectral = istft(zout, _HOP * frames + 2 * pad)[:, pad : pad + SEGMENT]

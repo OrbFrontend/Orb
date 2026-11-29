@@ -2,8 +2,14 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
 
-def hz_to_mel(freq):
+if TYPE_CHECKING:
+    import numpy as np
+    from numpy.typing import ArrayLike
+
+
+def hz_to_mel(freq: ArrayLike) -> np.ndarray:
     """Convert frequency in Hz to Slaney's mel scale."""
     import numpy as np  # noqa: PLC0415 -- numpy is an optional ML dependency
 
@@ -16,7 +22,7 @@ def hz_to_mel(freq):
     return np.where(freq >= min_log_hz, min_log_mel + np.log(safe / min_log_hz) / logstep, freq / f_sp)
 
 
-def mel_to_hz(mels):
+def mel_to_hz(mels: ArrayLike) -> np.ndarray:
     """Convert Slaney mel values to frequency in Hz."""
     import numpy as np  # noqa: PLC0415 -- numpy is an optional ML dependency
 

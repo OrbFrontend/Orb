@@ -17,6 +17,7 @@ from ...pipeline import resolve_judge_config
 from ...pipeline.passes.judge import (
     QUESTION_CHIPS,
     SITUATION_CHIPS,
+    JudgeConfig,
     connection_test,
     definition_problems,
 )
@@ -25,7 +26,7 @@ from ..schemas import DecisionConfigUpdate
 router = APIRouter()
 
 
-def _config_payload(settings: Settings, config) -> dict:
+def _config_payload(settings: Settings, config: JudgeConfig) -> dict:
     return {
         "decision_endpoint_id": settings.get("decision_endpoint_id"),
         "decision_model": settings.get("decision_model", ""),

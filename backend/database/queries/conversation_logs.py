@@ -1,9 +1,12 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Sequence
 from datetime import UTC, datetime
 from typing import cast
+
+import aiosqlite
 
 from ..connection import get_db, select_rows
 from ..models import ConversationLogRow, GenerationTimingRow
@@ -61,7 +64,7 @@ async def get_moods_before_turn(cid: str, turn_index: int) -> list[str]:
     return []
 
 
-def _decoded_log(row) -> dict:
+def _decoded_log(row: sqlite3.Row) -> dict:
     """Decode log JSON columns and attach the reply's decision records if present."""
     d = dict(row)
     d["tool_calls"] = json.loads(d["tool_calls"]) if d["tool_calls"] else []
@@ -145,7 +148,7 @@ LOG_KEEP_COLUMNS = frozenset(
 )
 
 
-async def _wipeable(db) -> list[tuple[str, str, int]]:
+async def _wipeable(db: aiosqlite.Connection) -> list[tuple[str, str, int]]:
     """``(column, blank_sql, blank_len)`` for every non-whitelisted column.
 
     NOT NULL columns reset to their schema default rather than NULL; readers already treat both as "nothing here"

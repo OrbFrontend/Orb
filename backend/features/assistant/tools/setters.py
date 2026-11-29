@@ -255,7 +255,7 @@ def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
             await update_settings(changes)
         switches = switch_summary(await get_settings(), host)
         guard = switches["length_guard_limits"]
-        data = {
+        data: dict[str, object] = {
             "limits": {"max_words": guard["max_words"], "max_paragraphs": guard["max_paragraphs"]},
             "changed": sorted(changes),
         }

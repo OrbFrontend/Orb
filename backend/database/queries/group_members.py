@@ -6,7 +6,6 @@ import uuid
 from collections.abc import Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, cast
-from typing import cast as typed_cast
 
 from ...core import CardScripts, CastMember, GroupContextMode, TurnCast, card_description, card_personality
 from ..connection import immediate_tx, select_rows
@@ -102,7 +101,7 @@ def _context_mode(conv: Mapping) -> GroupContextMode:
     to the behaviour-preserving default exchanges raising inside prompt assembly.
     """
     mode = str(conv.get("group_context_mode") or "private")
-    return typed_cast(GroupContextMode, mode) if mode in ("private", "shared", "swap") else "private"
+    return mode if mode in ("private", "shared", "swap") else "private"
 
 
 async def resolve_cast(conv: Mapping, *, speaker_member_id: str | None = None) -> TurnCast:

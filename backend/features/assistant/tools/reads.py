@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Callable, Mapping, Sequence
-from typing import Any, Literal
+from typing import Any, Literal, TypedDict
 
 from pydantic import Field
 
@@ -95,7 +95,16 @@ _WHOLE_NAME_CHARS = 1000
 _RESULT_BUDGET = MAX_RESULT_CHARS - 100
 # Leaves room for the result's own keys inside that budget.
 _ROWS_BUDGET = MAX_RESULT_CHARS - 400
-_SQL_CAPS = {"max_rows": 50, "max_cell_chars": 500, "max_result_chars": _ROWS_BUDGET, "time_limit_s": 5.0}
+
+
+class _SqlCaps(TypedDict):
+    max_rows: int
+    max_cell_chars: int
+    max_result_chars: int
+    time_limit_s: float
+
+
+_SQL_CAPS: _SqlCaps = {"max_rows": 50, "max_cell_chars": 500, "max_result_chars": _ROWS_BUDGET, "time_limit_s": 5.0}
 _SAMPLER_KEYS = ("temperature", "top_p", "min_p", "top_k", "repetition_penalty", "max_tokens")
 _VIEW_NOTES = (
     "Read-only SQLite views; one SELECT with a LIMIT per query: "

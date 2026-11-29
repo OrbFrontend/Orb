@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import httpx
 
@@ -39,7 +40,7 @@ class KokoroTTSAdapter(TTSAdapter):
         pitch: float = 1.0,
         api_url: str = "",
         api_key: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         """Synthesize chunks into WAV audio via Kokoro API server.
 
@@ -94,7 +95,7 @@ class KokoroTTSAdapter(TTSAdapter):
             audio_bytes=wav_bytes, content_type="audio/wav", duration_ms=pcm_duration_ms(raw_pcm, sample_rate)
         )
 
-    async def list_voices(self, language: str = "", **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         """Fetch available Kokoro voices from the API server."""
         api_url = kwargs.get("api_url", "")
         base_url = (api_url or "http://localhost:9200").rstrip("/")

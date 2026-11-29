@@ -6,7 +6,7 @@ import asyncio
 import io
 import logging
 from collections.abc import Mapping
-from typing import Any, ClassVar
+from typing import Any, ClassVar, TypedDict
 from urllib.parse import urlsplit
 
 from PIL import Image
@@ -31,6 +31,18 @@ _CLOUD_REFERENCE_MAX_BYTES = 4 * 1024 * 1024
 # Synthetic because a cloud provider has no node graph to key a slot against, and stable because a stored reference is re-keyed
 # by it on replay. Only the node half is read by `references.plan_slots`, which numbers the rest itself.
 _CLOUD_REFERENCE_SLOT = ("cloud", "image_0")
+
+
+class _BodyFields(TypedDict):
+    model: str
+    prompt: str
+    negative_prompt: str
+    seed: int | None
+    width: int | None
+    height: int | None
+    quality: str
+    n: int
+
 
 CAPABILITIES: ImageBackendCapabilities = {
     "can_generate": True,
@@ -287,7 +299,7 @@ class OpenAICompatibleImageAdapter(ImageAdapter):
         return preset.generations_path
 
     def _build(self, preset: ProviderPreset, request: ImageRequest, target: RenderTarget, *, model: str) -> BuiltRequest:
-        common = {
+        common: _BodyFields = {
             "model": model,
             "prompt": request.prompt,
             "negative_prompt": request.negative_prompt if target.supports_negative_prompt else "",

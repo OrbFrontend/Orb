@@ -211,7 +211,7 @@ _REPLAYED_FACTS = ("workflow_id", "backend_model", "width", "height", "quality",
 _DISCLOSED_FACTS = ("steps", "cfg", "sampler", "scheduler")
 
 
-def _render_record(result, *, source: str) -> dict:
+def _render_record(result: ImageResult, *, source: str) -> dict:
     """What a render reported about itself, in the shape a replay reads back.
 
     Shared by the fresh path and the reroll path, because the sibling a reroll persists is itself rehydratable: a record naming
@@ -230,7 +230,7 @@ def _metadata(
     *,
     source: str,
     style: Mapping[str, Any],
-    result,
+    result: ImageResult,
     prompt: str,
     negative_prompt: str,
     composer_mode: str,
@@ -268,7 +268,13 @@ def _metadata(
 
 
 def _consumption(
-    style: Mapping[str, Any], prompt: str, negative_prompt: str, result, record: Mapping[str, Any], *, source_label: str
+    style: Mapping[str, Any],
+    prompt: str,
+    negative_prompt: str,
+    result: ImageResult,
+    record: Mapping[str, Any],
+    *,
+    source_label: str,
 ) -> dict:
     info: Mapping[str, Any] = result.backend_info
     notes = list(info.get("notes") or [])
@@ -383,7 +389,7 @@ def _recorded_references(params: Mapping[str, Any]) -> list[Mapping[str, Any]]:
     return [entry for entry in recorded if isinstance(entry, Mapping)]
 
 
-def _rendered_seed(requested: int, result) -> int:
+def _rendered_seed(requested: int, result: ImageResult) -> int:
     """The seed the backend drew with, which is not always the one it was handed: a
     ComfyUI graph's seed node can declare a range smaller than the seed Orb picked,
     and the render folds into it. Record what rendered, so the number shown next to
@@ -397,7 +403,7 @@ async def review_image_url(image: bytes, mime: str) -> str:
     return f"data:{mime};base64,{base64.b64encode(data).decode('ascii')}"
 
 
-def _attachment(seed: int, result, metadata: dict, consumption: dict) -> dict:
+def _attachment(seed: int, result: ImageResult, metadata: dict, consumption: dict) -> dict:
     ext = MIME_EXTENSIONS.get(result.mime, "img")
     return {
         "workflow_id": WORKFLOW_ID,
@@ -412,7 +418,7 @@ def _attachment(seed: int, result, metadata: dict, consumption: dict) -> dict:
 
 async def _generate_fresh(
     *,
-    ctx,
+    ctx: OnDemandCtx | RegenCtx,
     message: Mapping[str, Any],
     config: Mapping[str, Any],
     profile: Mapping[str, Any],
@@ -751,7 +757,7 @@ async def _generate_response(ctx: OnDemandCtx, body: Mapping[str, Any]) -> Workf
     return WorkflowEventStream(events=stream())
 
 
-async def _get_profile(ctx, _body) -> dict:
+async def _get_profile(ctx: OnDemandCtx, _body: dict) -> dict:
     if not ctx.character_id:
         return {"profile": None, "character_id": None}
     return {
@@ -760,7 +766,7 @@ async def _get_profile(ctx, _body) -> dict:
     }
 
 
-async def _set_profile(ctx, body) -> dict:
+async def _set_profile(ctx: OnDemandCtx, body: dict) -> dict:
     if not ctx.character_id:
         return {"error": "no active character"}
     profile = body.get("profile")
@@ -768,7 +774,7 @@ async def _set_profile(ctx, body) -> dict:
         return {"error": "profile (dict) required"}
     normalized = normalize_profile(profile)
     await set_workflow_character_state(ctx.character_id, WORKFLOW_ID, normalized)
-    result = {"ok": True, "profile": normalized}
+    result: dict[str, Any] = {"ok": True, "profile": normalized}
     sent = profile.get("reference_image_b64")
     if isinstance(sent, str) and sent.strip() and not normalized["reference_image_b64"]:
         accepted = ", ".join(mime.removeprefix("image/").upper() for mime in REFERENCE_MIMES)

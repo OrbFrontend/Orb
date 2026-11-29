@@ -46,7 +46,10 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from backend.core.domain_types import MessageRole
 
 ARMS = {
     # name: (single_call, native tools)
@@ -188,7 +191,7 @@ async def seed_library(path: Path) -> dict[str, Any]:
     async with get_db() as db:
         await db.execute("DELETE FROM messages WHERE conversation_id = ?", (chat,))
         await db.commit()
-    lines = [
+    lines: list[tuple[MessageRole, str]] = [
         ("user", 'I find Mara behind the chandlery. "You said you had something for me."'),
         ("assistant", "Mara doesn't look up from her knife. \"I said I might. Depends who's asking, and who's paying.\""),
         ("user", '"Ivo sent me. He says the ledger\'s gone missing from the Customs House."'),
@@ -225,11 +228,13 @@ async def seed_library(path: Path) -> dict[str, Any]:
             text = f"Kestrel trims the sail and watches the swell. ({index})"
         else:
             text = f"I watch the dark water slide past the hull. ({index})"
-        role = "user" if index % 2 == 0 else "assistant"
+        role: MessageRole = "user" if index % 2 == 0 else "assistant"
         parent, _ = await add_message(crossing, role, text, index, parent_id=parent, advance_leaf=True)
 
     # The group has spoken once, so its next turn needs a speaker.
-    members = (await resolve_cast(await get_conversation(group))).members
+    group_row = await get_conversation(group)
+    assert group_row is not None
+    members = (await resolve_cast(group_row)).members
     ivo_member = next(member.member_id for member in members if member.card_id == ivo)
     await add_message(group, "assistant", "Mara eyes the clerk across the table.", 0, advance_leaf=True)
     summary = switch_summary(await get_settings(), HOST)
@@ -382,9 +387,7 @@ async def _persona_named(out: Outcome) -> bool:
 async def _character_named(out: Outcome) -> bool:
     from backend.database import list_character_cards
 
-    cards = await list_character_cards()
-    rows = cards["items"] if isinstance(cards, Mapping) else cards
-    return any(str(card["name"]).strip().casefold() == "tamsin" for card in rows)
+    return any(str(card.get("name") or "").strip().casefold() == "tamsin" for card in await list_character_cards())
 
 
 async def _inland_attached(out: Outcome) -> bool:
@@ -414,7 +417,8 @@ async def _ivo_chat(out: Outcome) -> bool:
 
     query = "SELECT COUNT(*) FROM conversations WHERE character_card_id = ? AND kind = 'solo'"
     async with get_db() as db, db.execute(query, (out.seed["ivo"],)) as cursor:
-        return (await cursor.fetchone())[0] == 1
+        row = await cursor.fetchone()
+    return row is not None and row[0] == 1
 
 
 async def _renamed(out: Outcome) -> bool:
@@ -1010,20 +1014,28 @@ async def _job(job: Mapping[str, Any]) -> dict[str, Any]:
     from backend.database import get_settings
     from backend.features.assistant import AssistantUnavailable, ToolOutput, run_assistant
     from backend.features.assistant.tools import reply_target
-    from backend.inference import AbortToken, LLMClient, endpoint_profiles
+    from backend.inference import LEDGER, AbortToken, LLMClient, endpoint_profiles
 
-    for held in (deps._conversation_stream_locks, deps._active_streams, locks._workflow_state_locks):
+    for held in (
+        deps._workflow_root_locks,
+        deps._rehydrate_locks,
+        deps.work_registry._resources,
+        locks._workflow_state_locks,
+        locks._workflow_character_state_locks,
+    ):
         held.clear()
     single, native = ARMS[job["arm"]]
     url, model = job["endpoint"], job["model"]
     # Demotions are process-wide and learned from replies. The as-profiled arm keeps its own from run to run, as a session
     # does; the native arms start each run from the profile plus their forced demotion.
-    structured_ignored, choice_ignored = endpoint_profiles._STRUCTURED_OUTPUT_IGNORED, endpoint_profiles._FORCED_CHOICE_IGNORED
-    structured_ignored.clear()
-    choice_ignored.clear()
+    for entry in LEDGER.snapshot():
+        facts = LEDGER.facts(entry["endpoint_url"], entry["model"])
+        facts.structured_output_ignored = facts.forced_choice_ignored = False
     if not native:
-        structured_ignored.update(_SESSION[0])
-        choice_ignored.update(_SESSION[1])
+        for pair in _SESSION[0]:
+            LEDGER.facts(*pair).structured_output_ignored = True
+        for pair in _SESSION[1]:
+            LEDGER.facts(*pair).forced_choice_ignored = True
     if native:
         endpoint_profiles.note_structured_output_ignored(url, model)
     seed = job["seed"]
@@ -1032,7 +1044,7 @@ async def _job(job: Mapping[str, Any]) -> dict[str, Any]:
     class Recorded(LLMClient):
         calls: list[dict[str, Any]]
 
-        async def complete(self, messages, model, tools=None, tool_choice=None, **params):  # type: ignore[override]
+        async def complete(self, messages, model, tools=None, tool_choice=None, **params):
             started = time.monotonic()
             message: dict[str, Any] = {}
             usage = None
@@ -1079,7 +1091,7 @@ async def _job(job: Mapping[str, Any]) -> dict[str, Any]:
     if single and mode != "native":
         return {**record, "outcome": "unsupported", "detail": f"single-call needs native tools; this arm runs {mode}"}
 
-    context = {key: seed[value] if key.endswith("_id") else value for key, value in request.view.items()}
+    context: dict[str, Any] = {key: seed[value] if key.endswith("_id") else value for key, value in request.view.items()}
     view = await resolve_view(AssistantViewContext(**context))
     settings = await get_settings()
     progress: asyncio.Queue[str | Mapping[str, Any]] = asyncio.Queue()
@@ -1132,15 +1144,19 @@ async def _job(job: Mapping[str, Any]) -> dict[str, Any]:
     )
     measured = _measure(client.calls, events, names)
     tokens = [call["usage"] or {} for call in client.calls]
+    learned_pairs = {
+        kind: {(entry["endpoint_url"], entry["model"]) for entry in LEDGER.snapshot() if entry.get(fact)}
+        for kind, fact in (
+            ("structured_ignored", "structured_output_ignored"),
+            ("forced_choice_ignored", "forced_choice_ignored"),
+        )
+    }
     if not native:
-        _SESSION[0].update(endpoint_profiles._STRUCTURED_OUTPUT_IGNORED)
-        _SESSION[1].update(endpoint_profiles._FORCED_CHOICE_IGNORED)
+        _SESSION[0].update(learned_pairs["structured_ignored"])
+        _SESSION[1].update(learned_pairs["forced_choice_ignored"])
     learned = sorted(
         f"{kind}:{pair[1]}"
-        for kind, pairs in (
-            ("structured_ignored", endpoint_profiles._STRUCTURED_OUTPUT_IGNORED),
-            ("forced_choice_ignored", endpoint_profiles._FORCED_CHOICE_IGNORED),
-        )
+        for kind, pairs in learned_pairs.items()
         for pair in pairs
         if not (native and kind == "structured_ignored")
     )
@@ -1426,7 +1442,7 @@ def report(out: Path) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser(description=(__doc__ or "").split("\n\n")[0])
     parser.add_argument("--endpoint", default="https://nano-gpt.com/api/v1")
     parser.add_argument("--model", default="google/gemma-4-31b-it")
     parser.add_argument("--key-env", default="NANOGPT_API_KEY", help="Environment variable that holds the API key.")

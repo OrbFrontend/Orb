@@ -743,12 +743,3 @@ def detect_negated_narration(text: str, *, min_hits: int = 2) -> NegationResult:
     ``min_hits=0`` disables only the message gate, for fixtures and evaluation.
     """
     return _detect(text, min_hits=min_hits, style=None)
-
-
-def _evaluate_negated_narration(text: str, style: str, *, min_hits: int = 0) -> NegationResult:
-    """Re-detect a full patched draft under an explicit narration style.
-
-    Evaluation only, not an application setting: a repair benchmark scores the edited draft with the original draft's
-    interpretation instead of letting a shortened draft re-infer its style. Every exclusion rule still applies.
-    """
-    return _detect(text, min_hits=min_hits, style=style)

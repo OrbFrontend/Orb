@@ -9,9 +9,10 @@ import os
 import threading
 import time
 from collections import deque
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import httpx
 
@@ -255,7 +256,7 @@ class LlamaServerClient:
         stopped = await self._stream(payload, lambda message: tokens.extend(int(t) for t in message.get("tokens") or ()))
         return tokens, stopped
 
-    async def _stream(self, payload: dict, on_message) -> bool:
+    async def _stream(self, payload: dict, on_message: Callable[[dict[str, Any]], None]) -> bool:
         """POST a streaming /completion, handing each data message to *on_message*; return whether the model ended it."""
         stopped = False
         headers = {"Accept": "text/event-stream"}

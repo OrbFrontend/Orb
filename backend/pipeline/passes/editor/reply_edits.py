@@ -16,7 +16,7 @@ from ....core import ChatMessage, extract_hyperparams
 from ....core.llm_types import CompletionMessage, ParsedToolCall
 from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
-from ....inference import CachedBase, DecisionCancelled, LLMClient, parse_tool_calls, reasoning_cfg
+from ....inference import CachedBase, DecisionCancelled, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.layout import replay_reply
 from ....prompting.tool_schemas import EDITOR_FIND_REPLACE_CHOICE, EDITOR_REWRITE_CHOICE
 from ...subject_tags import TaggedReply, tag_text
@@ -113,7 +113,7 @@ async def _forced_edit_call(
     *,
     writer_request: Sequence[ChatMessage],
     tool_choice: dict,
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
@@ -162,7 +162,7 @@ async def reply_edit_step(
     effective_msg: str,
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,
@@ -280,7 +280,7 @@ async def subject_fixation_step(
     history: Sequence[TaggedReply],
     *,
     writer_request: Sequence[ChatMessage],
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:

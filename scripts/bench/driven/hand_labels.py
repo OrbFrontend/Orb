@@ -16,6 +16,7 @@ import argparse
 import json
 import random
 import re
+from collections.abc import Mapping
 from pathlib import Path
 
 from scripts.bench.archive import read_text
@@ -61,6 +62,7 @@ def scored_rows(scores: list[Path], runs: list[Path]) -> list[dict]:
 
 
 def write_sheet(chosen: list[dict], sheet: Path, key: Path):
+    assert isinstance(SHAPE.criteria, Mapping)
     criteria = "\n".join(f"- **{label}**: {text}" for label, text in SHAPE.criteria.items())
     parts = [f"# Bench 2 hand labels\n\n{SHAPE.instructions}\n\n{criteria}\n"]
     answers = {}

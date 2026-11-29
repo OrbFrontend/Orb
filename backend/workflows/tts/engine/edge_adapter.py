@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import edge_tts
 
@@ -41,7 +42,7 @@ class EdgeTTSAdapter(TTSAdapter):
         language: str = "en-US",
         rate: float = 1.0,
         pitch: float = 1.0,
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         """Synthesize chunks into a complete MP3 file.
 
@@ -92,7 +93,7 @@ class EdgeTTSAdapter(TTSAdapter):
             word_boundaries=boundaries or None,
         )
 
-    async def list_voices(self, language: str = "", **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         """Return available Edge TTS voices, optionally filtered by language."""
         voices = await edge_tts.list_voices()
         if language:

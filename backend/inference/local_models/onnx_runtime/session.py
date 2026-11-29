@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import os
 import threading
+from collections.abc import Callable
 from contextlib import contextmanager
 from functools import wraps
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, ParamSpec, TypeVar
 
 if TYPE_CHECKING:
-    import onnxruntime as ort
+    from onnxruntime import InferenceSession
 
 _SESSIONS: dict[str, Any] = {}
 _ACTIVE = 0  # running leased inference calls
 _RELEASING = False
 _LOCK = threading.Condition()  # sessions load off the event loop, from worker threads
+_P = ParamSpec("_P")
+_R = TypeVar("_R")
 
 
 def import_runtime() -> Any:
@@ -42,7 +45,7 @@ def runtime_ok() -> bool:
     return True
 
 
-def load(path: str) -> ort.InferenceSession:
+def load(path: str) -> InferenceSession:
     """The cached session for *path*, loading it on first use.
 
     *path* is a trusted absolute path resolved by the caller's closed catalog,
@@ -60,11 +63,11 @@ def load(path: str) -> ort.InferenceSession:
         return _SESSIONS[key]
 
 
-def using(fn):
+def using(fn: Callable[_P, _R]) -> Callable[_P, _R]:
     """Lease the runtime for the full inference call, including session loads."""
 
     @wraps(fn)
-    def leased(*args, **kwargs):
+    def leased(*args: _P.args, **kwargs: _P.kwargs) -> _R:
         global _ACTIVE
         with _LOCK:
             if _RELEASING:

@@ -21,6 +21,7 @@ from .config import (
     style_source,
 )
 from .engine import ComfyUnreachableError, ImageGenerationError, comfy_adapter, get_adapter, health, list_sources
+from .engine.adapters.base import ImageAdapter
 from .engine.providers import provider_catalogue
 from .hooks import review_image_url
 from .references import origin_row
@@ -30,7 +31,7 @@ MAX_INSPECTED_CLASS_TYPES = 200
 _DESCRIBED_CHARS = 1500
 
 
-async def _config_from_query(body) -> dict:
+async def _config_from_query(body: dict) -> dict:
     """The form's unsaved override if the body carries one, else the saved slot.
 
     The settings form tests and inspects a config it has not saved yet; the tools-panel card sends none.
@@ -40,7 +41,7 @@ async def _config_from_query(body) -> dict:
     return normalize_config(await get_workflow_config(WORKFLOW_ID))
 
 
-def _default_adapter(config):
+def _default_adapter(config: Mapping[str, Any]) -> ImageAdapter:
     """The adapter for the style that would render next.
 
     Every action here answers about the default style, deliberately: this backs the tools-panel card, whose question is "can the
@@ -50,7 +51,7 @@ def _default_adapter(config):
     return get_adapter(config, active_style(config))
 
 
-async def _status(body) -> dict:
+async def _status(body: dict) -> dict:
     config = await _config_from_query(body)
     external = config["external_comfy"]
     adapter = _default_adapter(config)
@@ -71,7 +72,7 @@ async def _status(body) -> dict:
     }
 
 
-async def _styles(body) -> dict:
+async def _styles(body: dict) -> dict:
     config = await _config_from_query(body)
     return {
         "source": config["source"],
@@ -82,7 +83,7 @@ async def _styles(body) -> dict:
     }
 
 
-def _takes_reference(config, style) -> bool:
+def _takes_reference(config: Mapping[str, Any], style: Mapping[str, Any]) -> bool:
     """Whether this style's backend has an image input a reference could fill, whatever the style's own reference setting.
 
     The same test a render given an image applies through `plan_slots`, read off the target without I/O.
@@ -121,7 +122,7 @@ def _render_facts(row: Mapping[str, Any]) -> dict:
     return {key: value for key, value in facts.items() if value}
 
 
-async def _describe(body) -> dict:
+async def _describe(body: dict) -> dict:
     """Facts about one chat image by origin, and its preview for a model to look at."""
     origin = body.get("origin") if isinstance(body, dict) else None
     if not isinstance(origin, str) or origin.partition(":")[0] not in ("attachment", "upload"):
@@ -158,11 +159,11 @@ async def _describe(body) -> dict:
     return {"facts": facts, "preview_url": await review_image_url(data, str(row.get("mime_type") or ""))}
 
 
-def _style_by_id(config, style_id: str):
+def _style_by_id(config: Mapping[str, Any], style_id: str) -> dict | None:
     return next((s for s in config["styles"] if s["id"] == style_id), None)
 
 
-async def _test_connection(body) -> dict:
+async def _test_connection(body: dict) -> dict:
     explicit = isinstance(body, dict) and isinstance(body.get("config"), dict)
     config = await _config_from_query(body)
     try:
@@ -173,7 +174,7 @@ async def _test_connection(body) -> dict:
         return {"error": str(exc)}
 
 
-async def _probe(body) -> dict:
+async def _probe(body: dict) -> dict:
     """Probe the selected ComfyUI style without raising to the API caller."""
     config = await _config_from_query(body)
     requested = body.get("style_id") if isinstance(body, dict) else None
@@ -198,7 +199,7 @@ async def _probe(body) -> dict:
     return {"failure": health.verdict(config, style)}
 
 
-async def _external_models(body) -> dict:
+async def _external_models(body: dict) -> dict:
     config = await _config_from_query(body)
     result: dict = {}
     try:
@@ -212,7 +213,7 @@ async def _external_models(body) -> dict:
     return result
 
 
-async def _node_types(body) -> dict:
+async def _node_types(body: dict) -> dict:
     """Slot-role typing for the node classes in a graph the user is importing.
 
     Takes class-type names, not the graph: the browser already parsed it. Dispatches to the ComfyUI adapter **explicitly, never
@@ -230,7 +231,7 @@ async def _node_types(body) -> dict:
         return {"nodes": {}}
 
 
-async def _gpu_swap(ctx: QueryCtx, body) -> dict:
+async def _gpu_swap(ctx: QueryCtx, body: dict) -> dict:
     """Whether the GPU swap option can act: an unloadable LLM lane and a style that renders on ComfyUI."""
     config = await _config_from_query(body)
     support = await gpu_swap_support(ctx.settings)

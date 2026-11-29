@@ -4,7 +4,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import HTTPException
 from starlette.responses import JSONResponse
-from starlette.types import ASGIApp, Receive, Scope, Send
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from ..database.queries.dataset import get_dataset_epoch, regenerate_dataset_epoch
 from .deps import active_work, resource_deleting
@@ -61,7 +61,7 @@ class DatasetAdmissionMiddleware:
                 await JSONResponse({"detail": reason}, status_code=409, headers={"X-Orb-Epoch": epoch})(scope, receive, send)
                 return
 
-            async def epoch_send(message):
+            async def epoch_send(message: Message) -> None:
                 if message["type"] == "http.response.start":
                     message.setdefault("headers", []).append((b"x-orb-epoch", (await get_dataset_epoch()).encode()))
                 await send(message)

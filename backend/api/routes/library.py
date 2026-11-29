@@ -33,6 +33,7 @@ from ...database import (
     replace_vocabulary,
     resolve_duplicate_cards,
 )
+from ...database.models import CharacterCardRow
 from ...features.card_generator import CardGenerationUnavailable, build_library_digest, generate_card, generate_deep_card
 from ...features.library_dedupe import DEDUPE_REVISION, body_hash, dhash_from_image_bytes, find_duplicates, signals_for_all
 from ...features.library_tags import (
@@ -56,6 +57,7 @@ from ...inference import (
 )
 from ...pipeline import resolve_judge_config
 from ...pipeline.events import FailureEvent
+from ...pipeline.passes.judge import JudgeConfig
 from ...workflows.contracts import PublicEvent
 from ..deps import CleanupStreamingResponse, idle_chats_guard, sse_stream, stop_active_stream
 from ..errors import failure_event
@@ -265,13 +267,15 @@ async def api_run_auto_tag(data: AutoTagRunRequest, request: Request):
     )
 
 
-async def _judge_tag_events(pending, vocabulary, vocab_hash, config, abort_token) -> AsyncIterator[PublicEvent | FailureEvent]:
+async def _judge_tag_events(
+    pending: list[str], vocabulary: list[str], vocab_hash: str, config: JudgeConfig, abort_token: AbortToken
+) -> AsyncIterator[PublicEvent | FailureEvent]:
     """Keep the Judge busy across cards while committing each completed card."""
     total = len(pending)
     client = DecisionClient(config.url, config.api_key, config.model, timeout=_JUDGE_TIMEOUT_SECONDS, proxy=config.proxy)
     questions = build_judge_questions(vocabulary)
 
-    async def classify(card_id):
+    async def classify(card_id: str) -> tuple[CharacterCardRow, list[str]] | None:
         card = await get_character_card(card_id)
         if card is None:
             return None

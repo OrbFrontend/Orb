@@ -13,8 +13,8 @@ echo ""
 python -m ruff check backend/ tests/ scripts/ "$@"
 
 echo ""
-echo "Running Pyright type check on backend..."
-python -m pyright backend/ "$@"
+echo "Running Pyright type check on backend and scripts..."
+python -m pyright backend/ scripts/ "$@"
 
 echo ""
 echo "Running backend layer check..."

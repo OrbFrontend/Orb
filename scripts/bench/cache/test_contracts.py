@@ -69,7 +69,8 @@ def test_native_direction_artifacts_parse_to_the_common_contract():
         "next_event": "Mara finds a lead.",
     }
     assert direction_errors(direction, APPLIED) == []
-    assert parse_direction_text("moods:\nkeywords: ledger\nnext_event: She looks up.", APPLIED)["moods"] == []
+    bare = parse_direction_text("moods:\nkeywords: ledger\nnext_event: She looks up.", APPLIED)
+    assert bare is not None and bare["moods"] == []
     assert direction_errors(parse_direction_text("keywords: ledger\nnext_event: x", APPLIED), APPLIED) == ["direction.moods"]
     assert parse_direction_text("Mara looks up.", APPLIED) is None
     calm = parse_direction_text("moods: calm\nnext_event: x", APPLIED)

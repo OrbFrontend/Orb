@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 from urllib.parse import urlparse
 
 import httpx
@@ -65,7 +66,7 @@ class OpenAISpeechAdapter(TTSAdapter):
         api_key: str | None = None,
         model: str = "tts-1",
         response_format: str = "mp3",
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         text = self._chunks_to_text(chunks)
         if not text.strip():
@@ -98,7 +99,7 @@ class OpenAISpeechAdapter(TTSAdapter):
 
         return SynthesisResult(audio_bytes=resp.content, content_type=content_type)
 
-    async def list_voices(self, language: str = "", **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         api_url = kwargs.get("api_url", "")
         if _is_openai(api_url):
             return OPENAI_VOICES
@@ -106,7 +107,7 @@ class OpenAISpeechAdapter(TTSAdapter):
         # Compatible endpoint -- return a minimal generic set; users can type a custom voice ID in the Voice tab.
         return [{"id": "alloy", "name": "alloy (default)", "gender": "neutral"}]
 
-    async def list_models(self, api_url: str = "", api_key: str | None = None, **kwargs) -> list[dict]:
+    async def list_models(self, api_url: str = "", api_key: str | None = None, **kwargs: Any) -> list[dict]:
         """Fetch models from /v1/models. Filters for TTS on OpenAI; returns all on compatible endpoints."""
         base_url = (api_url or _DEFAULT_API_URL).rstrip("/")
         headers = {}

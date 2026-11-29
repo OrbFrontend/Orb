@@ -21,7 +21,7 @@ from ....core import (
 from ....core.llm_types import CompletionMessage
 from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
-from ....inference import CachedBase, LLMClient, parse_tool_calls, reasoning_cfg
+from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.layout import replay_reply
 from ....prompting.tool_schemas import UPDATE_STATE_CHOICE, build_state_tool
 from ...timing import timed_events
@@ -140,7 +140,7 @@ async def state_step(
     user_message: str = "",
     reply_text: str | None = None,
     writer_request: Sequence[ChatMessage] = (),
-    kv_tracker=None,
+    kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,

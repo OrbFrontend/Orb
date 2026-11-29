@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from typing import Any
 
 import httpx
 
@@ -42,7 +43,7 @@ class SparkTTSAdapter(TTSAdapter):
         pitch: float = 1.0,
         api_url: str = "",
         api_key: str | None = None,
-        **kwargs,
+        **kwargs: Any,
     ) -> SynthesisResult:
         """Synthesize each chunk and join the clips into one WAV."""
         url = f"{_base_url(api_url)}/v1/tts"
@@ -77,7 +78,7 @@ class SparkTTSAdapter(TTSAdapter):
             duration_ms=pcm_duration_ms(raw_pcm, sample_rate),
         )
 
-    async def list_voices(self, language: str = "", api_url: str = "", api_key: str | None = None, **kwargs) -> list[dict]:
+    async def list_voices(self, language: str = "", api_url: str = "", api_key: str | None = None, **kwargs: Any) -> list[dict]:
         """Fetch presets from the sidecar; empty when it is not running."""
         try:
             async with httpx.AsyncClient(timeout=_LIST_TIMEOUT) as client:
