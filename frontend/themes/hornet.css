@@ -59,20 +59,19 @@ body { background: var(--wp-board) !important; }
   #sidebar, .ui-dock.open { box-shadow: var(--wp-tile) !important; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */
   body #chat-messages { padding: 8px 18px 18px; }
-  body #chat-input-area { padding: 4px 18px 0; }
+  body #chat-input-area { padding: 4px 18px 18px; }
 }
 
 /* ── Sidebar: the lineup ── */
 
-.sidebar-header { background: transparent !important; border-bottom: none !important; padding-bottom: 18px !important; }
+/* Text on the section titles' 16px line, boxes on the rows' 8px gutter. */
+.sidebar-header { background: transparent !important; border-bottom: none !important; padding: 15px 8px 18px 16px !important; }
 .sidebar-header h1 { font-family: var(--font-ui) !important; font-weight: 700 !important; font-size: 34px !important;
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .02em !important; color: var(--wp-yellow) !important; }
 .sidebar-header-top { margin-bottom: 18px !important; }
 .sidebar-header .theme-label { font-size: 10px !important; letter-spacing: .18em !important; color: var(--text-muted) !important; }
-.sidebar-header .theme-select { background-color: transparent !important; border: none !important;
-  box-shadow: inset 0 -1px 0 var(--border-light) !important; padding-left: 0 !important; font-weight: 700;
-  text-transform: uppercase; letter-spacing: .08em; color: var(--text-primary) !important; }
-.sidebar-header .theme-select:focus { box-shadow: inset 0 -2px 0 var(--wp-yellow) !important; }
+.sidebar-header .theme-select { font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
+  color: var(--text-primary) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--wp-yellow) !important;
   background: transparent !important; }
 
@@ -129,15 +128,16 @@ body { background: var(--wp-board) !important; }
 
 input[type="text"], input[type="number"], input[type="password"], input[type="search"], input[type="email"],
 textarea, select, .cb-control, .asst-compose {
-  background-color: var(--bg-deep) !important; border: none !important; box-shadow: inset 0 -1px 0 var(--border-light) !important; }
+  background-color: var(--bg-deep) !important; border: 1px solid transparent !important; box-shadow: none !important; }
+input:not([type="checkbox"]):not([type="radio"]):hover, textarea:hover, select:hover, .cb-control:hover,
+.asst-compose:hover { border-color: var(--border-light) !important; }
 input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:focus,
 .cb-control.open, .cb-control:focus-within, .asst-compose:focus-within {
-  box-shadow: inset 0 -2px 0 var(--wp-yellow) !important; outline: none; }
+  border-color: var(--wp-yellow) !important; outline: none; }
 #chat-input { background-color: var(--wp-tile-bg) !important; box-shadow: var(--wp-tile) !important; }
-#chat-input:focus { box-shadow: var(--wp-tile), inset 0 -2px 0 var(--wp-yellow) !important; }
 #send-btn { box-shadow: var(--wp-tile) !important; }
 #send-btn:disabled { opacity: 1 !important; background: var(--bg-elevated) !important; color: var(--text-muted) !important; }
-/* Outranks the focus underline above (0,3,1), so only the control draws one. */
+/* Outranks the field rules above (0,3,1), so only the control draws a box. */
 .cb-root .cb-control .cb-input, .cb-root .cb-control .cb-input:focus { background: transparent !important;
   border: none !important; box-shadow: none !important; }
 .image-gen-edit[readonly] { background: transparent !important; box-shadow: none !important; color: inherit !important; }
@@ -157,9 +157,8 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Messages: borderless tiles with a yellow name tag pinned over the top edge ── */
 
-/* The hover toolbar already reserves a row under every message; it is the gap. */
-.message { margin-bottom: 0 !important; }
-.message .msg-toolbar { margin-top: 2px; }
+/* The name tag hangs over the bubble, so the next message needs room below this one's toolbar. */
+.message { margin-bottom: 14px !important; }
 .message .msg-role { width: fit-content; position: relative; z-index: 1; margin: 0 0 -8px 12px !important;
   padding: 4px 10px; background: var(--wp-yellow); color: var(--wp-ink) !important; font-family: var(--font-ui);
   font-size: 11px !important; font-weight: 700 !important; letter-spacing: .14em !important;
@@ -168,7 +167,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .message .msg-role .msg-rewriting .dot { background: var(--wp-ink) !important; }
 .message.user .msg-role { margin: 0 12px -8px auto !important; background: var(--text-primary); }
 .message .msg-body { background: var(--wp-tile-bg) !important; border: none !important; box-shadow: var(--wp-tile) !important;
-  padding: 20px 22px 16px !important; }
+  padding: 20px 22px !important; }
 .message.user .msg-body { background: #262626 !important; }
 .message.user .msg-edit-area textarea { background: var(--bg-deep) !important; }
 .message .msg-body .quoted { color: #ffe27a !important; }
