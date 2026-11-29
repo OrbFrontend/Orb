@@ -10,7 +10,6 @@ from . import catalog
 
 if TYPE_CHECKING:
     import numpy as np
-    from onnxruntime import InferenceSession
 
 SAMPLE_RATE = 44100
 #: The exported graph's fixed input: 10 s of stereo audio.
@@ -53,7 +52,7 @@ def istft(z: np.ndarray, length: int) -> np.ndarray:
     return out[:, _NFFT // 2 : _NFFT // 2 + length]
 
 
-def _segment_vocals(session: InferenceSession, segment: np.ndarray) -> np.ndarray:
+def _segment_vocals(session: onnx_runtime.session.InferenceSession, segment: np.ndarray) -> np.ndarray:
     """The vocal stem of one normalized ``[2, SEGMENT]`` segment (HDemucs._spec / _magnitude / _mask / _ispec around the graph)."""
     import numpy as np  # noqa: PLC0415 -- deferred; numpy arrives with onnxruntime
 
