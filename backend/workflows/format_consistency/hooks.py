@@ -139,6 +139,7 @@ async def _hold_voice(ctx: PostCtx, text: str, window: list[Mapping[str, Any]], 
     logger.info("format-consistency: voice drift %s -> %s; requesting a rewrite in %s", source, baseline, ", ".join(phrases))
     rewritten = await _voice_rewrite(ctx, text, phrases, reference)
     if not rewritten:
+        logger.info("format-consistency: the voice rewrite returned no %s call; keeping the draft", VOICE_REWRITE_TOOL_NAME)
         return text
     healed = unwrap(text, rewritten)
     if healed != rewritten:

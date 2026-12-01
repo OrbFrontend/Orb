@@ -102,13 +102,16 @@ function focusEditTextarea(ta, onEscape) {
 
 /** Fit an edit box to its text, growing and shrinking, without moving the chat's scroll. */
 function fitEditTextarea(ta) {
-  const ct = $("chat-messages");
-  const top = ct.scrollTop;
+  // Hold the area's height while the box collapses to measure, so the chat never shrinks and nothing scrolls.
+  const area = ta.parentElement;
+  area.style.minHeight = `${area.offsetHeight}px`;
+  const before = ta.style.height;
   ta.style.height = "auto";
   const lineH = parseFloat(getComputedStyle(ta).lineHeight) || 20;
   const border = ta.offsetHeight - ta.clientHeight;
   ta.style.height = `${Math.max(lineH * 3, ta.scrollHeight) + border}px`;
-  ct.scrollTop = top;
+  area.style.minHeight = "";
+  if (ta.style.height === before) return;
   const messageEl = ta.closest(".message");
   if (messageEl) messageEl.style.containIntrinsicSize = `auto ${messageEl.offsetHeight}px`;
 }
@@ -118,8 +121,12 @@ for (const type of ["input", "focusin"]) {
     if (e.target.matches?.(".msg-edit-area textarea")) fitEditTextarea(e.target);
   });
 }
-// Rewrapping at a new width changes the text's height, and the box hides its overflow.
+// Rewrapping at a new width changes the text's height, and the box hides its overflow. A mobile keyboard resizes
+// only the height, which leaves the wrap alone.
+let fitWidth = window.innerWidth;
 window.addEventListener("resize", () => {
+  if (window.innerWidth === fitWidth) return;
+  fitWidth = window.innerWidth;
   for (const ta of document.querySelectorAll(".msg-edit-area textarea")) fitEditTextarea(ta);
 });
 
