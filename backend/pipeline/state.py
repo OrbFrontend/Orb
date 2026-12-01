@@ -170,8 +170,8 @@ class TurnState:
     writer_lorebook_block: str = ""
 
     resp_text: str = ""
-    # Post-Editor text retained before secondary workflows change the visible
-    # reply. ``writer_draft`` is the legacy persistence/API name for this source.
+    # The Prose Rewriter's input: post-Editor text after the pre-rewrite
+    # workflows. ``writer_draft`` is the legacy persistence/API name for this source.
     writer_draft: str = ""
     # The Writer's messages after history, replayed verbatim by the passes that follow it.
     writer_request: list[ChatMessage] = field(default_factory=list)

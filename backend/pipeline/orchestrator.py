@@ -23,6 +23,7 @@ from ..database.models import PhraseGroup
 from ..inference import KVCacheTracker, LLMClient
 from ..prompting import prefix_cache_shape
 from ..prompting.layout import SectionInputs
+from ..workflows.prose_rewriter_host import PRE_REWRITE_WORKFLOWS
 from .config import resolve_pipeline_config, split_interactive_fragments
 from .events import CoreTurnEvent, PipelineEvent, PublicTurnEvent, ResultEvent
 from .failures import (
@@ -300,8 +301,9 @@ async def run_pipeline(
     if (relabeled := _restrip_speaker_label(state, speaker)) is not None:
         yield relabeled
 
-    # Retain the Editor's result before any secondary workflow changes it. The database write still happens atomically with the
-    # final assistant message; this snapshot is the source an on-demand prose rewrite can replay later.
+    # The on-demand prose rewrite's source: the Editor's result here, advanced past the pre-rewrite workflows in _workflow_stage
+    # so the button replays the in-turn rewriter's input without paying for those workflows again. The database write still
+    # happens atomically with the final assistant message.
     state.writer_draft = state.resp_text
 
     # A stop during an Editor sub-step keeps the latest authoritative draft but must not start Feedback-adjacent work or any
@@ -416,6 +418,10 @@ async def _workflow_stage(
         state.staged_attachments = result.staged_attachments
         state.staged_message_state = result.staged_message_state
 
+    def hook_done(workflow_id: str, draft: str) -> None:
+        if workflow_id in PRE_REWRITE_WORKFLOWS:
+            state.writer_draft = draft
+
     post: PostPipelineResult | None = None
     async for ev in staged(
         STAGE_WORKFLOWS,
@@ -440,6 +446,7 @@ async def _workflow_stage(
             agent_client=cfg.agent_lane.client,
             agent_model_name=cfg.agent_lane.base.model,
             on_accepted=fold_post,
+            on_hook_done=hook_done,
         ),
     ):
         if isinstance(ev, PostPipelineResult):

@@ -4,8 +4,6 @@ import asyncio
 import json
 from unittest.mock import patch
 
-import pytest
-
 from backend import database as dbmod
 from backend.api.routes import messages as message_routes
 from backend.inference import AbortToken
@@ -112,31 +110,20 @@ async def test_manual_rewrite_remains_available_when_automatic_rewriting_is_off(
     assert await _content(db, message_id) == "Manual rewrite."
 
 
-@pytest.mark.parametrize("enabled", [True, False])
-@pytest.mark.parametrize("retained", [True, False])
-async def test_format_consistency_prepares_the_rewrite_source_unless_disabled(client, db, monkeypatch, enabled, retained):
-    cid = f"message-prose-format-{enabled}"
+async def test_the_button_rewrites_the_retained_draft_without_format_consistency(client, db, monkeypatch):
+    cid = "message-prose-no-format"
     message_id = await _three_turns(cid)
-    if not enabled:
-        await dbmod.set_workflow_enabled("format_consistency", False)
+    # Markup Format Consistency would normalize against the window: the turn already ran it before retaining this draft.
     source = "*She steps closer, watching him carefully.* Are you sure about this?"
-    await dbmod.update_message_content(message_id, source)
-    if retained:
-        await db.execute("UPDATE messages SET writer_draft = ? WHERE id = ?", (source, message_id))
-    else:
-        await dbmod.clear_writer_draft(message_id)
+    await db.execute("UPDATE messages SET writer_draft = ? WHERE id = ?", (source, message_id))
     await db.commit()
     sources: list[str] = []
-    # Deliberately introduce new markup so a second normalization would change it.
-    rewritten = "*She nods slowly, considering his answer.* All right, then."
-    _rewriter(monkeypatch, rewritten, sources=sources)
+    _rewriter(monkeypatch, "Rewritten.", sources=sources)
 
     response = await _rewrite(client, cid, message_id)
 
-    expected_source = 'She steps closer, watching him carefully. "Are you sure about this?"' if enabled else source
-    assert sources == [expected_source]
-    assert _done_event(response)["content"] == rewritten
-    assert await _content(db, message_id) == rewritten
+    assert sources == [source]
+    assert _done_event(response)["content"] == "Rewritten."
 
 
 async def test_a_selection_rewrites_only_that_span_of_the_saved_text(client, db, monkeypatch):
@@ -219,27 +206,6 @@ async def test_abort_keeps_the_saved_message_unchanged(client, db, monkeypatch):
     continue_rewrite.set()
     await stream.aclose()
     assert await _content(db, message_id) == "Editor-final reply."
-
-
-async def test_abort_during_format_consistency_skips_the_local_rewrite(client, db, monkeypatch):
-    cid = "message-prose-abort-format"
-    message_id = await _assistant_message(cid, "Visible reply.", writer_draft="Retained draft.")
-    token = AbortToken()
-    sources: list[str] = []
-    _rewriter(monkeypatch, "Must not run.", sources=sources)
-
-    async def prepare(_cid, _message, source, _settings, abort_token):
-        assert source == "Retained draft."
-        abort_token.abort()
-        return "Format-corrected source."
-
-    monkeypatch.setattr(message_routes, "prepare_prose_rewrite", prepare)
-    events = await _drain(_stream(cid, message_id, token))
-
-    assert sources == []
-    assert len(events) == 1
-    assert events[0]["data"]["aborted"] is True
-    assert await _content(db, message_id) == "Visible reply."
 
 
 async def test_stream_loads_the_current_message_after_acquiring_its_lock(client, db, monkeypatch):

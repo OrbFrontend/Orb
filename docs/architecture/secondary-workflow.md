@@ -287,10 +287,9 @@ PRE_PIPELINE hooks
         ↓
 Director → Writer → Editor
         ↓
-retain post-Editor draft
-        ↓
 POST_PIPELINE hooks
   Format Consistency (-20)
+  retain pre-rewrite draft
   Prose Rewriter (-10)
   later text/artifact hooks (0+)
         ↓
@@ -308,12 +307,11 @@ keeps expensive POV/tense rewrites ahead of the inexpensive local prose pass,
 with no Format Consistency rerun afterward. The Prose Rewriter's standard
 workflow toggle turns the rewriter on for both automatic runs and the
 saved-message rewrite route, and its `automatic` config gates the post-hook
-alone. Saved-message rewrites apply Format Consistency to the retained
-post-Editor draft (or saved text when absent) before the local rewrite, using the
-same enablement and voice settings as a turn. A saved-message rewrite with a
+alone. The retained draft is the Editor's result advanced past each
+`PRE_REWRITE_WORKFLOWS` hook, so a saved-message rewrite runs only the local
+model on it (or on the saved text when absent). A saved-message rewrite with a
 `selection` (a code-point offset and the text there, 409 once it no longer
-matches) skips Format Consistency and rewrites only that span of the saved
-content. Document mode's selection rewrite
+matches) rewrites only that span of the saved content. Document mode's selection rewrite
 (`POST /api/documents/{did}/prose-rewrite`) runs no post-pipeline hooks: it
 streams the local rewrite of the selected text, passing the mode's prompt
 scaffolding lines through, and the client splices and saves it. It is gated by

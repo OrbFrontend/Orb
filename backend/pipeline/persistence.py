@@ -125,8 +125,8 @@ async def _persist_result(
             state_events=res.state_events,
             speaker_member_id=speaker_member_id,
             exchange_id=exchange_id,
-            # Captured after Editor and before Prose Rewriter, so an on-demand
-            # rewrite starts from the same edited source as the in-turn pass.
+            # Captured after Format Consistency and before Prose Rewriter, so an
+            # on-demand rewrite starts from the same source as the in-turn pass.
             writer_draft=res.writer_draft or resp_text,
             advance_leaf=True,
             active_moods=res.active_moods,

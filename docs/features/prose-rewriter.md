@@ -13,10 +13,10 @@ unchanged. It does not guarantee that text will pass an AI detector.
 The order is:
 
 ```text
-Director → Writer → Editor → retain draft → Format Consistency → Prose Rewriter → artifact workflows
+Director → Writer → Editor → Format Consistency → retain draft → Prose Rewriter → artifact workflows
 ```
 
-Orb retains the Editor's result before rewriting it. The Editor audit and Length
+Orb retains the draft just before rewriting it. The Editor audit and Length
 Guard therefore evaluate the Writer's prose. Format Consistency fixes narrative
 voice and markup before Prose Rewriter polishes the result, keeping expensive
 POV/tense rewrites ahead of the inexpensive local prose pass. Later workflows
@@ -35,18 +35,15 @@ select; see [Rewrite selected text](#rewrite-selected-text-in-document-mode).
 The rewrite button appears under a saved assistant reply when the rewriter is on
 and a model is downloaded. It stays available with **Rewrite every reply
 automatically** off, so you can rewrite only the replies you pick. Orb uses the
-retained post-Editor draft when it is available; otherwise it uses the saved
-reply.
+retained draft when it is available; otherwise it uses the saved reply. Only the
+local model runs: Format Consistency already ran during the turn.
 
 To rewrite only part of a reply, select that text first, then press the rewrite
-button. Only the selection changes, widened to whole words, and Format
-Consistency does not run. A selection that crosses an image or code block may
+button. Only the selection changes, widened to whole words. A selection that crosses an image or code block may
 not match the saved text; Orb then asks you to select again.
 
-- A rewrite from the retained draft preserves Editor patches while replacing the
-  previous secondary text-workflow changes.
-- Before the local rewrite, Format Consistency runs on the source just as it does
-  during a generated turn. Its workflow enablement and voice setting still apply.
+- A rewrite from the retained draft keeps Editor patches and Format Consistency
+  repairs while replacing the previous prose rewrite.
 - Editing a reply removes its retained draft, so later rewrites use the edit.
 - The reply stays in the same branch and updates in place.
 - A pending Dynamic World proposal based on the reply becomes stale.

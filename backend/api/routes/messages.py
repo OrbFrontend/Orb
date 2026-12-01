@@ -9,7 +9,6 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ...core.macros import Macros, card_description, card_personality, resolve_inline
-from ...core.settings import Settings
 from ...database import (
     get_changesets_for_messages,
     get_character_card,
@@ -40,7 +39,6 @@ from ...pipeline import (
     handle_speak,
     handle_super_regenerate,
     handle_turn,
-    prepare_prose_rewrite,
     prose_rewrite_source,
     retained_draft,
 )
@@ -239,10 +237,9 @@ async def _stream_prose_rewrite_message(
     msg_id: int,
     config: ProseRewriteConfig,
     abort_token: AbortToken,
-    settings: Settings | None = None,
     selection: ProseRewriteSelection | None = None,
 ) -> AsyncIterator[PublicEvent]:
-    """Apply Format Consistency, then stream a local rewrite of the source; a *selection* skips Format Consistency.
+    """Stream a local rewrite of the retained post-Format-Consistency draft, or of the selected span.
 
     Load after acquiring the conversation lock to avoid stale edits. Persist only
     after the final rewritten event; failures and disconnects leave the row unchanged.
@@ -264,7 +261,6 @@ async def _stream_prose_rewrite_message(
     if source is None:
         yield {"event": "error", "data": "This message has no text to rewrite"}
         return
-    settings = settings or await get_settings()
     aborted: PublicEvent = {
         "event": "prose_rewrite_done",
         "data": {"message_id": msg_id, "content": current_content, "changed": False, "warning": "", "aborted": True},
@@ -272,11 +268,6 @@ async def _stream_prose_rewrite_message(
     if abort_token.is_aborted:
         yield aborted
         return
-    if selection is None:
-        source = await prepare_prose_rewrite(cid, message, source, settings, abort_token)
-        if abort_token.is_aborted:
-            yield aborted
-            return
     rewritten = lead + source + trail
     warning = ""
     async with contextlib.aclosing(until_aborted(rewrite_events(source, config), abort_token)) as events:
@@ -343,9 +334,7 @@ async def api_prose_rewrite_message(
         raise HTTPException(
             status_code=503, detail="Prose rewriter unavailable: turn it on and download a model in Workflow → Secondary"
         )
-    return pipeline_sse_response(
-        lambda tok: _stream_prose_rewrite_message(cid, msg_id, config, tok, settings, selection), request, cid
-    )
+    return pipeline_sse_response(lambda tok: _stream_prose_rewrite_message(cid, msg_id, config, tok, selection), request, cid)
 
 
 @router.post("/api/conversations/{cid}/send")

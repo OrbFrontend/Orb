@@ -5,7 +5,7 @@ import json
 import pytest
 
 from backend.api.routes import messages as message_routes
-from backend.database import add_message, get_messages, set_workflow_enabled
+from backend.database import get_messages, set_workflow_enabled
 from backend.workflows import prose_rewriter_host, set_workflow_config
 from backend.workflows.format_consistency import VOICE_REWRITE_LENGTH_RULE, VOICE_REWRITE_TOOL_NAME, hooks, voice
 
@@ -162,31 +162,20 @@ async def test_voice_repair_runs_once_before_local_prose_rewrite(client, llm_moc
         }
     )
     if manual:
-        # Manual-only mode must still use the same order, without dispatching
-        # automatic prose or artifact hooks while preparing the source.
         await set_workflow_config("prose_rewriter", {"automatic": False})
-        history = await get_messages(cid)
-        mid, _ = await add_message(
-            cid,
-            "assistant",
-            DRIFTING_DRAFT,
-            1,
-            parent_id=history[-1]["id"],
-            writer_draft=DRIFTING_DRAFT,
-            advance_leaf=True,
-        )
-        url, body = f"/api/conversations/{cid}/messages/{mid}/prose-rewrite", {}
-    else:
-        llm_mock.enqueue_director([{"id": "c1", "type": "function", "function": {"name": "direct_scene", "arguments": "{}"}}])
-        llm_mock.enqueue_writer(DRIFTING_DRAFT)
-        url, body = f"/api/conversations/{cid}/send", {"content": "and then?", "attachments": []}
+    llm_mock.enqueue_director([{"id": "c1", "type": "function", "function": {"name": "direct_scene", "arguments": "{}"}}])
+    llm_mock.enqueue_writer(DRIFTING_DRAFT)
 
     with register_for_test(make_workflow("after_prose", post_pipeline=artifact_hook)):
-        response = await client.post_checked(url, json=body)
+        response = await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "and then?", "attachments": []})
+        if manual:
+            # The button replays the turn's post-repair draft: the voice repair is not paid for twice.
+            mid = (await get_messages(cid))[-1]["id"]
+            await client.post_checked(f"/api/conversations/{cid}/messages/{mid}/prose-rewrite", json={})
 
     assert sources == [REWRITTEN]
     assert len([call for call in llm_mock.captured if call["pass"] == "workflow"]) == 1
-    assert downstream == ([] if manual else [polished])
+    assert downstream == ([REWRITTEN] if manual else [polished])
     assert (await get_messages(cid))[-1]["content"] == polished
     if not manual:
         assert response.text.index('"channel": "workflow:format_consistency", "state": "done"') < response.text.index(

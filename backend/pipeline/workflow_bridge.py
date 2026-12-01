@@ -98,12 +98,14 @@ async def run_post_pipeline(
     agent_model_name: str = "",
     post_workflow_ids: Collection[str] | None = None,
     on_accepted: Callable[[PostPipelineResult], None] | None = None,
+    on_hook_done: Callable[[str, str], None] | None = None,
 ) -> AsyncIterator[PublicTurnEvent | PostPipelineResult]:
     """Run selected POST_PIPELINE hooks over the post-Editor draft.
 
     Yield public events and a final PostPipelineResult; log and skip hook failures. post_workflow_ids restricts dispatch. Stop
     interrupts the active hook and starts no more, dropping later events but retaining accepted drafts/artifacts/ state.
-    on_accepted receives each growing result for cancellation-safe saves.
+    on_accepted receives each growing result for cancellation-safe saves; on_hook_done receives each finished hook's workflow id
+    and the draft it left.
     """
     staged_attachments: list[dict] = []
     staged_message_state: dict[str, dict] = {}
@@ -221,6 +223,8 @@ async def run_post_pipeline(
                 warning = _hook_warning(e, sub.workflow_id)
                 if warning is not None:
                     yield warning
+        if on_hook_done is not None:
+            on_hook_done(sub.workflow_id, draft)
 
     yield PostPipelineResult(draft, staged_attachments, staged_message_state)
 
