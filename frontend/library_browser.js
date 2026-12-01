@@ -12,6 +12,7 @@ import {
   WRENCH_ICON,
 } from "./icons.js";
 import { showCharEditModal } from "./library.js";
+import { chubBrowse, chubDetail, chubRandomize } from "./library_chub.js";
 import { matchesFilter, tagsAttrFor, topTags } from "./library_filter.js";
 import { renderLibraryManager } from "./library_manager.js";
 import { loadCharacters } from "./library_sidebar.js";
@@ -689,9 +690,12 @@ async function searchInternet(nextPage = false) {
   refreshInternetResults();
 
   try {
-    const data = await api.get(
-      `/characters/browse?source=${encodeURIComponent(source)}&q=${encodeURIComponent(_internetQuery)}&page=${page}`,
-    );
+    const data =
+      source === "characterhub"
+        ? await chubBrowse(_internetQuery, page)
+        : await api.get(
+            `/characters/browse?source=${encodeURIComponent(source)}&q=${encodeURIComponent(_internetQuery)}&page=${page}`,
+          );
     if (token !== _internetRequestToken) return;
     const results = Array.isArray(data?.results) ? data.results.map((item) => ({ ...item, source })) : [];
     if (!nextPage) _internetResults = results;
@@ -728,9 +732,12 @@ async function randomizeInternet() {
   refreshInternetResults();
 
   try {
-    const data = await api.get(
-      `/characters/randomize?source=${encodeURIComponent(source)}&q=${encodeURIComponent(_internetQuery)}`,
-    );
+    const data =
+      source === "characterhub"
+        ? await chubRandomize(_internetQuery)
+        : await api.get(
+            `/characters/randomize?source=${encodeURIComponent(source)}&q=${encodeURIComponent(_internetQuery)}`,
+          );
     if (token !== _internetRequestToken) return;
     _internetResults = Array.isArray(data?.results) ? data.results.map((item) => ({ ...item, source })) : [];
     _internetHasMore = !!data?.has_more;
@@ -759,7 +766,9 @@ function setInternetSource(val) {
 async function importInternetChar(fullPath, source) {
   try {
     toast("Fetching card…");
-    const r = await api.post("/characters/import-url", { source, full_path: fullPath });
+    const body = { source, full_path: fullPath };
+    if (source === "characterhub") body.detail = await chubDetail(fullPath).catch(() => null);
+    const r = await api.post("/characters/import-url", body);
     setModalCloseCallback(async () => {
       _browserViewMode = "internet";
       await showCharacterBrowserModal();

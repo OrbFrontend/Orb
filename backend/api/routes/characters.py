@@ -228,7 +228,7 @@ async def api_card_source_login(source: str, req: CardSourceLoginRequest):
 async def api_import_character_url(req: ImportUrlRequest):
     """Download a character card from an external source and run it through the
     same parse pipeline as /api/characters/import."""
-    return await card_downloader.download_card(req.source, req.full_path)
+    return await card_downloader.download_card(req.source, req.full_path, req.detail)
 
 
 @router.get("/api/characters/{card_id}")

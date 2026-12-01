@@ -910,6 +910,8 @@ class CleanupRequest(BaseModel):
 class ImportUrlRequest(BaseModel):
     source: str
     full_path: str
+    # The card detail a browser-searched source's page fetched; the server cannot reach that API.
+    detail: dict[str, Any] | None = None
 
 
 class AccessPasswordUpdate(BaseModel):

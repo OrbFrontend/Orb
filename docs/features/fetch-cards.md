@@ -26,6 +26,10 @@ Select **🎲 Randomize** for a random batch. Botbooru uses its own random order
 the other sources select a random page from the available catalog. Random results
 are one batch, so **Load More** is hidden for that view.
 
+Chub refuses requests from servers, so your browser searches Chub directly. If
+Chub blocks your connection (some regions and VPNs), the browser shows that instead
+of results.
+
 Orb reuses the card sites' HTTP connections. Chub, Bernkastel, and Wyvern also
 remember the page counts returned by recent searches, separately for each query
 and sign-in. The bounded count cache expires after five minutes; each Randomize

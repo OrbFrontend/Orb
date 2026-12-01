@@ -92,24 +92,16 @@ def _known_pages(source: str, q: str, token: str | None = None) -> int | None:
     return cached[0]
 
 
-_CHUB_PAGE_SIZE = 24
 _CHUB_AVATARS_BASE = "https://avatars.charhub.io/avatars"
-# The search API serves at most 100k results and returns empty pages past them,
-# whatever the sort or query -- the ceiling for a random page.
-_CHUB_MAX_RESULTS = 100_000
-# The detail API 403s a bare "Mozilla/5.0"; a full browser UA passes.
-_CHUB_SITE_HEADERS = {
-    "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120 Safari/537.36")
-}
 
 SOURCES: dict[str, dict] = {}
 
 
 def register_source(
     name: str,
-    browse_fn: Callable[..., Awaitable[dict]],
-    download_fn: Callable[[str], Awaitable[Any]],
-    randomize_fn: Callable[..., Awaitable[dict]],
+    browse_fn: Callable[..., Awaitable[dict]] | None,
+    download_fn: Callable[..., Awaitable[Any]],
+    randomize_fn: Callable[..., Awaitable[dict]] | None,
     *,
     login_fn: Callable[[str, str], Awaitable[CardSourceAuth]] | None = None,
     account_fn: Callable[[str], Awaitable[str | None]] | None = None,
@@ -118,6 +110,9 @@ def register_source(
 
     A source with an account hands ``login_fn(username, password) -> CardSourceAuth`` and ``account_fn(token) -> username |
     None``, and its browse and randomize functions take a ``token`` keyword (None browses as a guest).
+
+    A site that answers only browsers registers no browse or randomize function: the frontend searches it, and its
+    ``download_fn(full_path, detail)`` also takes the card detail the browser fetched (None when that lookup failed).
     """
     SOURCES[name] = {
         "browse": browse_fn,
@@ -135,6 +130,10 @@ def _get_source(source: str) -> dict:
     return src
 
 
+def _browser_only(source: str) -> HTTPException:
+    return HTTPException(status_code=400, detail=f"{source} is searched from the browser, not through the server")
+
+
 def supports_login(source: str) -> bool:
     """Whether a source has accounts that change what it lists."""
     return _get_source(source)["login"] is not None
@@ -150,6 +149,8 @@ def _account_source(source: str) -> dict:
 async def browse(source: str, q: str = "", page: int = 1, *, token: str | None = None) -> dict:
     """Proxy external character-card search providers (avoids browser CORS)."""
     src = _get_source(source)
+    if src["browse"] is None:
+        raise _browser_only(source)
     if src["login"] is not None:
         return await src["browse"](q, page, token=token)
     return await src["browse"](q, page)
@@ -158,6 +159,8 @@ async def browse(source: str, q: str = "", page: int = 1, *, token: str | None =
 async def randomize(source: str, q: str = "", *, token: str | None = None) -> dict:
     """Return a randomized selection from a source."""
     src = _get_source(source)
+    if src["randomize"] is None:
+        raise _browser_only(source)
     if src["login"] is not None:
         return await src["randomize"](q, token=token)
     return await src["randomize"](q)
@@ -176,13 +179,15 @@ async def account(source: str, token: str) -> str | None:
     return await _account_source(source)["account"](token)
 
 
-async def download_card(source: str, full_path: str) -> dict:
+async def download_card(source: str, full_path: str, detail: dict | None = None) -> dict:
     """Download and parse a character card from an external source.
 
     Returns the same dict shape as the file-import endpoint so the frontend
     can feed it straight into the character editor modal.
     """
-    card_dict, avatar_b64, avatar_mime, card_id = await _get_source(source)["download"](full_path)
+    src = _get_source(source)
+    fetched = src["download"](full_path, detail) if src["browse"] is None else src["download"](full_path)
+    card_dict, avatar_b64, avatar_mime, card_id = await fetched
     card_dict["id"] = card_id
     if avatar_b64:
         card_dict["avatar_b64"] = avatar_b64
@@ -314,116 +319,11 @@ async def _fetch_avatar(avatar_url: object, source_label: str) -> tuple[str | No
         return None, None, b""
 
 
-async def _chub_page(q: str, page: int) -> tuple[dict, int]:
-    """Fetch one CharacterHub search page as ``(payload, total_count)``.
-
-    The count sizes the whole (query-filtered) result set, which the randomizer
-    needs to know how deep it may jump; browse callers only want the payload.
-    """
-    params = {
-        "search": q,
-        "page": max(1, int(page)),
-        "sort": "download_count",
-        "first": _CHUB_PAGE_SIZE,
-        "nsfw": "true",
-        "nsfl": "true",
-        "asc": "false",
-        "venus": "true",
-    }
-    url = "https://api.chub.ai/search"
-    payload = await _fetch_json(url, what="Chub search failed", params=params, timeout=15)
-
-    # Results come wrapped in a `data` envelope; tolerate a flat response too.
-    body = payload if isinstance(payload.get("nodes"), list) else (payload.get("data") or {})
-    nodes = body.get("nodes") or []
-    results = []
-    for n in nodes:
-        full_path = n.get("fullPath") or n.get("full_path") or ""
-        avatar_url = n.get("avatar_url") or n.get("max_res_url")
-        if not avatar_url and full_path:
-            avatar_url = _chub_thumbnail_url(full_path)
-        topics = n.get("topics") or n.get("tags") or []
-        if not isinstance(topics, list):
-            topics = []
-        date_updated = n.get("lastActivityAt") or n.get("last_activity_at") or n.get("createdAt") or n.get("created_at") or ""
-        results.append(
-            {
-                "name": n.get("name", ""),
-                "tagline": n.get("tagline") or (n.get("description") or "")[:140],
-                "avatar_url": avatar_url,
-                "full_path": full_path,
-                "topics": topics,
-                "date_updated": date_updated,
-                # `starCount` is Chub's download count: it is what sort=download_count orders by.
-                **_card_stats(
-                    creator=full_path.split("/", 1)[0] if "/" in full_path else None,
-                    rating=None if n.get("ratings_disabled") else n.get("rating"),
-                    rating_count=n.get("ratingCount"),
-                    downloads=n.get("starCount"),
-                    favorites=n.get("n_favorites"),
-                    chats=n.get("nChats"),
-                    tokens=n.get("nTokens"),
-                ),
-            }
-        )
-    has_more = len(nodes) >= _CHUB_PAGE_SIZE
-    count = int(body.get("count") or 0)
-    if "count" in body:
-        _remember_pages("characterhub", q, _chub_max_page(count))
-    return {"results": results, "has_more": has_more}, count
-
-
-async def _chub_search(q: str, page: int) -> dict:
-    """Run a CharacterHub search and normalize the response shape."""
-    data, _ = await _chub_page(q, page)
-    return data
-
-
-def _chub_max_page(count: int) -> int:
-    """Deepest fully-populated search page for a result set of *count* items."""
-    return max(1, min(count, _CHUB_MAX_RESULTS) // _CHUB_PAGE_SIZE)
-
-
-async def _randomize_characterhub(q: str) -> dict:
-    """Fetch a random CharacterHub page; sort=random repeats within its reseed window.
-
-    If a filtered query overshoots, use the response count to retry within range.
-    """
-    pages = _known_pages("characterhub", q) or _chub_max_page(_CHUB_MAX_RESULTS)
-    data, count = await _chub_page(q, random.randint(1, pages))
-    if not data["results"] and count:
-        data, _ = await _chub_page(q, random.randint(1, _chub_max_page(count)))
-    # Randomized results are a one-shot batch; paging "Load More" would silently
-    # switch back to ranked order, so don't advertise more.
-    data["has_more"] = False
-    return data
-
-
-async def _chub_expression_pack(full_path: str) -> dict | None:
-    """Best-effort fetch of a CharacterHub card's expression pack.
-
-    The pack (``{compressed, expressions}``) lives only in the detail API -- the CDN card PNG carries ``expressions: null`` -- so
-    we fetch it separately and let the caller merge it into the card's extensions. Never raises: expressions are a nice-to-have
-    and must not block importing the card.
-    """
-    url = f"https://api.chub.ai/api/characters/{full_path}?full=true"
-    try:
-        async with _client() as client:
-            resp = await client.get(url, timeout=15, headers=_CHUB_SITE_HEADERS)
-            resp.raise_for_status()
-            node = resp.json().get("node") or {}
-        ext = (node.get("definition") or {}).get("extensions") or {}
-        pack = (ext.get("chub") or {}).get("expressions")
-        return pack if isinstance(pack, dict) else None
-    except (httpx.HTTPError, ValueError, AttributeError) as e:  # AttributeError: a level that is not an object
-        logger.warning("Failed to fetch Chub expression pack for %s: %s", full_path, e)
-        return None
-
-
-async def _download_characterhub_card(full_path: str):
+async def _download_characterhub_card(full_path: str, detail: dict | None):
     """Download the PNG character card from CharacterHub's CDN and parse it
     through the same tavern_cards pipeline as file import.
 
+    *detail* is the card's detail-API node, which the browser fetches because Chub refuses server-side clients there.
     Returns (card_dict, avatar_b64, avatar_mime, card_id).
     """
     if not full_path:
@@ -433,16 +333,25 @@ async def _download_characterhub_card(full_path: str):
     url = f"{_CHUB_AVATARS_BASE}/{full_path}/chara_card_v2.png"
     resp = await _fetch(url, what="Failed to download card", missing_ok=True)
     if resp.status_code == 404:
-        return await _download_chub_definition(full_path)
+        return await _download_chub_definition(full_path, detail)
 
     card_dict, avatar_b64, avatar_mime, card_id = _parse_png_card(resp.content, "Chub")
     # The embedded card's expression pack is null; the detail API has it. Merge
     # it into extensions so the shared create-time auto-import can pick it up.
-    pack = await _chub_expression_pack(full_path)
+    pack = _chub_expression_pack(detail)
     if pack:
         ext = card_dict.setdefault("extensions", {})
         ext.setdefault("chub", {})["expressions"] = pack
     return card_dict, avatar_b64, avatar_mime, card_id
+
+
+def _chub_expression_pack(detail: dict | None) -> dict | None:
+    """The ``{compressed, expressions}`` pack from a detail node; the CDN card PNG carries ``expressions: null``."""
+    definition = detail.get("definition") if isinstance(detail, dict) else None
+    ext = definition.get("extensions") if isinstance(definition, dict) else None
+    chub = ext.get("chub") if isinstance(ext, dict) else None
+    pack = chub.get("expressions") if isinstance(chub, dict) else None
+    return pack if isinstance(pack, dict) else None
 
 
 def _text(value: object) -> str:
@@ -491,20 +400,19 @@ def _chub_definition_card(node: dict, full_path: str) -> dict:
     return parsing.card_to_dict(parsing.from_json_obj({"spec": "chara_card_v2", "spec_version": "2.0", "data": data}))
 
 
-async def _download_chub_definition(full_path: str):
+async def _download_chub_definition(full_path: str, node: dict | None):
     """Build a card whose CDN PNG chub no longer hosts from the definition its detail API still serves."""
-    url = f"https://api.chub.ai/api/characters/{full_path}?full=true"
-    payload = await _fetch_json(url, what="Failed to download card", timeout=15, headers=_CHUB_SITE_HEADERS)
-    node = payload.get("node")
-    if not isinstance(node, dict):
-        raise HTTPException(status_code=502, detail="Failed to download card: the site sent no card definition")
+    if node is None:
+        raise HTTPException(
+            status_code=502, detail="Failed to download card: Chub hosts no PNG for it and its details did not load"
+        )
     card_dict = _chub_definition_card(node, full_path)
     avatar_url = node.get("avatar_url") or _chub_thumbnail_url(full_path)
     avatar_b64, avatar_mime, avatar_bytes = await _fetch_avatar(avatar_url, "Chub")
     return card_dict, avatar_b64, avatar_mime, _stable_card_id(avatar_bytes or full_path.encode("utf-8"))
 
 
-register_source("characterhub", _chub_search, _download_characterhub_card, _randomize_characterhub)
+register_source("characterhub", None, _download_characterhub_card, None)
 
 
 #
