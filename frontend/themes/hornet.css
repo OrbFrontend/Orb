@@ -1,6 +1,6 @@
-/* Hornet: the app is a club flyer. Borderless charcoal tiles float over a black board; flat chevron bands and halftone
-   dots sit in the corners of the message area; the chat title is the headline, speakers wear yellow name tags, and
-   hover inverts a control to yellow with ink text.
+/* Hornet: the app is a club flyer. Borderless charcoal tiles float over a black board and the message area stays
+   bare; the chat title is the headline, speakers wear yellow name tags, and hover inverts a control to yellow with
+   ink text.
    No accent edge stripes anywhere; the base ones are cleared below. Static paint only. */
 :root { color-scheme: dark;
   --wp-yellow:#ffcf1f; --wp-yellow-hover:#ffdc52; --wp-ink:#141414; --wp-board:#0f0f0f; --wp-tile-bg:#1d1d1d;
@@ -42,23 +42,14 @@ body { background: var(--wp-board) !important; }
 
 .ui-panel { background: var(--wp-tile-bg) !important; border: none !important; }
 #chat-input-area, .gen-status, #doc-footer { background: transparent !important; border: none !important; }
-/* The scroll box paints its background fixed to its own box, so the corner art stays put while messages scroll over it. */
-#chat-messages { border: none !important; background:
-    url("/static/themes/assets/hornet-chevron-tl.svg") left top / 420px 180px no-repeat,
-    url("/static/themes/assets/hornet-chevron-br.svg") right bottom / 420px 180px no-repeat,
-    url("/static/themes/assets/hornet-dots-tr.svg") right top / 240px 180px no-repeat,
-    url("/static/themes/assets/hornet-dots-bl.svg") left bottom / 240px 180px no-repeat,
-    transparent !important; }
-@media (max-width: 900px) {
-  #chat-messages { background-size: 252px 108px, 252px 108px, 160px 120px, 160px 120px !important; }
-}
+#chat-messages { border: none !important; background: transparent !important; }
 @media (min-width: 901px) {
   #app { padding: 14px; }
   #sidebar { margin-right: 14px; }
   .ui-dock.open { margin-left: 14px; }
   #sidebar, .ui-dock.open { box-shadow: var(--wp-tile) !important; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */
-  body #chat-messages { padding: 8px 18px 18px; }
+  body #chat-messages { padding: 8px 18px 10px; }
   body #chat-input-area { padding: 4px 18px 18px; }
 }
 
@@ -159,6 +150,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* The name tag hangs over the bubble, so the next message needs room below this one's toolbar. */
 .message { margin-bottom: 14px !important; }
+.message:last-child { margin-bottom: 0 !important; }
 .message .msg-role { width: fit-content; position: relative; z-index: 1; margin: 0 0 -8px 12px !important;
   padding: 4px 10px; background: var(--wp-yellow); color: var(--wp-ink) !important; font-family: var(--font-ui);
   font-size: 11px !important; font-weight: 700 !important; letter-spacing: .14em !important;
