@@ -62,11 +62,11 @@ export function renderMoodFragments() {
   $("frag-list").innerHTML = html + addBtn + cardHtml;
 }
 
-function _moodFragFormHtml(d, isEdit) {
+function _moodFragFormHtml(d, lockId) {
   return `<div class="align-controls">
     <div class="field-row">
       <div class="field"><label>ID <span style="font-size:11px;color:var(--text-muted)">(For tool-calling)</span></label>
-        <input id="frag-id" value="${escAttr(d.id)}" ${isEdit ? "disabled" : ""} placeholder="terse"></div>
+        <input id="frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="terse"></div>
       <div class="field"><label>Label <span style="font-size:11px;color:var(--text-muted)">(For display only)</span></label>
         <input id="frag-label" value="${escAttr(d.label)}" placeholder="Terse"></div>
     </div>
@@ -103,15 +103,15 @@ function showMoodFragmentModal(fragId = null) {
 
   showModal(`
     <h2>${isEdit ? "Edit Mood Fragment" : "New Mood Fragment"}</h2>
-    ${_moodFragFormHtml(d, isEdit)}
+    ${_moodFragFormHtml(d, false)}
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="fragments:deleteMood" data-frag-id="${escAttr(d.id)}">Delete</button>` : ""}
       <button class="btn" data-wf-action="modal:close">Cancel</button>
-      <button class="btn btn-accent" data-wf-action="fragments:saveMood" data-is-edit="${isEdit}">${isEdit ? "Save" : "Create"}</button>
+      <button class="btn btn-accent" data-wf-action="fragments:saveMood" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
     </div>`);
 }
 
-async function saveMoodFragment(isEdit) {
+async function saveMoodFragment(editId) {
   const d = _readMoodFragForm();
   const validation = validate.validateMoodFragment(d);
   if (!validation.valid) {
@@ -119,7 +119,7 @@ async function saveMoodFragment(isEdit) {
     return;
   }
   try {
-    if (isEdit) await api.put(`/fragments/${d.id}`, d);
+    if (editId) await api.put(`/fragments/${editId}`, d);
     else await api.post("/fragments", d);
     closeModal();
     await loadMoodFragments();
@@ -573,12 +573,12 @@ for (const type of ["change", "input"]) {
   });
 }
 
-function _interactiveFragFormHtml(d, isEdit) {
+function _interactiveFragFormHtml(d, lockId) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[d.field_type] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
   return `<div class="ifrag-form align-controls">
     <div class="field-row">
       <div class="field"><label>ID <span style="font-size:11px;color:var(--text-muted)">(For tool-calling)</span></label>
-        <input id="interactive-frag-id" value="${escAttr(d.id)}" ${isEdit ? "disabled" : ""} placeholder="${escAttr(ex.id)}"></div>
+        <input id="interactive-frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="${escAttr(ex.id)}"></div>
       <div class="field"><label>Label <span style="font-size:11px;color:var(--text-muted)">(For display only)</span></label>
         <input id="interactive-frag-label" value="${escAttr(d.label)}" placeholder="${escAttr(ex.label)}"></div>
       <div class="field field-narrow"><label>Cooldown</label>
@@ -662,17 +662,17 @@ function showInteractiveFragmentModal(fragId = null) {
   showModal(
     `
     <h2>${isEdit ? "Edit" : "New"} Interactive Fragment</h2>
-    ${_interactiveFragFormHtml(d, isEdit)}
+    ${_interactiveFragFormHtml(d, false)}
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="fragments:deleteInteractive" data-frag-id="${escAttr(d.id)}">Delete</button>` : ""}
       <button class="btn" data-wf-action="modal:close">Cancel</button>
-      <button class="btn btn-accent" data-wf-action="fragments:saveInteractive" data-is-edit="${isEdit}">${isEdit ? "Save" : "Create"}</button>
+      <button class="btn btn-accent" data-wf-action="fragments:saveInteractive" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
     </div>`,
     { size: "wide" },
   );
 }
 
-async function saveInteractiveFragment(isEdit) {
+async function saveInteractiveFragment(editId) {
   const d = _readInteractiveFragForm();
   const validation = validate.validateInteractiveFragment(d);
   if (!validation.valid) {
@@ -683,7 +683,7 @@ async function saveInteractiveFragment(isEdit) {
   // before the request or it is caught by nobody. Routed through the same renderer as a 422.
   if (d.field_type === "decision" && _showDecisionProblems(decisionDraftProblems())) return;
   try {
-    if (isEdit) await api.put(`/interactive-fragments/${d.id}`, d);
+    if (editId) await api.put(`/interactive-fragments/${editId}`, d);
     else await api.post("/interactive-fragments", d);
     closeModal();
     await loadInteractiveFragments();
@@ -974,7 +974,7 @@ registerActions("fragments", {
     if (!_onRowControl(e)) showMoodFragmentModal(el.dataset.fragId);
   },
   toggleMood: (el) => toggleMoodFragmentEnabled(el.dataset.fragId, el.checked),
-  saveMood: (el) => saveMoodFragment(el.dataset.isEdit === "true"),
+  saveMood: (el) => saveMoodFragment(el.dataset.fragId),
   deleteMood: (el) => deleteMoodFragment(el.dataset.fragId),
   addInteractive: () => showInteractiveFragmentModal(),
   openInteractive: (el, e) => {
@@ -982,6 +982,6 @@ registerActions("fragments", {
   },
   toggleInteractive: (el) => toggleInteractiveFragmentEnabled(el.dataset.fragId, el.checked),
   exampleType: (el) => updateInteractiveFragmentExample(el.value),
-  saveInteractive: (el) => saveInteractiveFragment(el.dataset.isEdit === "true"),
+  saveInteractive: (el) => saveInteractiveFragment(el.dataset.fragId),
   deleteInteractive: (el) => deleteInteractiveFragment(el.dataset.fragId),
 });

@@ -196,6 +196,12 @@ def revise(proposal: Proposal, after: str | list[str]) -> None:
     proposal.after, proposal.expires = after, _clock() + PROPOSAL_TTL_SECS
 
 
+def retarget_fragment(kind: ProposalKind, old: str, new: str) -> None:
+    for proposal in _proposals.values():
+        if proposal.kind == kind and proposal.target.get("fragment_id") == old:
+            proposal.target = {**proposal.target, "fragment_id": new}
+
+
 def open_proposals(proposal_ids: Sequence[str]) -> list[Proposal]:
     """The proposals *proposal_ids* name that are still held and not applied: what earlier requests left for the user."""
     held = (get_proposal(proposal_id) for proposal_id in dict.fromkeys(proposal_ids))

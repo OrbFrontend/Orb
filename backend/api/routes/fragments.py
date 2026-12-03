@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Awaitable, Callable
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
 from ...core import DECISION_COLUMNS, RESERVED_FRAGMENT_IDS
 from ...database import (
+    FragmentIdTaken,
     InteractiveFragmentReorderLaneMismatch,
     create_interactive_fragment,
     create_mood_fragment,
@@ -17,10 +19,14 @@ from ...database import (
     get_interactive_fragments,
     get_mood_fragment,
     get_mood_fragments,
+    rename_interactive_fragment,
+    rename_mood_fragment,
     reorder_interactive_fragments,
     update_interactive_fragment,
     update_mood_fragment,
 )
+from ...features.assistant.tools import retarget_fragment
+from ..deps import profile_change_fence
 from ..fragments import DecisionProblems, checked_interactive_write
 from ..schemas import (
     InteractiveFragmentCreate,
@@ -38,6 +44,23 @@ def _checked(payload: dict, existing: dict[str, Any] | None = None) -> dict:
         return checked_interactive_write(payload, existing)
     except DecisionProblems as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from None
+
+
+async def _renamed(
+    fid: str,
+    new_id: str | None,
+    rename: Callable[[str, str], Awaitable[None]],
+    kind: Literal["mood_fragment", "interactive_fragment"],
+) -> str:
+    if not new_id or new_id == fid:
+        return fid
+    with profile_change_fence():
+        try:
+            await rename(fid, new_id)
+        except FragmentIdTaken as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from None
+        retarget_fragment(kind, fid, new_id)
+    return new_id
 
 
 # Mood Fragments --
@@ -58,7 +81,10 @@ async def api_create_mood_fragment(data: MoodFragmentCreate):
 
 @router.put("/api/fragments/{fid}")
 async def api_update_mood_fragment(fid: str, data: MoodFragmentUpdate):
-    result = await update_mood_fragment(fid, data.model_dump(exclude_none=True))
+    if not await get_mood_fragment(fid):
+        raise HTTPException(status_code=404, detail="Mood fragment not found")
+    fid = await _renamed(fid, data.id, rename_mood_fragment, "mood_fragment")
+    result = await update_mood_fragment(fid, data.model_dump(exclude_none=True, exclude={"id"}))
     if not result:
         raise HTTPException(status_code=404, detail="Mood fragment not found")
     return result
@@ -111,9 +137,14 @@ async def api_update_interactive_fragment(fid: str, data: InteractiveFragmentUpd
     # For legacy fields, null means "not supplied". Decision fields use null to
     # clear values such as the threshold when switching to roll mode.
     payload = {
-        key: value for key, value in data.model_dump(exclude_unset=True).items() if value is not None or key in DECISION_COLUMNS
+        key: value
+        for key, value in data.model_dump(exclude_unset=True, exclude={"id"}).items()
+        if value is not None or key in DECISION_COLUMNS
     }
     payload = _checked(payload, dict(existing))
+    if data.id != fid and data.id in RESERVED_FRAGMENT_IDS:
+        raise HTTPException(status_code=400, detail=f"'{data.id}' is a reserved fragment ID")
+    fid = await _renamed(fid, data.id, rename_interactive_fragment, "interactive_fragment")
     result = await update_interactive_fragment(fid, payload)
     if not result:
         raise HTTPException(status_code=404, detail="Interactive fragment not found")

@@ -294,6 +294,7 @@ class MoodFragmentCreate(BaseModel):
 
 
 class MoodFragmentUpdate(BaseModel):
+    id: str | None = None
     label: str | None = None
     description: str | None = None
     prompt_text: str | None = None
@@ -338,6 +339,7 @@ class InteractiveFragmentCreate(_DecisionFields, _StateFields):
 
 
 class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
+    id: str | None = None
     label: str | None = None
     description: str | None = None
     field_type: Literal["string", "array", "state", "feedback", "recast", "rewrite", "decision"] | None = None

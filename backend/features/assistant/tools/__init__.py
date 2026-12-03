@@ -25,7 +25,15 @@ from .host import (
 )
 from .layout import build_layout_tools
 from .media import build_media_tools
-from .proposals import Proposal, apply_proposals, open_proposals, pending_note, revise_proposal, undo_proposals
+from .proposals import (
+    Proposal,
+    apply_proposals,
+    open_proposals,
+    pending_note,
+    retarget_fragment,
+    revise_proposal,
+    undo_proposals,
+)
 from .reads import build_read_tools
 from .setters import build_setter_tools
 from .targets import reply_target
@@ -50,6 +58,7 @@ __all__ = [
     "open_proposals",
     "pending_note",
     "reply_target",
+    "retarget_fragment",
     "revise_proposal",
     "switch_summary",
     "undo_proposals",
