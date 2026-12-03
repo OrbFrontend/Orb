@@ -8,7 +8,7 @@ state wanted, never a flip, so all but the phrase bank may run again and change 
 from __future__ import annotations
 
 import json
-from typing import Annotated, Any, Literal
+from typing import Annotated, Any
 
 from pydantic import Field, StringConstraints, field_validator
 
@@ -34,9 +34,9 @@ _VARIANTS = 10
 WORDS_RANGE = (50, 4000)
 PARAGRAPHS_RANGE = (1, 20)
 
-# A flag a setter may leave, turn on or turn off.
-Switch = Literal["unchanged", "on", "off"]
-_SWITCH = "on or off; unchanged leaves it as it is."
+# A flag a setter may leave as it is (None), turn on or turn off.
+Switch = bool | None
+_SWITCH = "true or false; left out, it stays as it is."
 
 _Keyword = Annotated[str, StringConstraints(min_length=1, max_length=_KEYWORD_CHARS)]
 _Phrase = Annotated[str, StringConstraints(min_length=1, max_length=_PHRASE_CHARS)]
@@ -44,15 +44,15 @@ _Phrase = Annotated[str, StringConstraints(min_length=1, max_length=_PHRASE_CHAR
 
 def _flag(key: str, value: Switch) -> dict[str, bool]:
     """``{key: on}`` for a flag the caller set, and nothing for one left unchanged."""
-    return {} if value == "unchanged" else {key: value == "on"}
+    return {} if value is None else {key: value}
 
 
 class _EntrySet(ToolArguments):
     world_id: str = world_field()
     entry_id: int = entry_field()
-    enabled: Switch = Field(default="unchanged", description=f"Whether the entry is used at all: {_SWITCH}")
+    enabled: Switch = Field(default=None, description=f"Whether the entry is used at all: {_SWITCH}")
     constant: Switch = Field(
-        default="unchanged", description=f"Whether it is used in every chat with its world, keywords or not: {_SWITCH}"
+        default=None, description=f"Whether it is used in every chat with its world, keywords or not: {_SWITCH}"
     )
     keywords: list[_Keyword] = Field(
         default_factory=list,
@@ -81,11 +81,9 @@ class _PersonaSet(ToolArguments):
 class _WorldSet(ToolArguments):
     world_id: str = world_field()
     name: str = Field(default="", max_length=_NAME_CHARS, description="A new name; empty leaves the name as it is.")
-    is_global: Switch = Field(
-        default="unchanged", description=f"Whether every chat uses the world unless it turns it off: {_SWITCH}"
-    )
+    is_global: Switch = Field(default=None, description=f"Whether every chat uses the world unless it turns it off: {_SWITCH}")
     dynamic_enabled: Switch = Field(
-        default="unchanged",
+        default=None,
         description=f"Dynamic Worlds, where chats propose lore changes for review: {_SWITCH}",
     )
 

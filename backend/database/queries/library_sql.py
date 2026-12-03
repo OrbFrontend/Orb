@@ -6,10 +6,18 @@ import asyncio
 import json
 import sqlite3
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
+from ...core.prompt_layout import DEFAULT_LAYOUT_ID
 from .. import connection
 from ..models import LibraryQueryResult, LibrarySqlCell
+
+# The active profile as active_profile_id reads it: the setting's profile, else the first in picker order.
+_ACTIVE_PROFILE = f"""COALESCE(
+            (SELECT p.id FROM main.settings AS s JOIN main.profiles AS p ON p.id = s.active_profile_id WHERE s.id = 1),
+            (SELECT id FROM main.profiles ORDER BY id != '{DEFAULT_LAYOUT_ID}', name COLLATE NOCASE LIMIT 1),
+            '{DEFAULT_LAYOUT_ID}')"""
 
 # Qualify sources with ``main.`` so each temporary view does not read itself.
 _VIEWS: dict[str, str] = {
@@ -25,7 +33,7 @@ _VIEWS: dict[str, str] = {
         FROM main.messages""",
     "characters": """
         SELECT id, name, description, personality, scenario, first_mes, mes_example, creator_notes,
-               tags, alternate_greetings, creator, source_format, created_at, updated_at
+               tags, alternate_greetings, creator, source_format, world_id, created_at, updated_at
         FROM main.character_cards""",
     "user_personas": """
         SELECT id, name, description, created_at, updated_at
@@ -35,8 +43,22 @@ _VIEWS: dict[str, str] = {
                e.updated_at
         FROM main.lorebook_entries AS e
         JOIN main.worlds AS w ON w.id = e.world_id""",
+    "worlds": f"""
+        SELECT w.id, w.name,
+               EXISTS (SELECT 1 FROM main.profile_worlds AS pw
+                       WHERE pw.world_id = w.id AND pw.profile_id = {_ACTIVE_PROFILE}) AS is_global,
+               w.dynamic_enabled, w.created_at, w.updated_at
+        FROM main.worlds AS w""",
+    "documents": """
+        SELECT id, title, content, created_at, updated_at
+        FROM main.documents""",
+    "phrase_bank": f"""
+        SELECT id, COALESCE(kind, 'literal') AS kind, COALESCE(pattern, '') AS pattern, variants
+        FROM main.phrase_bank
+        WHERE profile_id = {_ACTIVE_PROFILE}""",
 }
-# The columns each view exposes, in SELECT order, for callers that describe the projection to a model.
+# The columns each view exposes, in SELECT order, for callers that describe the projection to a model. Deep card
+# generation reads these.
 LIBRARY_VIEWS: dict[str, tuple[str, ...]] = {
     "conversations": (
         "id",
@@ -64,6 +86,7 @@ LIBRARY_VIEWS: dict[str, tuple[str, ...]] = {
         "alternate_greetings",
         "creator",
         "source_format",
+        "world_id",
         "created_at",
         "updated_at",
     ),
@@ -81,6 +104,13 @@ LIBRARY_VIEWS: dict[str, tuple[str, ...]] = {
         "updated_at",
     ),
 }
+# The assistant's views: the library's, and the worlds, documents and phrase groups its own tools write.
+ASSISTANT_VIEWS: dict[str, tuple[str, ...]] = {
+    **LIBRARY_VIEWS,
+    "worlds": ("id", "name", "is_global", "dynamic_enabled", "created_at", "updated_at"),
+    "documents": ("id", "title", "content", "created_at", "updated_at"),
+    "phrase_bank": ("id", "kind", "pattern", "variants"),
+}
 _TABLE_FUNCTIONS = frozenset({"json_each", "json_tree"})
 _REFUSED_FUNCTIONS = frozenset({"load_extension"})
 _MAX_LENGTH = 1_000_000
@@ -91,15 +121,16 @@ def _allowed_read(
     column: str,
     db: str | None,
     source: str | None,
+    views: frozenset[str],
     view_reads: frozenset[tuple[str, str]],
     schema_names: frozenset[str],
 ) -> bool:
     if db == "temp":
-        return table in _VIEWS
+        return table in views
     if table in _TABLE_FUNCTIONS:
         return True
     if column:
-        return source in _VIEWS and (table, column) in view_reads
+        return source in views and (table, column) in view_reads
     # Handle count(*) and similar column-less reads conservatively.
     name = table.lower()
     return any(table == read for read, _ in view_reads) or (
@@ -107,45 +138,46 @@ def _allowed_read(
     )
 
 
-def _authorizer(view_reads: frozenset[tuple[str, str]], schema_names: frozenset[str]):
+def _authorizer(views: frozenset[str], view_reads: frozenset[tuple[str, str]], schema_names: frozenset[str]):
     def authorize(action: int, arg1: str | None, arg2: str | None, db: str | None, source: str | None) -> int:
         if action in (sqlite3.SQLITE_SELECT, sqlite3.SQLITE_RECURSIVE):
             return sqlite3.SQLITE_OK
         if action == sqlite3.SQLITE_FUNCTION:
             return sqlite3.SQLITE_DENY if (arg2 or "").lower() in _REFUSED_FUNCTIONS else sqlite3.SQLITE_OK
-        if action == sqlite3.SQLITE_READ and _allowed_read(arg1 or "", arg2 or "", db, source, view_reads, schema_names):
+        if action == sqlite3.SQLITE_READ and _allowed_read(arg1 or "", arg2 or "", db, source, views, view_reads, schema_names):
             return sqlite3.SQLITE_OK
         return sqlite3.SQLITE_DENY
 
     return authorize
 
 
-def _record_view_reads(conn: sqlite3.Connection) -> frozenset[tuple[str, str]]:
+def _record_view_reads(conn: sqlite3.Connection, views: frozenset[str]) -> frozenset[tuple[str, str]]:
     """Every ``(table, column)`` the views read, as SQLite reports expanding them."""
     reads: set[tuple[str, str]] = set()
 
     def record(action: int, arg1: str | None, arg2: str | None, db: str | None, source: str | None) -> int:
-        if action == sqlite3.SQLITE_READ and source in _VIEWS:
+        if action == sqlite3.SQLITE_READ and source in views:
             reads.add((arg1 or "", arg2 or ""))
         return sqlite3.SQLITE_OK
 
     conn.set_authorizer(record)
-    for name in _VIEWS:
+    for name in views:
         conn.execute(f"SELECT * FROM {name} LIMIT 0")  # nosec B608 -- view names from _VIEWS
     return frozenset(reads)
 
 
-def _open(deadline: float) -> sqlite3.Connection:
+def _open(deadline: float, views: frozenset[str]) -> sqlite3.Connection:
+    """A read-only connection where only *views*, a subset of ``_VIEWS``, can be read."""
     uri = Path(connection.DB_PATH).resolve().as_uri() + "?mode=ro"
     conn = sqlite3.connect(uri, uri=True)
     try:
-        for name, body in _VIEWS.items():
-            conn.execute(f"CREATE TEMP VIEW {name} AS {body}")
+        for name in views:
+            conn.execute(f"CREATE TEMP VIEW {name} AS {_VIEWS[name]}")
         schema = conn.execute("SELECT lower(name) FROM main.sqlite_schema").fetchall()
-        view_reads = _record_view_reads(conn)
+        view_reads = _record_view_reads(conn, views)
         conn.setlimit(sqlite3.SQLITE_LIMIT_LENGTH, _MAX_LENGTH)
         conn.set_progress_handler(lambda: time.monotonic() > deadline, 1000)
-        conn.set_authorizer(_authorizer(view_reads, frozenset(name for (name,) in schema)))
+        conn.set_authorizer(_authorizer(views, view_reads, frozenset(name for (name,) in schema)))
     except BaseException:
         conn.close()
         raise
@@ -161,8 +193,10 @@ def _cell(value: object, cap: int) -> LibrarySqlCell:
     return f"{text[:cap]}…[+{len(text) - cap} chars]" if len(text) > cap else text
 
 
-def _run(sql: str, max_rows: int, max_cell_chars: int, max_result_chars: int, time_limit_s: float) -> LibraryQueryResult:
-    conn = _open(time.monotonic() + time_limit_s)
+def _run(
+    sql: str, views: frozenset[str], max_rows: int, max_cell_chars: int, max_result_chars: int, time_limit_s: float
+) -> LibraryQueryResult:
+    conn = _open(time.monotonic() + time_limit_s, views)
     try:
         cursor = conn.execute(sql)
         columns = [column[0] for column in cursor.description or ()]
@@ -190,7 +224,14 @@ def _run(sql: str, max_rows: int, max_cell_chars: int, max_result_chars: int, ti
 
 
 async def run_library_query(
-    sql: str, *, max_rows: int, max_cell_chars: int, max_result_chars: int, time_limit_s: float
+    sql: str,
+    *,
+    max_rows: int,
+    max_cell_chars: int,
+    max_result_chars: int,
+    time_limit_s: float,
+    views: Mapping[str, tuple[str, ...]] = LIBRARY_VIEWS,
 ) -> LibraryQueryResult:
-    """Run one model-written SELECT and return SQL errors as data."""
-    return await asyncio.to_thread(_run, sql, max_rows, max_cell_chars, max_result_chars, time_limit_s)
+    """Run one model-written SELECT over *views* and return SQL errors as data."""
+    names = frozenset(views)
+    return await asyncio.to_thread(_run, sql, names, max_rows, max_cell_chars, max_result_chars, time_limit_s)

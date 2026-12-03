@@ -443,7 +443,7 @@ function launchHandoff(current) {
         ? continueCapturedChat(cid, msgId, target.speaker_member_id || null)
         : target.tool === "send_as_user"
           ? sendCapturedMessage(cid, msgId, target.content)
-          : target.tool === "rewrite_reply"
+          : target.direction
             ? rewriteCapturedReply(cid, msgId, target.direction)
             : regenerateCapturedReply(cid, msgId);
   // A slide-over would cover the reply the chat now writes.

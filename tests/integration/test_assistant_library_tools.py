@@ -52,27 +52,27 @@ async def test_entry_switches_set_a_state_and_active_lore_follows_what_the_chat_
     entry_id = active["rows"][0]["id"]
 
     setter = tools["set_lore_entry"]
-    off = await setter.run(setter.arguments(world_id=world, entry_id=entry_id, enabled="off", keywords=["tax", "toll"]))
+    off = await setter.run(setter.arguments(world_id=world, entry_id=entry_id, enabled=False, keywords=["tax", "toll"]))
     assert off.data["changed"] == ["enabled", "keywords"]
     assert off.committed == ({"kind": "lorebook_entry", "world_id": world, "entry_id": entry_id},)
     stored = await client.get_json(f"/api/worlds/{world}/entries/{entry_id}")
     assert (stored["enabled"], stored["keywords"]) == (0, ["tax", "toll"])
     assert (await _use(tools, "list_active_lore_entries"))[0]["rows"] == [], "a disabled entry is not in effect"
-    again = await setter.run(setter.arguments(world_id=world, entry_id=entry_id, enabled="off"))
+    again = await setter.run(setter.arguments(world_id=world, entry_id=entry_id, enabled=False))
     assert again.committed == () and again.data["changed"] == []
     with pytest.raises(ToolFailure, match="nothing was asked"):
         await setter.run(setter.arguments(world_id=world, entry_id=entry_id))
     with pytest.raises(ToolFailure, match="no entry"):
-        await setter.run(setter.arguments(world_id=library["elsewhere"], entry_id=entry_id, enabled="on"))
+        await setter.run(setter.arguments(world_id=library["elsewhere"], entry_id=entry_id, enabled=True))
 
 
 async def test_world_length_guard_and_phrase_bank_setters_write_only_what_differs(client, library):
     tools = await _tools(mode="library")
     world = tools["set_world"]
-    made = await world.run(world.arguments(world_id=library["world"], is_global="on", name="Harbour"))
+    made = await world.run(world.arguments(world_id=library["world"], is_global=True, name="Harbour"))
     assert made.data["changed"] == ["is_global"], "the name was already Harbour"
     assert (await client.get_json("/api/worlds"))[0]["is_global"] in (1, True)
-    assert (await world.run(world.arguments(world_id=library["world"], is_global="on"))).committed == ()
+    assert (await world.run(world.arguments(world_id=library["world"], is_global=True))).committed == ()
 
     guard = tools["set_length_guard"]
     for bad in ({"max_words": 10}, {"max_words": 5000}, {"max_paragraphs": 21}, {"max_words": -1}):
@@ -164,29 +164,24 @@ async def test_continue_answers_only_an_unanswered_message_or_a_named_member_and
 async def test_list_fields_are_proposed_whole_and_apply_compares_the_stored_list(client, library, db):
     tools = await _tools(mode="library", character_id=library["card"])
     edit = tools["edit_character"]
-    with pytest.raises(ToolFailure, match="is a list"):
-        await edit.run(edit.arguments(field="tags", mode="find_replace", find="Noir", text="Gothic"))
-    for wrong in ({"mode": "replace_all", "items": ["y"]}, {"mode": "add_items", "items": ["y"]}):
-        with pytest.raises(ToolFailure, match="only for tags"):
-            await edit.run(edit.arguments(field="description", text="x", **wrong))
-    for mode, items in (("replace_all", ["Noir"]), ("add_items", ["Noir"])):
-        with pytest.raises(ToolFailure, match="nothing to propose"):
-            await edit.run(edit.arguments(field="tags", mode=mode, text="", items=items))
-    with pytest.raises(ToolFailure, match="Not in tags"):
-        await edit.run(edit.arguments(field="tags", mode="remove_items", text="", items=["Gothic"]))
+    for arguments, problem in (
+        ({}, "Both were empty"),
+        ({"text": "Noir"}, "already holds"),
+        ({"find": "Gothic"}, "names no item"),
+    ):
+        with pytest.raises(ToolFailure, match=problem):
+            await edit.run(edit.arguments(field="tags", **arguments))
     # Adding keeps what the card has; a second edit in the run builds on the first.
-    preview = await _propose(tools, "edit_character", field="tags", mode="add_items", text="", items=["Harbour"])
+    preview = await _propose(tools, "edit_character", field="tags", text="Harbour")
     assert preview["fields"][0]["before"] == ["Noir"] and preview["fields"][0]["after"] == ["Noir", "Harbour"]
-    stacked = await _propose(tools, "edit_character", field="tags", mode="add_items", text="", items=["Docks"])
+    stacked = await _propose(tools, "edit_character", field="tags", text="Docks")
     assert stacked["proposal_id"] == preview["proposal_id"] and stacked["fields"][0]["after"] == ["Noir", "Harbour", "Docks"]
-    trimmed = await _propose(tools, "edit_character", field="tags", mode="remove_items", text="", items=["Docks"])
+    trimmed = await _propose(tools, "edit_character", field="tags", find="Docks")
     assert trimmed["fields"][0]["after"] == ["Noir", "Harbour"]
     assert (await _apply(client, preview["proposal_id"]))[0]["verdict"] == "applied"
     assert (await client.get_json(f"/api/characters/{library['card']}"))["tags"] == ["Noir", "Harbour"]
 
-    greetings = await _propose(
-        tools, "edit_character", field="alternate_greetings", mode="replace_all", text="", items=["Hello.", "Evening."]
-    )
+    greetings = await _propose(tools, "edit_character", field="alternate_greetings", text="Hello.")
     # Changed after the preview: Apply compares the list as stored, so it is stale.
     await client.put_checked(f"/api/characters/{library['card']}", json={"alternate_greetings": ["Changed."]})
     assert (await _apply(client, greetings["proposal_id"]))[0]["verdict"] == "stale"
@@ -195,10 +190,10 @@ async def test_list_fields_are_proposed_whole_and_apply_compares_the_stored_list
     tags, _ = await _use(tools, "read_character", fields=["tags"])
     assert tags["tags"] == ["Noir", "Harbour"] and "description" not in tags
 
-    renamed = await _propose(tools, "edit_character", field="name", mode="replace_all", text="Mara Vell")
+    renamed = await _propose(tools, "edit_character", field="name", text="Mara Vell")
     assert (await _apply(client, renamed["proposal_id"]))[0]["verdict"] == "applied"
     with pytest.raises(ToolFailure, match="cannot be left empty"):
-        await edit.run(edit.arguments(field="name", mode="replace_all", text=" "))
+        await edit.run(edit.arguments(field="name", text=" "))
 
 
 async def test_long_greetings_read_shortened_and_one_is_read_and_edited_by_index(client, library):
@@ -212,12 +207,10 @@ async def test_long_greetings_read_shortened_and_one_is_read_and_edited_by_index
     with pytest.raises(ToolFailure, match="from 1 to 4"):
         await _use(tools, "read_character", fields=["alternate_greetings"], index=5)
 
-    edited = await _propose(
-        tools, "edit_character", field="alternate_greetings", index=3, mode="find_replace", find="Greeting 3.", text="Third."
-    )
+    edited = await _propose(tools, "edit_character", field="alternate_greetings", index=3, find="Greeting 3.", text="Third.")
     third = "Third." + long[2].removeprefix("Greeting 3.")
     assert edited["fields"][0]["after"] == [long[0], long[1], third, long[3]]
-    removed = await _propose(tools, "edit_character", field="alternate_greetings", index=1, mode="remove_items")
+    removed = await _propose(tools, "edit_character", field="alternate_greetings", index=1)
     assert removed["proposal_id"] == edited["proposal_id"] and removed["fields"][0]["after"] == [long[1], third, long[3]]
     assert (await _apply(client, edited["proposal_id"]))[0]["verdict"] == "applied"
     stored = (await client.get_json(f"/api/characters/{library['card']}"))["alternate_greetings"]

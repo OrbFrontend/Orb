@@ -15,7 +15,7 @@ from backend.api.assistant import REWIND_NOTE, apply_proposals, build_tools, pen
 from backend.api.routes import assistant as assistant_route
 from backend.api.routes.assistant import ASSISTANT_STREAM_KEY, resolve_view
 from backend.api.schemas import AssistantViewContext
-from backend.database import LIBRARY_VIEWS, add_message, get_lorebook_entries, get_settings, update_message_content
+from backend.database import ASSISTANT_VIEWS, add_message, get_lorebook_entries, get_settings, update_message_content
 from backend.features.assistant import (
     MAX_RESULT_CHARS,
     AssistantUnavailable,
@@ -130,7 +130,7 @@ async def _use(tools, name, **arguments):
 async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, library, monkeypatch):
     # An endpoint that sends no tool schemas (structured output, text completion) takes the two-call protocol.
     monkeypatch.setattr(LLMClient, "sends_tool_schemas", lambda self, messages, model, **kwargs: False)
-    script = [_step("read_context"), _step("read_messages"), _call("read_messages", {"count": 2}), _step("reply", "")]
+    script = [_step("read_settings"), _step("read_messages"), _call("read_messages", {"count": 2}), _step("reply", "")]
     # There the final answer is plain content after the step, never a string inside its arguments.
     script.append({"type": "done", "message": {"content": "Two lines."}})
     calls = []
@@ -146,10 +146,10 @@ async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, l
     assert [data for event, data in events if event == "tool_result"] == [
         {
             "call_id": "step1",
-            "tool": "read_context",
+            "tool": "read_settings",
             "ok": True,
-            "summary": "Read the chat view.",
-            "ids": {"character_id": library["card"], "conversation_id": library["chat"]},
+            "summary": "Read the pipeline switches and sampler values.",
+            "ids": {},
         },
         {
             "call_id": "call2",
@@ -168,7 +168,7 @@ async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, l
     assert [tool["function"]["name"] for tool in calls[0]["tools"]][0] == "assistant_step"
     # Every tool and reply, the three media tools last.
     enum = calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"]
-    assert len(enum) == 71 and enum[-6:] == [
+    assert len(enum) == 66 and enum[-6:] == [
         "illustrate_reply",
         "generate_speech",
         "list_image_styles",
@@ -336,8 +336,9 @@ async def test_character_and_settings_projections_leave_out_everything_not_allow
     assert card["description"] == "A harbour fence." and card["tags"] == ["Noir"]
     for forbidden in ("AVATARBYTES", "OVERRIDE", "EXTENSION", "system_prompt", "extensions", "workflow_state"):
         assert forbidden not in encoded
-    listed, encoded = await _use(tools, "list_characters", query="noir")
-    assert [row["name"] for row in listed["rows"]] == ["Mara"] and "truncated" not in listed
+    sql = "SELECT name FROM characters AS c, json_each(c.tags) AS tag WHERE tag.value LIKE 'noir'"
+    listed, encoded = await _use(tools, "query_library", sql=sql)
+    assert listed["rows"] == [["Mara"]]
     assert "AVATARBYTES" not in encoded and "display_scripts" not in encoded
 
     await client.put_checked("/api/settings", json={"enable_agent": False, "length_guard_enabled": True})
@@ -348,10 +349,10 @@ async def test_character_and_settings_projections_leave_out_everything_not_allow
     assert summary["switches"]["director"] == {"stored": True, "effective": False}
     assert set(summary["samplers"]) == {"writer", "agent"} and "temperature" in summary["samplers"]["writer"]
     # The SQL views are allowlists too: no credential column, and nothing from the endpoints table.
-    columns = {column for view in LIBRARY_VIEWS.values() for column in view}
+    columns = {column for view in ASSISTANT_VIEWS.values() for column in view}
     secretive = {"key", "token", "secret", "auth", "password", "pass"}
     assert not {column for column in columns if secretive & set(column.split("_"))}
-    for view in LIBRARY_VIEWS:
+    for view in ASSISTANT_VIEWS:
         _, encoded = await _use(tools, "query_library", sql=f"SELECT * FROM {view} LIMIT 50")
         assert SECRET not in encoded
 
@@ -390,10 +391,14 @@ async def test_entries_and_documents_are_read_from_the_target_named(client, libr
     assert (await _use(tools, "list_lore_entries", world_id=library["world"], query="road"))[0]["rows"] == []
     with pytest.raises(ToolFailure):
         await _use(tools, "list_lore_entries", world_id="missing")
-    assert {row["name"] for row in (await _use(tools, "list_worlds"))[0]["rows"]} >= {"Harbour", "Inland"}
+    worlds, _ = await _use(tools, "query_library", sql="SELECT name, is_global FROM worlds")
+    assert {tuple(row) for row in worlds["rows"]} >= {("Harbour", 0), ("Inland", 0)}
+    await _use(tools, "set_world", world_id=library["world"], is_global=True)
+    worlds, _ = await _use(tools, "query_library", sql="SELECT name FROM worlds WHERE is_global")
+    assert worlds["rows"] == [["Harbour"]]
 
-    listed, _ = await _use(tools, "list_documents")
-    assert [row["id"] for row in listed["rows"]] == [library["document"]] and "content" not in listed["rows"][0]
+    listed, _ = await _use(tools, "query_library", sql="SELECT id FROM documents")
+    assert listed["rows"] == [[library["document"]]]
     page, _ = await _use(tools, "read_document", document_id=library["document"])
     assert page["truncated"] is True and page["total_chars"] == 7200 and "offset" not in page
     rest, _ = await _use(tools, "read_document", document_id=library["document"], offset=page["next_offset"])
@@ -526,7 +531,7 @@ async def test_adding_lore_commits_one_new_entry_per_call_and_reports_it_after_t
 
 async def test_a_change_runs_once_and_a_proposal_pauses_the_request(client, library, db, monkeypatch):
     lore = {"world_id": library["world"], "name": "Ferry", "content": "Runs at dawn."}
-    edit = {"message_id": library["kept"], "mode": "find_replace", "find": "kept", "text": "well kept"}
+    edit = {"message_id": library["kept"], "find": "kept", "text": "well kept"}
     _script(
         monkeypatch,
         _call("create_lore_entry", lore),
@@ -652,7 +657,7 @@ async def test_a_proposal_writes_nothing_and_apply_commits_the_macro_resolved_pr
     kept = library["kept"]
     await db.execute("UPDATE messages SET writer_draft = 'pre-rewrite draft' WHERE id = ?", (kept,))
     await db.commit()
-    arguments = {"message_id": kept, "mode": "find_replace", "find": "final", "text": "rolled {{roll::1d1000000}}"}
+    arguments = {"message_id": kept, "find": "final", "text": "rolled {{roll::1d1000000}}"}
     _script(monkeypatch, _call("edit_message", arguments), _reply("x"))
     events = frames(await client.post_checked(RUN, json=_body("Fix that line.", mode="chat", conversation_id=library["chat"])))
     # Review pauses the run immediately: no further model call, including a repeated edit, can run.
@@ -682,7 +687,7 @@ async def test_a_proposal_writes_nothing_and_apply_commits_the_macro_resolved_pr
 
 async def test_an_edit_after_the_preview_is_a_409_and_concurrent_applies_commit_once(client, library, db, monkeypatch):
     tools = await _tools(mode="library", character_id=library["card"])
-    preview = await _propose(tools, "edit_character", field="description", mode="replace_all", text="A retired fence.")
+    preview = await _propose(tools, "edit_character", field="description", text="A retired fence.")
     await client.put_checked(f"/api/characters/{library['card']}", json={"description": "Edited in the library."})
     [stale] = await _apply(client, preview["proposal_id"])
     assert stale["verdict"] == "stale" and stale["fields"] == ["description"]
@@ -693,7 +698,7 @@ async def test_an_edit_after_the_preview_is_a_409_and_concurrent_applies_commit_
     # Two Applies at once: the second arrives while the first is inside its write, waits for it, and answers with its result.
     from backend.features.assistant.tools import proposals
 
-    preview = await _propose(tools, "edit_character", field="scenario", mode="replace_all", text="Dawn at the docks.")
+    preview = await _propose(tools, "edit_character", field="scenario", text="Dawn at the docks.")
     writing, release = asyncio.Event(), asyncio.Event()
     real, writes = proposals.update_character_card, []
 
@@ -725,24 +730,24 @@ async def test_an_edit_racing_the_apply_waits_for_it_and_is_not_overwritten(clie
         entry = (await get_lorebook_entries(library["world"]))[0]
         tools = await _tools(mode="library")
         arguments = {"world_id": library["world"], "entry_id": entry["id"], "field": "content"}
-        preview = await _propose(tools, "edit_lore_entry", **arguments, mode="find_replace", find="dusk", text="dawn")
+        preview = await _propose(tools, "edit_lore_entry", **arguments, find="dusk", text="dawn")
         module, url = worlds, f"/api/worlds/{library['world']}/entries/{entry['id']}"
         race, read = ("put", {"content": "Abolished."}), ("SELECT content FROM lorebook_entries WHERE id = ?", entry["id"])
     elif target == "persona":
         persona = await client.create("/api/user-personas", json={"name": "Wren", "description": "A ferry pilot."})
         tools = await _tools(mode="library")
-        preview = await _propose(tools, "edit_persona", persona_id=persona, field="description", mode="replace_all", text="X")
+        preview = await _propose(tools, "edit_persona", persona_id=persona, field="description", text="X")
         module, url = user_personas, f"/api/user-personas/{persona}"
         race, read = ("put", {"description": "Abolished."}), ("SELECT description FROM user_personas WHERE id = ?", persona)
     elif target == "character":
         tools = await _tools(mode="library", character_id=library["card"])
-        preview = await _propose(tools, "edit_character", field="description", mode="replace_all", text="X")
+        preview = await _propose(tools, "edit_character", field="description", text="X")
         module, url = character_cards, f"/api/characters/{library['card']}"
         race = ("put", {"description": "Abolished."})
         read = ("SELECT description FROM character_cards WHERE id = ?", library["card"])
     else:
         tools = await _tools(mode="chat", conversation_id=library["chat"])
-        preview = await _propose(tools, "edit_message", message_id=library["kept"], mode="replace_all", text="X")
+        preview = await _propose(tools, "edit_message", message_id=library["kept"], text="X")
         module, url = messages, f"/api/conversations/{library['chat']}/messages/{library['kept']}/edit"
         race, read = ("post", {"content": "Abolished."}), ("SELECT content FROM messages WHERE id = ?", library["kept"])
     real = module.check_expected
@@ -772,36 +777,33 @@ async def test_proposals_check_their_text_and_an_unknown_or_expired_one_is_inert
     tools = await _tools(mode="library", character_id=library["card"])
     edit = tools["edit_character"]
     for arguments, problem in (
-        ({"mode": "find_replace", "find": "nowhere", "text": "x"}, "does not occur"),
-        ({"mode": "find_replace", "find": "", "text": "x"}, "was empty"),
-        ({"mode": "replace_all", "text": "A harbour fence."}, "nothing to propose"),
+        ({"find": "nowhere", "text": "x"}, "does not occur"),
+        ({"text": "A harbour fence."}, "nothing to propose"),
     ):
         with pytest.raises(ToolFailure, match=problem):
             await edit.run(edit.arguments(field="description", **arguments))
     await client.put_checked(f"/api/characters/{library['card']}", json={"description": "aa then aa"})
-    with pytest.raises(ToolFailure, match="more than once"):
-        await edit.run(edit.arguments(field="description", mode="find_replace", find="aa", text="b"))
-    every = (await edit.run(edit.arguments(field="description", mode="replace_every", find="aa", text="b"))).proposal
+    every = (await edit.run(edit.arguments(field="description", find="aa", text="b"))).proposal
     assert every is not None and every["fields"][0]["after"] == "b then b"
     # A find copied from a result as its JSON shows it matches the text it was copied from.
     await client.put_checked(f"/api/characters/{library['card']}", json={"personality": 'Dry.\n\nSays "no" often.'})
-    copied = {"mode": "find_replace", "find": '\\n\\nSays \\"no\\" often.', "text": ""}
+    copied = {"find": '\\n\\nSays \\"no\\" often.', "text": ""}
     escaped = (await edit.run(edit.arguments(field="personality", **copied))).proposal
     assert escaped is not None and escaped["fields"][0]["after"] == "Dry."
     # A find retyped with plain quotes, dots and spacing matches the one place it was copied from.
     await client.put_checked(f"/api/characters/{library['card']}", json={"scenario": "“Wait…” she said—\nthen left."})
-    retyped = {"mode": "find_replace", "find": '"Wait..." she said- then', "text": "She"}
+    retyped = {"find": '"Wait..." she said- then', "text": "She"}
     loose = (await edit.run(edit.arguments(field="scenario", **retyped))).proposal
     assert loose is not None and loose["fields"][0]["after"] == "She left."
-    # A list edit carries no text.
-    tagged = (await edit.run(edit.arguments(field="tags", mode="add_items", items=["Harbour"]))).proposal
+    # A list edit adds its text as one item.
+    tagged = (await edit.run(edit.arguments(field="tags", text="Harbour"))).proposal
     assert tagged is not None and "Harbour" in tagged["fields"][0]["after"]
     for bad in ({"text": "x" * 8001}, {"field": "system_prompt"}, {"field": "creator"}, {"mode": "append"}):
         with pytest.raises(ValidationError):
-            edit.arguments.model_validate({"field": "description", "mode": "replace_all", "text": "x", **bad})
+            edit.arguments.model_validate({"field": "description", "text": "x", **bad})
 
     assert (await _apply(client, "0" * 32))[0]["verdict"] == "expired"
-    preview = await _propose(tools, "edit_character", field="description", mode="replace_all", text="Expired edit.")
+    preview = await _propose(tools, "edit_character", field="description", text="Expired edit.")
     now = proposals._clock()
     monkeypatch.setattr(proposals, "_clock", lambda: now + proposals.PROPOSAL_TTL_SECS + 1)
     assert (await _apply(client, preview["proposal_id"]))[0]["verdict"] == "expired"
@@ -814,12 +816,12 @@ async def test_a_chat_edit_refuses_a_busy_or_deleted_chat_and_a_cancelled_apply_
 
     tools = await _tools(mode="chat", conversation_id=library["chat"])
     kept = library["kept"]
-    preview = await _propose(tools, "edit_message", message_id=kept, mode="replace_all", text="Settled line.")
+    preview = await _propose(tools, "edit_message", message_id=kept, text="Settled line.")
     # A chat that is generating holds its lane: Apply is refused, not queued, and can be tried again afterwards.
     async with deps.conversation_stream_lock(library["chat"]):
         [busy] = await _apply(client, preview["proposal_id"])
         with pytest.raises(ToolFailure, match="generating"):
-            await tools["edit_message"].run(tools["edit_message"].arguments(message_id=kept, mode="replace_all", text="y"))
+            await tools["edit_message"].run(tools["edit_message"].arguments(message_id=kept, text="y"))
     assert busy["verdict"] == "busy"
 
     # Cancelling the request mid-commit leaves the commit to finish, and a repeated Apply reports it.
@@ -848,7 +850,6 @@ async def test_a_chat_edit_refuses_a_busy_or_deleted_chat_and_a_cancelled_apply_
         await _tools(mode="chat", conversation_id=library["chat"]),
         "edit_message",
         message_id=kept,
-        mode="replace_all",
         text="Never saved.",
     )
     await client.delete_checked(f"/api/conversations/{library['chat']}")
@@ -878,7 +879,7 @@ async def test_a_failure_after_the_commit_is_finished_by_the_retry_never_reporte
     # A card: its write commits, then carrying it to the card's chats fails. A repeated Apply returns the first answer and runs
     # that step again; nothing is stale.
     tools = await _tools(mode="library", character_id=library["card"])
-    preview = await _propose(tools, "edit_character", field="scenario", mode="replace_all", text="A retired fence.")
+    preview = await _propose(tools, "edit_character", field="scenario", text="A retired fence.")
     real_sync, fails = proposals.sync_conversations_for_card, [RuntimeError("database is locked")]
 
     async def flaky_sync(*args, **kwargs):
@@ -899,7 +900,7 @@ async def test_a_failure_after_the_commit_is_finished_by_the_retry_never_reporte
     await db.execute("UPDATE messages SET writer_draft = 'pre-rewrite draft' WHERE id = ?", (kept,))
     await db.commit()
     chat_tools = await _tools(mode="chat", conversation_id=library["chat"])
-    preview = await _propose(chat_tools, "edit_message", message_id=kept, mode="replace_all", text="Edited once.")
+    preview = await _propose(chat_tools, "edit_message", message_id=kept, text="Edited once.")
     real_stale, fails = messages.mark_changesets_stale_on, [RuntimeError("database is locked")]
 
     async def flaky_stale(*args, **kwargs):
@@ -928,13 +929,13 @@ async def test_a_clipped_read_never_becomes_a_whole_field_rewrite_and_the_whole_
     assert "…[+" in seen["personality"] and "text_offset" in seen["note"]
     edit = tools["edit_character"]
     with pytest.raises(ToolFailure, match="not part of the field"):
-        await edit.run(edit.arguments(field="personality", mode="replace_all", text=seen["personality"]))
+        await edit.run(edit.arguments(field="personality", text=seen["personality"]))
     # Named alone, a field shorter than one page reads whole, unclipped.
     whole, _ = await _use(tools, "read_character", fields=["personality"])
     assert whole["personality"] == personality and "next_offset" not in whole
-    # A field longer than an argument may carry cannot be rewritten whole; it reads in pages, and find_replace reaches its tail.
-    with pytest.raises(ToolFailure, match="find_replace") as refused:
-        await edit.run(edit.arguments(field="description", mode="replace_all", text="Short."))
+    # A field longer than an argument may carry cannot be rewritten whole; it reads in pages, and a find reaches its tail.
+    with pytest.raises(ToolFailure, match="in find") as refused:
+        await edit.run(edit.arguments(field="description", text="Short."))
     assert "text_offset" in str(refused.value)
     pages, offset = [], 0
     while offset is not None:
@@ -942,9 +943,7 @@ async def test_a_clipped_read_never_becomes_a_whole_field_rewrite_and_the_whole_
         pages.append(page["description"])
         offset = page.get("next_offset")
     assert "".join(pages) == description and len(pages) > 1
-    preview = await _propose(
-        tools, "edit_character", field="description", mode="find_replace", find="Final clause.", text="End."
-    )
+    preview = await _propose(tools, "edit_character", field="description", find="Final clause.", text="End.")
     assert preview["fields"][0]["after"] == description.replace("Final clause.", "End.")
 
     # A long reply reads whole by its id, from any branch of its chat only.
@@ -964,7 +963,7 @@ async def test_an_apply_during_a_chat_delete_is_retryable_and_a_rerolling_greeti
     from backend.api import deps
 
     tools = await _tools(mode="chat", conversation_id=library["chat"])
-    preview = await _propose(tools, "edit_message", message_id=library["kept"], mode="replace_all", text="Kept.")
+    preview = await _propose(tools, "edit_message", message_id=library["kept"], text="Kept.")
     with deps.work_registry.deletion_fence([library["chat"]]):
         [deleting] = await _apply(client, preview["proposal_id"])
     assert deleting["verdict"] == "busy"
@@ -976,19 +975,19 @@ async def test_an_apply_during_a_chat_delete_is_retryable_and_a_rerolling_greeti
     greeting = (await client.get_json(f"/api/conversations/{chat}/messages"))[0]["id"]
     tools = await _tools(mode="chat", conversation_id=chat)
     with pytest.raises(ToolFailure, match="Edit button"):
-        await tools["edit_message"].run(tools["edit_message"].arguments(message_id=greeting, mode="replace_all", text="x"))
+        await tools["edit_message"].run(tools["edit_message"].arguments(message_id=greeting, text="x"))
 
 
 async def test_edits_to_one_field_stack_into_one_proposal_and_a_batch_apply_skips_only_the_stale_one(client, library, db):
     await client.put_checked(f"/api/characters/{library['card']}", json={"description": "A harbour fence, a theif and a lier."})
     persona = await client.create("/api/user-personas", json={"name": "Wren", "description": "A ferry pilot."})
-    edit = {"field": "description", "mode": "find_replace"}
+    edit = {"field": "description"}
     # Exercise the proposal store directly; the model loop now pauses after each proposal.
     tools = await _tools(mode="library", character_id=library["card"])
     confirms = [
         await _propose(tools, "edit_character", **edit, find="theif", text="thief"),
         await _propose(tools, "edit_character", **edit, find="lier", text="liar"),
-        await _propose(tools, "edit_persona", persona_id=persona, field="description", mode="replace_all", text="A pilot."),
+        await _propose(tools, "edit_persona", persona_id=persona, field="description", text="A pilot."),
     ]
     assert confirms[0]["proposal_id"] == confirms[1]["proposal_id"] != confirms[2]["proposal_id"]
     assert confirms[1]["fields"][0]["before"] == "A harbour fence, a theif and a lier."
@@ -1061,7 +1060,7 @@ async def test_a_request_is_told_when_what_the_model_proposed_no_longer_waits(cl
 
     monkeypatch.setattr(LLMClient, "complete", complete)
     body = _body("Shorten the description.", character_id=library["card"])
-    edit = {"field": "description", "mode": "replace_all", "text": "A fence."}
+    edit = {"field": "description", "text": "A fence."}
     script[:] = [_call("edit_character", edit), _reply("Proposed.")]
     events = frames(await client.post_checked(RUN, json=body))
     [proposal] = [data["proposal"]["proposal_id"] for event, data in events if event == "confirm"]
@@ -1184,7 +1183,7 @@ async def test_a_request_offers_only_the_tool_groups_left_on_and_the_prompt_name
     offered = set(calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"])
     # What is always offered, the one group left on, and nothing of a group switched off.
     assert {"read_context", "query_library", "read_character", "edit_character", "reply"} <= offered
-    assert not offered & {"read_messages", "set_pipeline_toggle", "list_worlds", "create_mood_fragment", "read_document"}
+    assert not offered & {"read_messages", "set_pipeline_toggle", "list_lore_entries", "create_mood_fragment", "read_document"}
     prompt = calls[0]["messages"][0]["content"]
     assert "switched these tool groups off" in prompt and "Fragments" in prompt and "Characters and personas" not in prompt
 
@@ -1207,7 +1206,7 @@ async def test_review_decision_resumes_the_same_conversation_with_the_actual_sta
 
     monkeypatch.setattr(LLMClient, "complete", complete)
     body = _body("Shorten her description, then help me with her scenario.", character_id=library["card"])
-    script[:] = [_call("edit_character", {"field": "description", "mode": "replace_all", "text": "A fence."})]
+    script[:] = [_call("edit_character", {"field": "description", "text": "A fence."})]
     events = frames(await client.post_checked(RUN, json=body))
     assert len(calls) == 1 and events[-1][1]["reason"] == "proposal"
     proposal = dict(events)["confirm"]["proposal"]

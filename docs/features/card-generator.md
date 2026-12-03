@@ -57,7 +57,7 @@ Deep mode can query only these read-only views and columns:
 |---|---|
 | `conversations` | `id`, `title`, `character_card_id`, `character_name`, `persona_id`, `kind`, `created_at`, `updated_at`, `last_accessed_at`, `active_leaf_id` |
 | `messages` | `id`, `conversation_id`, `role`, `content`, `parent_id`, `turn_index`, `created_at` |
-| `characters` | `id`, `name`, `description`, `personality`, `scenario`, `first_mes`, `mes_example`, `creator_notes`, `tags`, `alternate_greetings`, `creator`, `source_format`, `created_at`, `updated_at` |
+| `characters` | `id`, `name`, `description`, `personality`, `scenario`, `first_mes`, `mes_example`, `creator_notes`, `tags`, `alternate_greetings`, `creator`, `source_format`, `world_id`, `created_at`, `updated_at` |
 | `user_personas` | `id`, `name`, `description`, `created_at`, `updated_at` |
 | `lorebook_entries` | `id`, `world_id`, `world_name`, `name`, `content`, `keywords`, `constant`, `enabled`, `archived`, `updated_at` |
 

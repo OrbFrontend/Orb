@@ -163,7 +163,7 @@ class _BlockCreate(ToolArguments):
 class _BlockSet(ToolArguments):
     block_id: str = block_field()
     enabled: Switch = Field(
-        default="unchanged", description="Whether the block is in the prompt: on or off; unchanged leaves it."
+        default=None, description="Whether the block is in the prompt: true or false; left out, it stays as it is."
     )
     role: Literal["unchanged", "default", "system", "user", "assistant"] = Field(
         default="unchanged",
@@ -289,7 +289,7 @@ def build_layout_tools() -> list[AssistantTool]:
     async def set_prompt_block(args: _BlockSet) -> ToolOutput:
         row = await block_of(args.block_id)
         profile_id = row["profile_id"]
-        if args.enabled == "unchanged" and args.role == "unchanged" and args.region == "unchanged" and not args.position:
+        if args.enabled is None and args.role == "unchanged" and args.region == "unchanged" and not args.position:
             raise ToolFailure("Name enabled, role, region or position; nothing was asked to change.")
         if args.region not in ("unchanged", row["region"]) and is_marker(row):
             raise ToolFailure(
@@ -308,8 +308,8 @@ def build_layout_tools() -> list[AssistantTool]:
             region, position = moved
         current = next(item for item in rows if item["id"] == row["id"])
         wanted: dict[str, Any] = {}
-        if args.enabled != "unchanged":
-            wanted["enabled"] = args.enabled == "on"
+        if args.enabled is not None:
+            wanted["enabled"] = args.enabled
         if args.role != "unchanged":
             wanted["role"] = default_role(region) if args.role == "default" else args.role
         updates = {key: value for key, value in wanted.items() if current[key] != (int(value) if key == "enabled" else value)}

@@ -70,7 +70,7 @@ _ANSWER_NOW = "Write your complete final answer to the user now, as plain text."
 _NO_ANSWER = "The model's reply held no answer."
 _CUT_OFF = (
     "[Nothing ran: the previous reply was cut off at the output limit before it was complete. Make it smaller: change a "
-    "long text with find_replace, one part at a time, or give a shorter answer.]"
+    "long text by naming one part at a time in find, or give a shorter answer.]"
 )
 _SAME_AGAIN = "This is the same call as the one before it. One more in a row ends the request: make a different call, or reply."
 # What the conversation keeps of a request that ended without an answer, for the requests after it.

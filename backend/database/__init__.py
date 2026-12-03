@@ -137,7 +137,7 @@ from .queries.library_dedupe import (
     remove_dismissals,
     resolve_duplicate_cards,
 )
-from .queries.library_sql import LIBRARY_VIEWS, run_library_query
+from .queries.library_sql import ASSISTANT_VIEWS, LIBRARY_VIEWS, run_library_query
 from .queries.library_tags import (
     VocabularyConflict,
     apply_auto_tags,

@@ -124,7 +124,8 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
         return _gated(table[name].read(settings), _effective(name, table, settings))
 
     description = (
-        "Turn one pipeline switch on or off. "
+        "Turn one pipeline switch on or off, only when the user asks for it to change; read_settings shows whether one is "
+        "on. "
         "editor is the Editor pass: off turns off output_auditor and length_guard, on turns on output_auditor only. "
         "agent is the master of the Director, Output Auditor, Length Guard, Agentic Lorebook, state updates, feedback, "
         "recast and rewrite; workflows (secondary workflows) is the master of each workflow:<id>. A master that is off keeps "

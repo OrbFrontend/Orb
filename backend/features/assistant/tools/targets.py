@@ -57,11 +57,11 @@ def character_field() -> Any:
 
 
 def document_field() -> Any:
-    return Field(default="", max_length=ID_CHARS, description="Empty: the document in view; else from list_documents.")
+    return Field(default="", max_length=ID_CHARS, description="Empty: the document in view; else from query_library.")
 
 
 def world_field() -> Any:
-    return Field(default="", max_length=ID_CHARS, description="Empty: the world open in the lorebook; else from list_worlds.")
+    return Field(default="", max_length=ID_CHARS, description="Empty: the world open in the lorebook; else from query_library.")
 
 
 def entry_field() -> Any:
@@ -151,10 +151,10 @@ async def document_of(document_id: str, view: ViewContext) -> DocumentRow:
     """The document a tool names, else the one in view, as it is saved."""
     document_id = document_id or view.document_id or ""
     if not document_id:
-        raise ToolFailure("No document is in view. Name a document_id; list_documents shows the ids.")
+        raise ToolFailure("No document is in view. Name a document_id; query_library shows the ids.")
     document = await get_document(document_id)
     if document is None:
-        raise ToolFailure(f"No document has the id {document_id}. list_documents shows the ids.")
+        raise ToolFailure(f"No document has the id {document_id}. query_library shows the ids.")
     return document
 
 
@@ -162,10 +162,10 @@ async def world_of(world_id: str, view: ViewContext) -> WorldRow:
     """The world a tool names, else the one open in the lorebook drawer."""
     wid = world_id or view.world_id
     if not wid:
-        raise ToolFailure("No world is open in the lorebook. Name a world_id; list_worlds shows the ids.")
+        raise ToolFailure("No world is open in the lorebook. Name a world_id; query_library shows the ids.")
     world = await get_world(wid)
     if world is None:
-        raise ToolFailure(f"No world has the id {wid}. list_worlds shows the ids.")
+        raise ToolFailure(f"No world has the id {wid}. query_library shows the ids.")
     return world
 
 
@@ -229,10 +229,10 @@ async def character_of(character_id: str, view: ViewContext) -> CharacterCardRow
         cast = await cast_of(conv) if conv else []
         raise ToolFailure(f"This is a group chat. Name one character_id from its cast: {json.dumps(cast)}")
     if not card_id:
-        raise ToolFailure("No character is in view. Name a character_id; list_characters can find one.")
+        raise ToolFailure("No character is in view. Name a character_id; query_library can find one.")
     card = await get_character_card(card_id)
     if card is None:
-        raise ToolFailure(f"No character has the id {card_id}. list_characters shows the ids.")
+        raise ToolFailure(f"No character has the id {card_id}. query_library shows the ids.")
     return card
 
 

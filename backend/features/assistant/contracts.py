@@ -6,7 +6,8 @@ import json
 from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import cached_property
-from typing import Annotated, Any, Literal, TypeVar, get_args, get_origin
+from types import NoneType, UnionType
+from typing import Annotated, Any, Literal, TypeVar, Union, get_args, get_origin
 
 from pydantic import BaseModel, ConfigDict
 
@@ -51,9 +52,18 @@ _JSON_TYPES: dict[Any, str] = {str: "string", int: "integer", bool: "boolean"}
 
 
 def _flat_schema(annotation: Any) -> dict[str, Any]:
-    """A field's provider schema: a scalar, a string enum, or a list of either. Anything else is a declaration error."""
+    """A field's provider schema: a scalar, a string enum, or a list of either; an optional one has its type's schema.
+
+    Anything else is a declaration error.
+    """
     if get_origin(annotation) is Annotated:
         return _flat_schema(get_args(annotation)[0])
+    if get_origin(annotation) in (Union, UnionType):
+        # An optional scalar: left out, or sent as null, it is None.
+        present = [arg for arg in get_args(annotation) if arg is not NoneType]
+        if len(present) != 1:
+            raise TypeError("A tool argument may be one type, or one type or None")
+        return _flat_schema(present[0])
     if get_origin(annotation) is Literal:
         return {"type": "string", "enum": [str(value) for value in get_args(annotation)]}
     if get_origin(annotation) is list:

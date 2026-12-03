@@ -31,14 +31,14 @@ async def test_a_mood_is_created_set_edited_and_deleted(client, db):
     listed, _ = await _use(tools, "list_fragments", kind="mood", query="terse")
     assert [row["id"] for row in listed["rows"]] == ["terse", "terse_2"]
 
-    off = await _write(tools, "set_mood_fragment", fragment_id="terse", enabled="off", cooldown_turns=3)
+    off = await _write(tools, "set_mood_fragment", fragment_id="terse", enabled=False, cooldown_turns=3)
     assert off.data["changed"] == ["cooldown_turns", "enabled"]
     stored = await get_mood_fragment("terse")
     assert stored is not None and (stored["enabled"], stored["cooldown_turns"]) == (0, 3)
-    same = await _write(tools, "set_mood_fragment", fragment_id="terse", enabled="off")
+    same = await _write(tools, "set_mood_fragment", fragment_id="terse", enabled=False)
     assert same.committed == () and same.data["changed"] == []
 
-    edit = {"fragment_id": "terse", "field": "prompt_text", "mode": "find_replace", "find": "short", "text": "very short"}
+    edit = {"fragment_id": "terse", "field": "prompt_text", "find": "short", "text": "very short"}
     proposal = await _propose(tools, "edit_mood_fragment", **edit)
     assert (await get_mood_fragment("terse"))["prompt_text"] == "Write short, clipped sentences.", "nothing written yet"
     [applied] = await _apply(client, proposal["proposal_id"])
@@ -53,7 +53,7 @@ async def test_a_mood_is_created_set_edited_and_deleted(client, db):
     [stale] = await _apply(client, proposal["proposal_id"])
     assert stale["verdict"] == "stale"
     with pytest.raises(ToolFailure, match="cannot be left empty"):
-        await _propose(tools, "edit_mood_fragment", fragment_id="terse", field="label", mode="replace_all", text=" ")
+        await _propose(tools, "edit_mood_fragment", fragment_id="terse", field="label", text=" ")
 
     # With the Director off the mood would do nothing; the result says so, and switches nothing.
     await _write(tools, "set_pipeline_toggle", toggle="director", enabled=False)
@@ -95,7 +95,7 @@ async def test_interactive_settings_keep_to_their_type_and_a_move_keeps_its_stag
     assert [row["id"] for row in listed if row["stage"] == "director"] == ["pacing", *director[:-1]]
 
     # Required means nothing for a state value updated after the reply: the type change clears it.
-    await _write(tools, "set_interactive_fragment", fragment_id="pacing", required="on")
+    await _write(tools, "set_interactive_fragment", fragment_id="pacing", required=True)
     state = await _write(tools, "set_interactive_fragment", fragment_id="pacing", field_type="state")
     stored = await get_interactive_fragment("pacing")
     assert stored is not None and (stored["field_type"], stored["state_mode"], stored["state_update"]) == (
@@ -107,7 +107,7 @@ async def test_interactive_settings_keep_to_their_type_and_a_move_keeps_its_stag
     with pytest.raises(ToolFailure, match="keeps its type"):
         await _write(tools, "set_interactive_fragment", fragment_id="outcome", field_type="single")
     with pytest.raises(ToolFailure, match="belongs to another type"):
-        await _propose(tools, "edit_interactive_fragment", fragment_id="pacing", field="question", mode="replace_all", text="?")
+        await _propose(tools, "edit_interactive_fragment", fragment_id="pacing", field="question", text="?")
 
 
 async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_column(client):
@@ -143,7 +143,7 @@ async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_c
 
     read, _ = await _use(tools, "read_fragment", kind="interactive", fragment_id="luck")
     assert [item["outcome"] for item in read["decision"]["outcomes"]] == ["true", "false"]
-    edit = {"fragment_id": "luck", "field": "outcome_guidance", "outcome": "false", "mode": "replace_all", "text": "A snag."}
+    edit = {"fragment_id": "luck", "field": "outcome_guidance", "outcome": "false", "text": "A snag."}
     proposal = await _propose(tools, "edit_interactive_fragment", **edit)
     assert (await _apply(client, proposal["proposal_id"]))[0]["verdict"] == "applied"
     row = await get_interactive_fragment("luck")
@@ -169,7 +169,6 @@ async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_c
         fragment_id="luck",
         field="outcome_meaning",
         outcome="true",
-        mode="replace_all",
         text="Fortune smiles.",
     )
     revised = await client.post_json(REVISE, json={"proposal_id": meaning["proposal_id"], "text": "  "})

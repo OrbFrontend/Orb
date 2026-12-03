@@ -298,10 +298,10 @@ throughout.
 
 | Class | Tools | Behaviour |
 |---|---|---|
-| read | `read_context`, `list_characters`, `read_character`, `query_library`, `read_messages`, `list_worlds`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `list_documents`, `read_document`, `read_chat_state`, `read_settings`, `list_banned_phrases`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
+| read | `read_context`, `read_character`, `query_library`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
 | write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_length_guard`, `set_active_persona`, `add_banned_phrase`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
 | confirm | `edit_character`, `edit_lore_entry`, `edit_persona`, `edit_message`, `edit_document`, `edit_mood_fragment`, `edit_interactive_fragment`, `edit_prompt_block`, `delete_character`, `delete_chat`, `delete_message`, `delete_world`, `delete_lore_entry`, `delete_banned_phrase`, `delete_prompt_block` | Stores a proposal and carries on; the user's Apply commits it after the run. |
-| handoff | `regenerate_reply`, `rewrite_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
+| handoff | `regenerate_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
 
 ### Tool groups
 
@@ -311,13 +311,13 @@ switching one off removes a whole subject:
 
 | Group (`id`) | Tools |
 |---|---|
-| Characters and personas (`characters`) | `list_characters`, `read_character`, `list_personas`, `create_character`, `create_persona`, `set_active_persona`, `edit_character`, `edit_persona`, `delete_character` |
-| Chats and messages (`chats`) | `read_messages`, `read_chat_state`, `start_chat`, `set_chat`, `checkpoint_chat`, `switch_branch`, `edit_message`, `delete_chat`, `delete_message`, and the five handoffs |
-| Worlds and lore (`lore`) | `list_worlds`, `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
+| Characters and personas (`characters`) | `read_character`, `list_personas`, `create_character`, `create_persona`, `set_active_persona`, `edit_character`, `edit_persona`, `delete_character` |
+| Chats and messages (`chats`) | `read_messages`, `read_chat_state`, `start_chat`, `set_chat`, `checkpoint_chat`, `switch_branch`, `edit_message`, `delete_chat`, `delete_message`, and the four handoffs |
+| Worlds and lore (`lore`) | `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
 | Fragments (`fragments`) | The fragment reads, creates, setters and edits |
 | Prompt layout (`layout`) | `list_prompt_blocks`, `read_prompt_block`, `create_prompt_block`, `set_prompt_block`, `edit_prompt_block`, `delete_prompt_block` |
-| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `set_length_guard`, `list_banned_phrases`, `add_banned_phrase`, `delete_banned_phrase` |
-| Documents (`documents`) | `list_documents`, `read_document`, `create_document`, `edit_document` |
+| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `set_length_guard`, `add_banned_phrase`, `delete_banned_phrase` |
+| Documents (`documents`) | `read_document`, `create_document`, `edit_document` |
 | Images and speech (`media`) | `list_image_styles`, `view_image`, `create_image`, `illustrate_reply`, `generate_speech` |
 | Web (`web`) | `search_web`, `read_web_page` |
 
@@ -372,7 +372,10 @@ prompt overrides, workflow state, endpoints, models or credentials. The
 projections are the privacy boundary; `query_library` reads allowlisted SQL
 views with the library's read-only caps, and its rows may come from branches the
 user left, which the result says; its `lorebook_entries` view spans every
-world. Listings page with `offset`, report `total` and `truncated`, and clip
+world. Beside the views Deep card generation reads, the assistant's
+(`ASSISTANT_VIEWS`) add `worlds`, with `is_global` for the active profile,
+`documents` and the active profile's `phrase_bank`: listing characters, worlds,
+documents or phrase groups is a query, not a tool of its own. Listings page with `offset`, report `total` and `truncated`, and clip
 long text with a `…[+N chars]` marker. Naming one field, message, entry or
 persona reads it whole, 4,000 characters a page. `read_messages` reads the
 latest messages on the kept branch, those before `before_message_id` (each page
@@ -435,15 +438,17 @@ differ from what is stored, and a write that changes nothing commits nothing.
 `set_character_world` writes a card's `world_id`, the one world a character
 links to, one character a call. Linking replaces another link, and the result
 names the world it replaced; `linked: false` clears only a link to the named
-world. `list_characters` and `read_character` show the linked world.
+world. `read_character` shows the linked world, and `query_library`'s `characters.world_id` names it.
 
 Creates go through each resource's own schema and writer with server-generated
 ids, and a narrow text-only schema: no image, URL, extension or embedded book.
 A create that matches an existing name still adds a new one. `create_document` takes a title and up to 8,000
 characters of text, none of it marked as generated, and opens nothing. `start_chat` uses
 the conversation route's own solo-chat writer, greeting and alternate greetings
-included, and opens nothing. A setter's flag is `on`, `off` or `unchanged`, so
-it can never flip a state it did not read. `set_length_guard` keeps the Length
+included, and opens nothing. A setter's flag is `true` or `false`, and one left
+out keeps what is stored, so it can never flip a state it did not read. An
+optional flag's schema is a plain `boolean` that is not required; a strict-schema
+`null` for it means left out. `set_length_guard` keeps the Length
 Guard's own bounds (50 to 4,000 words, 1 to 20 paragraphs) in its argument model
 and never switches the guard; `set_lore_entry` sets secondary keywords together
 with the entry's Selective flag, as the drawer does, so they always count or are
@@ -497,15 +502,15 @@ transaction (`update_prompt_block(expected=...)`).
 
 ## Reviewed changes
 
-An edit or delete tool reads and validates its target and writes nothing. Text edits are
-`replace_all`, `find_replace`, where `find` must occur exactly once, or
-`replace_every`, which replaces each occurrence. A `find` that matches only
+An edit or delete tool reads and validates its target and writes nothing. A text
+edit takes `find` and `text` and no mode: an empty `find` makes `text` the whole
+field, and a `find` has `text` replace every occurrence of it. A `find` that matches only
 once its JSON string escapes are decoded is taken as that text, since a read
 shows a field JSON-encoded. A `find` that differs from one place in the field
 only in quote or dash style, an ellipsis or whitespace is taken as the field's
 own text there. Refused:
-text carrying a read's clip marker, a no-op edit, and `replace_all` on a field
-longer than 8,000 characters, which takes `find_replace` instead. The result and
+text carrying a read's clip marker, a no-op edit, and a whole-field rewrite of a field
+longer than 8,000 characters, which names the part to change in `find` instead. The result and
 the card both give the field's length before and after, so a large unintended
 deletion shows at a glance.
 
@@ -519,7 +524,7 @@ preview is kept, and this outcome edited since is `stale`. A decision text that 
 the definition is refused when it is proposed and when the user revises it.
 
 A document's `title` and `content` are edited the same way; its content is usually longer than a whole-field rewrite
-may replace, so it changes through `find_replace`, a passage at a time. Apply writes it as the editor's own save does:
+may replace, so it changes a passage at a time, each named in `find`. Apply writes it as the editor's own save does:
 it reads the document, compares the field with the preview's, and writes under the revision it read, so a save that
 lands in between is `stale`. The content carries the document's generated spans with it. The change is taken as one
 stretch, from the first character that differs to the last: spans before it stay, spans after it move with the text, a
@@ -527,12 +532,12 @@ span reaching into it is cut back to what is left outside, and the new stretch i
 since it puts back text that was there before. A document a generation is writing into answers `busy`. No delete tool
 exists for a document.
 
-A card's `tags` and `alternate_greetings` are list fields: an edit adds
-`items` (`add_items`), removes them (`remove_items`) or makes them the whole new
-list (`replace_all`), and the proposal holds the complete list either way. An
-`index` on `alternate_greetings` names one greeting: the text modes edit its
-text as a text field's, and `remove_items` removes it, keeping the others in
-place. Apply compares the stored list as decoded JSON. An item carrying a
+A card's `tags` and `alternate_greetings` are list fields, edited one item a
+call through the same `find` and `text`: an empty `find` adds `text` as an item,
+and a `find` naming a whole item replaces it with `text`, or removes it when
+`text` is empty. The proposal holds the complete list. An `index` on
+`alternate_greetings` names one greeting: `find` and `text` edit its text as a
+text field's, and both empty remove it, keeping the others in place. Apply compares the stored list as decoded JSON. An item carrying a
 read's clip marker is refused, as text is.
 
 A successful proposal is a review checkpoint: the loop emits `confirm`, then
@@ -641,8 +646,9 @@ Apply; the browser's refresh shows the new text.
 
 ## Handoffs
 
-`regenerate_reply` and `rewrite_reply` check that the reply is on the chat's
-kept branch and the chat is idle. `continue_chat` checks that the chat is idle
+`regenerate_reply` checks that the reply is on the chat's kept branch and the
+chat is idle; with a `direction` it hands off a Magic Rewrite in that direction,
+which also takes the opening greeting. `continue_chat` checks that the chat is idle
 and names its last message: an unanswered user message is answered, and in a
 group a member named by `speaker_member_id` (a member id from `read_context`'s
 cast, or a name only one member has) takes a turn; a solo chat whose last message is a reply has nothing to continue,

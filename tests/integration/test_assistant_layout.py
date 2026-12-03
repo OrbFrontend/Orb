@@ -30,20 +30,20 @@ async def test_a_block_is_created_placed_edited_and_deleted_in_the_profile_it_wa
     assert [row["id"] for row in rows if row["region"] == "prefix"][:3] == ["main_prompt", block_id, prefix[1]]
 
     # Crossing Chat history with the default role takes the writer side's; asking again changes nothing.
-    moved = await _run(tools, "set_prompt_block", block_id=block_id, region="writer", position=1, enabled="off")
+    moved = await _run(tools, "set_prompt_block", block_id=block_id, region="writer", position=1, enabled=False)
     assert moved.data["changed"] == ["region", "enabled", "role"] and moved.data["role"] == "user"
-    again = await _run(tools, "set_prompt_block", block_id=block_id, region="writer", position=1, enabled="off")
+    again = await _run(tools, "set_prompt_block", block_id=block_id, region="writer", position=1, enabled=False)
     assert again.committed == () and again.data["changed"] == []
     with pytest.raises(ToolFailure, match="stays on its side"):
         await _run(tools, "set_prompt_block", block_id="user_message", region="prefix")
 
     # A built-in's text keeps its placeholder, and a built-in cannot be deleted.
     with pytest.raises(ToolFailure, match=r"must keep \{\{scene_guidance\}\}"):
-        await _propose(tools, "edit_prompt_block", block_id="scene_guidance", field="content", mode="replace_all", text="x")
+        await _propose(tools, "edit_prompt_block", block_id="scene_guidance", field="content", text="x")
     with pytest.raises(ToolFailure, match="cannot be deleted"):
         await _propose(tools, "delete_prompt_block", block_id="main_prompt")
 
-    edit = {"block_id": block_id, "field": "content", "mode": "find_replace", "find": "voice", "text": "own voice"}
+    edit = {"block_id": block_id, "field": "content", "find": "voice", "text": "own voice"}
     proposal = await _propose(tools, "edit_prompt_block", **edit)
     removal = await _propose(tools, "delete_prompt_block", block_id=block_id)
     assert (await get_prompt_block(block_id, profile_id))["content"] == "Write in {{char}}'s voice.", "nothing written yet"

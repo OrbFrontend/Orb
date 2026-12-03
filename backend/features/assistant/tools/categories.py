@@ -27,7 +27,6 @@ CATEGORIES: tuple[ToolCategory, ...] = (
         "Characters and personas",
         frozenset(
             {
-                "list_characters",
                 "read_character",
                 "list_personas",
                 "create_character",
@@ -54,7 +53,6 @@ CATEGORIES: tuple[ToolCategory, ...] = (
                 "delete_chat",
                 "delete_message",
                 "regenerate_reply",
-                "rewrite_reply",
                 "continue_chat",
                 "send_as_user",
                 "open_chat",
@@ -66,7 +64,6 @@ CATEGORIES: tuple[ToolCategory, ...] = (
         "Worlds and lore",
         frozenset(
             {
-                "list_worlds",
                 "list_lore_entries",
                 "list_active_lore_entries",
                 "create_world",
@@ -121,13 +118,12 @@ CATEGORIES: tuple[ToolCategory, ...] = (
                 "read_settings",
                 "set_pipeline_toggle",
                 "set_length_guard",
-                "list_banned_phrases",
                 "add_banned_phrase",
                 "delete_banned_phrase",
             }
         ),
     ),
-    ToolCategory("documents", "Documents", frozenset({"list_documents", "read_document", "create_document", "edit_document"})),
+    ToolCategory("documents", "Documents", frozenset({"read_document", "create_document", "edit_document"})),
     ToolCategory(
         "media",
         "Images and speech",

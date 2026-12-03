@@ -9,9 +9,9 @@ from __future__ import annotations
 import json
 import re
 from collections.abc import Callable, Mapping, Sequence
-from typing import Annotated, Any, Literal
+from typing import Any, Literal
 
-from pydantic import Field, StringConstraints, create_model
+from pydantic import Field, create_model
 
 from ....core.macros import resolve_inline
 from ....database import get_active_path, greeting_rerolls
@@ -43,21 +43,20 @@ from .targets import (
 )
 
 # What one argument may carry, and the longest field a whole-field rewrite may replace. Longer text is refused, never cut: a
-# change to a field that long belongs in find_replace.
+# change to a field that long names the part to change in find.
 _EDIT_CHARS = MAX_ITEM_CHARS
 
 # How a read marks the place it shortened a text. Edits refuse text carrying it: it is the reader's note, not the field's.
 _CLIP_MARK = re.compile(r"…\[\+\d+ chars\]")
 
-# A list field's bounds: as many items as a new card may carry, a tag as long as a new card's tag.
-_LIST_ITEMS = 20
+# A tag as long as a new card's tag.
 _TAG_CHARS = 60
 
-_MODES = (
-    "replace_all: `text` becomes the whole field, only for a field you have read whole. "
-    "find_replace: `text` replaces `find`, copied exactly from the field, which must occur in it exactly once. "
-    "replace_every: the same, for every occurrence of `find`."
+_FIND = (
+    "Text to replace, copied exactly from the field; every occurrence changes. Empty: `text` becomes the whole field, only "
+    "for a field you have read whole."
 )
+_TEXT = "The new text, in place of `find` or of the whole field; empty with `find` deletes it."
 _ESCAPES = {"n": "\n", "r": "\r", "t": "\t", '"': '"', "\\": "\\", "/": "/"}
 
 
@@ -85,7 +84,7 @@ def _loosely(find: str) -> re.Pattern[str]:
 
 
 def _edited(before: str, args: Any, reread: str) -> str:
-    """The field after *args*: a whole replacement, or a literal replacement of text that occurs once, or of each occurrence.
+    """The field after *args*: with no find, *text* whole; otherwise every occurrence of find replaced by *text*.
 
     *reread* tells the model how to read this field whole, for a refusal that needs it to.
     """
@@ -94,37 +93,22 @@ def _edited(before: str, args: Any, reread: str) -> str:
             "The text contains a marker like …[+N chars]: a read puts it where it shortened a field, and it is not part of "
             f"the field. {reread} Then send only the field's real text. Nothing was proposed."
         )
-    if args.mode == "replace_all":
-        if args.find:
-            raise ToolFailure(
-                "Nothing was proposed: replace_all takes no find. To replace only the find text, call again with mode "
-                "find_replace; to rewrite the whole field, leave find empty."
-            )
+    if not args.find:
         if len(before) > _EDIT_CHARS:
             raise ToolFailure(
-                f"That field is {len(before)} characters, more than a whole-field rewrite may replace ({_EDIT_CHARS}). Use "
-                f"find_replace on the part to change, once for each part. {reread} Nothing was proposed."
+                f"That field is {len(before)} characters, more than a whole-field rewrite may replace ({_EDIT_CHARS}). Name "
+                f"the part to change in find, once for each part. {reread} Nothing was proposed."
             )
         return args.text
-    if not args.find:
-        raise ToolFailure(f"{args.mode} needs the exact text to find, and find was empty. Nothing was proposed.")
     find, text = args.find, args.text
     if find not in before:
         find, text = _unescaped(find), _unescaped(text)
         if find not in before:
-            spans = set(_loosely(find).findall(before))
-            if len(spans) != 1:
+            pattern = _loosely(find)
+            if not pattern.search(before):
                 raise ToolFailure(f"The find text does not occur in that field. {reread} Then copy the text exactly.")
-            find = spans.pop()
-    if args.mode == "replace_every":
-        return before.replace(find, text)
-    # Overlapping matches count: each is a place the edit could mean.
-    if before.find(find, before.find(find) + 1) != -1:
-        raise ToolFailure(
-            "The find text occurs more than once. Include more of the text around it so it matches once, or use "
-            "replace_every to change every occurrence."
-        )
-    return before.replace(find, text, 1)
+            return pattern.sub(lambda _match: text, before)
+    return before.replace(find, text)
 
 
 _STACKED = "Added on top of the edit already proposed for this field: the one proposal now holds both."
@@ -155,61 +139,40 @@ def _preview(proposal: Proposal, note: str) -> ToolOutput:
     )
 
 
-_LIST_MODES = (
-    " For tags and alternate_greetings, which are lists: add_items adds `items`, remove_items removes `items`, and "
-    "replace_all makes `items` the whole new list."
+_LIST_FIELDS = (
+    "tags and alternate_greetings are lists, edited one item a call: an empty find adds `text` as an item; a find naming a "
+    "whole item replaces it with `text`, or removes it when text is empty."
 )
 
 
 def _edit_args(name: str, *, lists: bool = False, **target: Any) -> type[ToolArguments]:
-    """An edit tool's arguments: what it targets, then how the text changes; *lists* adds the list fields' modes.
+    """An edit tool's arguments: what it targets, then the text to find and the text to put there.
 
-    A list edit carries no text, so with *lists* the text may be left out.
+    Removing a list item takes no text, so with *lists* the text may be left out.
     """
-    modes = ("replace_all", "find_replace", "replace_every", *(("add_items", "remove_items") if lists else ()))
     return create_model(
         name,
         __base__=ToolArguments,
         **target,
-        mode=(Literal[modes], Field(description=_MODES + (_LIST_MODES if lists else ""))),
-        text=(
-            str,
-            Field(
-                "" if lists else ...,
-                max_length=_EDIT_CHARS,
-                description="The new text; replacing `find`, empty deletes it.",
-            ),
-        ),
-        find=(str, Field(default="", max_length=_EDIT_CHARS, description="find_replace and replace_every only.")),
+        find=(str, Field(default="", max_length=_EDIT_CHARS, description=_FIND)),
+        text=(str, Field("" if lists else ..., max_length=_EDIT_CHARS, description=_TEXT)),
     )
 
 
 _CHAT = (str, chat_field())
-
-_Item = Annotated[str, StringConstraints(min_length=1, max_length=_EDIT_CHARS)]
 
 _CharacterEdit = _edit_args(
     "_CharacterEdit",
     lists=True,
     character_id=(str, character_field()),
     field=(Literal[CharacterField, "name", CharacterListField], ...),
-    items=(
-        list[_Item],
-        Field(
-            default_factory=list,
-            max_length=_LIST_ITEMS,
-            description="tags and alternate_greetings only: the items to add, to remove, or with replace_all the "
-            "field's complete new list.",
-        ),
-    ),
     index=(
         int,
         Field(
             default=0,
             ge=0,
             description="alternate_greetings only: one greeting's number, from 1, in the list as this request's earlier "
-            "edits leave it. replace_all, find_replace and replace_every then edit that greeting's text, and remove_items "
-            "removes it; leave items empty.",
+            "edits leave it. find and text then edit that greeting's text as a field's; both empty remove it.",
         ),
     ),
 )
@@ -275,70 +238,62 @@ _ON_PENDING = (
 
 
 def _list_edit(args: Any) -> Callable[[list[str], str], list[str]]:
-    """How *args* change a list field, applied to its stored list or the list already proposed for it."""
-    if args.mode in ("find_replace", "replace_every") or args.text or args.find:
-        raise ToolFailure(
-            f"{args.field} is a list: use add_items, remove_items or replace_all with items, and leave text and find "
-            "empty. Nothing was proposed."
-        )
-    items = _items(args)
+    """How *args* change a list field: add `text` as an item, or replace or remove the whole item `find` names."""
+    text = _item(args.text, args.field) if args.text.strip() else ""
+    find = args.find.strip()
+    if not find and not text:
+        raise ToolFailure(f"{_LIST_FIELDS} Both were empty. Nothing was proposed.")
 
     def edit(base: list[str], _reread: str) -> list[str]:
-        if args.mode == "replace_all":
-            return items
-        if args.mode == "add_items":
-            return [*base, *(item for item in items if item not in base)]
-        missing = [item for item in items if item not in base]
-        if missing:
+        if not find:
+            if text in base:
+                raise ToolFailure(f"{args.field} already holds {json.dumps(text, ensure_ascii=False)}. Nothing was proposed.")
+            return [*base, text]
+        named = find if find in base else _unescaped(find)
+        if named not in base:
             raise ToolFailure(
-                f"Not in {args.field}: {json.dumps(missing, ensure_ascii=False)}. It holds "
-                f"{json.dumps(base, ensure_ascii=False)[:1000]}. Nothing was proposed."
+                f"find names no item of {args.field}, which holds {json.dumps(base, ensure_ascii=False)[:1000]}. "
+                "Copy one whole item. Nothing was proposed."
             )
-        return [item for item in base if item not in items]
+        if not text:
+            return [item for item in base if item != named]
+        replaced = [text if item == named else item for item in base]
+        return list(dict.fromkeys(replaced)) if args.field == "tags" else replaced
 
     return edit
 
 
 def _item_edit(args: Any) -> Callable[[list[str], str], list[str]]:
-    """How *args* change the one item their index names: its text edited as a text field's is, or the item removed."""
-    if args.items or args.mode == "add_items":
-        raise ToolFailure(
-            "With index, leave items empty: replace_all, find_replace and replace_every edit that item's text, and "
-            "remove_items removes it. add_items takes no index. Nothing was proposed."
-        )
-    if args.mode == "remove_items" and (args.text or args.find):
-        raise ToolFailure("remove_items with index removes that item: leave text and find empty. Nothing was proposed.")
+    """How *args* change the one item their index names: its text edited as a text field's is, or with nothing given removed."""
 
     def edit(base: list[str], reread: str) -> list[str]:
         if args.index > len(base):
             raise ToolFailure(f"index is an item's number from 1 to {len(base)}. Nothing was proposed.")
         head, tail = base[: args.index - 1], base[args.index :]
-        if args.mode == "remove_items":
+        if not args.find and not args.text:
             return [*head, *tail]
         text = _edited(base[args.index - 1], args, reread)
         if not text.strip():
-            raise ToolFailure("An item cannot be left empty: remove_items with its index removes it. Nothing was proposed.")
+            raise ToolFailure(
+                "An item cannot be left empty: its index with find and text both empty removes it. Nothing was proposed."
+            )
         return [*head, text, *tail]
 
     return edit
 
 
-def _items(args: Any) -> list[str]:
-    """*args*' items, checked and stripped; tags once each."""
-    items = [item.strip() for item in args.items]
-    if any(not item for item in items):
-        raise ToolFailure("An item is blank. Nothing was proposed.")
-    if any(_CLIP_MARK.search(item) for item in items):
+def _item(text: str, field: str) -> str:
+    """*text* as a new list item, checked and stripped."""
+    item = text.strip()
+    if _CLIP_MARK.search(item):
         reread = 'read_character with fields ["alternate_greetings"] and a greeting\'s index reads it whole.'
         raise ToolFailure(
-            "An item contains a marker like …[+N chars], which a read puts where it shortened text. "
-            f"{reread} Then send the items' real text. Nothing was proposed."
+            "The text contains a marker like …[+N chars], which a read puts where it shortened text. "
+            f"{reread} Then send the item's real text. Nothing was proposed."
         )
-    if args.field == "tags":
-        if any(len(item) > _TAG_CHARS for item in items):
-            raise ToolFailure(f"A tag is at most {_TAG_CHARS} characters. Nothing was proposed.")
-        return list(dict.fromkeys(items))
-    return items
+    if field == "tags" and len(item) > _TAG_CHARS:
+        raise ToolFailure(f"A tag is at most {_TAG_CHARS} characters. Nothing was proposed.")
+    return item
 
 
 def proposal_key(target: Mapping[str, Any], name: str) -> str:
@@ -418,8 +373,7 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         "confirm",
         _CharacterEdit,
         "Propose an edit to a character: its name, a text field (description, personality, scenario, first_mes (first "
-        "message), mes_example (example messages), creator_notes), or a list field (tags, alternate_greetings, one "
-        "greeting by its index).",
+        f"message), mes_example (example messages), creator_notes), or a list field. {_LIST_FIELDS}",
     )
     async def edit_character(args: Any) -> ToolOutput:
         card = await character_of(args.character_id, view)
@@ -442,11 +396,6 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
                 args,
                 reread,
                 list_edit=_item_edit(args) if args.index else _list_edit(args),
-            )
-        if args.items or args.mode in ("add_items", "remove_items"):
-            raise ToolFailure(
-                f"items, add_items and remove_items are only for tags and alternate_greetings; {args.field} is text: use "
-                "replace_all, find_replace or replace_every. Nothing was proposed."
             )
         if args.field == "name":
             reread = "read_character shows the name."
@@ -493,8 +442,8 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
     @tools.add(
         "confirm",
         _DocumentEdit,
-        "Propose an edit to a document's title or its saved content. A document is long: change its content with "
-        "find_replace, one passage at a time.",
+        "Propose an edit to a document's title or its saved content. A document is long: change its content one passage "
+        "at a time, named in find.",
     )
     async def edit_document(args: Any) -> ToolOutput:
         document = await document_of(args.document_id, view)

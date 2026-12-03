@@ -158,7 +158,7 @@ class _Branch(ToolArguments):
 
 
 class _StartChat(ToolArguments):
-    character_id: str = Field(min_length=1, max_length=ID_CHARS, description="The character, from list_characters.")
+    character_id: str = Field(min_length=1, max_length=ID_CHARS, description="The character, from query_library.")
     title: str = Field(default="", max_length=_NAME_CHARS, description="The chat's title; empty names it after the character.")
 
 
@@ -201,12 +201,11 @@ class _SendAsUser(ToolArguments):
 class _Regenerate(ToolArguments):
     conversation_id: str = chat_field()
     message_id: int = Field(ge=1, description="The reply, from read_messages.")
-
-
-class _Rewrite(_Regenerate):
-    direction: str = Field(min_length=1, max_length=_DIRECTION_CHARS, description="How to rewrite it, in the user's words.")
-
-    _blank = field_validator("direction")(not_blank)
+    direction: str = Field(
+        default="",
+        max_length=_DIRECTION_CHARS,
+        description="How to rewrite it, in the user's words, as Magic Rewrite takes it; empty regenerates it as it was asked.",
+    )
 
 
 def build_action_tools(view: ViewContext, host: AssistantHost) -> list[AssistantTool]:
@@ -437,26 +436,21 @@ def build_action_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
     @tools.add(
         "handoff",
         _Regenerate,
-        "Have the chat regenerate one reply on its kept branch, as its Regenerate button does: a new version beside "
-        "the old one.",
+        "Have the chat write a new version of one reply on its kept branch, beside the old one: as its Regenerate button "
+        "does, or with a direction as Magic Rewrite does.",
     )
     async def regenerate_reply(args: _Regenerate) -> ToolOutput:
-        conv, message = await reply_target(args.conversation_id, args.message_id, view, host, "regenerated", idle=True)
+        direction = args.direction.strip()
+        doing = "rewritten" if direction else "regenerated"
+        conv, message = await reply_target(args.conversation_id, args.message_id, view, host, doing, idle=True)
         open_in_view(conv, view)
-        if message["parent_id"] is None:
-            raise ToolFailure(f"Message {message['id']} is the chat's opening greeting, which is not regenerated.")
+        if not direction and message["parent_id"] is None:
+            raise ToolFailure(
+                f"Message {message['id']} is the chat's opening greeting, which is not regenerated; a direction rewrites it."
+            )
+        if direction:
+            return await handed_reply(conv, message, "rewriting", direction=direction)
         return await handed_reply(conv, message, "regenerating")
-
-    @tools.add(
-        "handoff",
-        _Rewrite,
-        "Have the chat rewrite one reply on its kept branch in a direction, as Magic Rewrite does: a new version "
-        "beside the old one.",
-    )
-    async def rewrite_reply(args: _Rewrite) -> ToolOutput:
-        conv, message = await reply_target(args.conversation_id, args.message_id, view, host, "rewritten", idle=True)
-        open_in_view(conv, view)
-        return await handed_reply(conv, message, "rewriting", direction=args.direction)
 
     @tools.add(
         "write",

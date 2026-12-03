@@ -182,21 +182,21 @@ async def test_a_handoff_names_a_reply_on_the_kept_branch_and_ends_the_run_witho
         client,
         monkeypatch,
         [
-            _call("rewrite_reply", {"message_id": library["kept"], "direction": "Make it colder."}),
+            _call("regenerate_reply", {"message_id": library["kept"], "direction": "Make it colder."}),
             _reply("never"),
         ],
         _body("Rewrite the last reply colder.", mode="chat", conversation_id=chat),
     )
     assert dict(events)["handoff"] == {
         "call_id": "call1",
-        "tool": "rewrite_reply",
+        "tool": "regenerate_reply",
         "handoff": {"conversation_id": chat, "message_id": library["kept"], "direction": "Make it colder."},
     }
     assert [event for event, _ in events][-2:] == ["handoff", "done"] and events[-1][1]["reason"] == "handoff"
     assert (await db.one("SELECT COUNT(*) FROM messages"))[0] == count, "the assistant generates nothing itself"
 
     tools = await _tools(mode="chat", conversation_id=chat)
-    regenerate, rewrite = tools["regenerate_reply"], tools["rewrite_reply"]
+    regenerate = tools["regenerate_reply"]
     abandoned = (await db.one("SELECT id FROM messages WHERE content = 'abandoned draft'"))[0]
     user_line = (await db.one("SELECT id FROM messages WHERE conversation_id = ? AND role = 'user' LIMIT 1", (chat,)))[0]
     for message_id, problem in ((abandoned, "not showing"), (user_line, "user's own")):
@@ -204,8 +204,8 @@ async def test_a_handoff_names_a_reply_on_the_kept_branch_and_ends_the_run_witho
             await regenerate.run(regenerate.arguments(message_id=message_id))
     with pytest.raises(ToolFailure):
         await regenerate.run(regenerate.arguments(conversation_id=library["group"], message_id=library["kept"]))
-    with pytest.raises(ValidationError):
-        rewrite.arguments.model_validate({"message_id": library["kept"], "direction": "   "})
+    blank = await regenerate.run(regenerate.arguments(message_id=library["kept"], direction="   "))
+    assert blank.handoff == {"conversation_id": chat, "message_id": library["kept"]}
     async with deps.conversation_stream_lock(chat):
         with pytest.raises(ToolFailure, match="generating"):
             await regenerate.run(regenerate.arguments(message_id=library["kept"]))

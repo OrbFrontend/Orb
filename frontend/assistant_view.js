@@ -42,7 +42,7 @@ const RETRY = new Set(["stopped", "error", "interrupted"]);
 const RESET = "The assistant no longer remembers the messages above.";
 const NO_RESULT = "No result was received; check before asking again.";
 const INTERRUPTED = "The connection ended before the assistant finished.";
-const HANDOFF_TOOLS = new Set(["regenerate_reply", "rewrite_reply", "continue_chat", "send_as_user", "open_chat"]);
+const HANDOFF_TOOLS = new Set(["regenerate_reply", "continue_chat", "send_as_user", "open_chat"]);
 // A proposed change's states besides `pending`. A change is live while this page holds its proposal id: a pending one can be
 // applied, and an applied edit undone. A stored card keeps no ids, so its pending changes load as historical.
 const PROPOSAL_NOTES = {
@@ -222,7 +222,7 @@ export function handoffOutcome(handoff, status) {
       ? "the next reply"
       : handoff.tool === "send_as_user"
         ? "sending your message"
-        : `${handoff.tool === "rewrite_reply" ? "rewriting" : "regenerating"} message ${handoff.message_id}`;
+        : `${handoff.direction ? "rewriting" : "regenerating"} message ${handoff.message_id}`;
   const note = followsLast && status === "moved" ? CONTINUE_MOVED : (HANDOFF_NOTES[status] ?? HANDOFF_NOTES.busy);
   return { kind: "outcome", reason: "handoff", text: note.replace("{what}", doing) };
 }

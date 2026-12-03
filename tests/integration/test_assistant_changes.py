@@ -35,14 +35,14 @@ async def test_a_pending_edit_from_an_earlier_request_stacks_and_one_out_of_date
     script, calls = _scripted(monkeypatch)
     card = library["card"]
     script[:] = [
-        _call("edit_character", {"field": "description", "mode": "find_replace", "find": "fence", "text": "fixer"}),
+        _call("edit_character", {"field": "description", "find": "fence", "text": "fixer"}),
         _reply("Proposed."),
     ]
     events = frames(await client.post_checked(RUN, json=_body("Make her a fixer.", character_id=card)))
     first = next(data["proposal"] for event, data in events if event == "confirm")
     assert first["fields"][0]["after"] == "A harbour fixer."
 
-    find = {"field": "description", "mode": "find_replace", "find": "harbour", "text": "dockside"}
+    find = {"field": "description", "find": "harbour", "text": "dockside"}
     script[:] = [_call("edit_character", find), _reply("Proposed.")]
     calls.clear()
     events = frames(
@@ -133,7 +133,7 @@ async def test_a_character_delete_keeps_its_chats_unless_asked_and_a_chat_delete
 async def test_undo_puts_back_the_stored_text_and_the_users_own_text_is_what_apply_writes(client, library, db):
     persona = await client.create("/api/user-personas", json={"name": "Wren", "description": "A ferry pilot."})
     tools = await _tools(mode="library")
-    edit = await _propose(tools, "edit_persona", persona_id=persona, field="description", mode="replace_all", text="A pilot.")
+    edit = await _propose(tools, "edit_persona", persona_id=persona, field="description", text="A pilot.")
     pid = edit["proposal_id"]
 
     revised = await client.post_json("/api/assistant/revise", json={"proposal_id": pid, "text": "A night-ferry pilot."})
@@ -172,15 +172,15 @@ async def test_the_lorebook_drawer_is_part_of_the_view_and_its_entry_is_the_defa
     assert (context.ids["world_id"], context.ids["entry_id"]) == (world, entry)
     listed, _ = await _use(tools, "list_lore_entries")
     assert [row["name"] for row in listed["rows"]] == ["Tide tax"], "the open world is the default"
-    proposal = await _propose(tools, "edit_lore_entry", field="content", mode="replace_all", text="Paid at dawn.")
+    proposal = await _propose(tools, "edit_lore_entry", field="content", text="Paid at dawn.")
     assert proposal["target"] == {"kind": "lorebook_entry", "world_id": world, "entry_id": entry}
 
     # An entry named on its own is found in its own world; a world that is not its own is refused.
     inland = (await client.get_json(f"/api/worlds/{library['elsewhere']}/entries"))[0]["id"]
     setter = tools["set_lore_entry"]
-    assert (await setter.run(setter.arguments(entry_id=inland, enabled="off"))).ids["world_id"] == library["elsewhere"]
+    assert (await setter.run(setter.arguments(entry_id=inland, enabled=False))).ids["world_id"] == library["elsewhere"]
     with pytest.raises(ToolFailure, match="no entry"):
-        await setter.run(setter.arguments(world_id=world, entry_id=inland, enabled="on"))
+        await setter.run(setter.arguments(world_id=world, entry_id=inland, enabled=True))
 
     # The view note names both, and an entry outside the named world never reaches the model.
     script, calls = _scripted(monkeypatch)
@@ -247,7 +247,7 @@ async def test_a_document_edit_applies_as_a_save_and_carries_the_generated_spans
     await client.put_checked(path, json={"content": text, "generated_spans": spans, "expected_revision": saved["revision"]})
     tools = await _tools(mode="document", document_id=document)
 
-    edit = {"field": "content", "mode": "find_replace", "find": "came in", "text": "rolled in slowly"}
+    edit = {"field": "content", "find": "came in", "text": "rolled in slowly"}
     first = await _propose(tools, "edit_document", **edit)
     assert (await client.get_json(path))["content"] == text, "proposing writes nothing"
     [verdict] = await _apply(client, first["proposal_id"])

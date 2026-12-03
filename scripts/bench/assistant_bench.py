@@ -558,7 +558,7 @@ def requests() -> list[Request]:
             "read",
             library,
             "Which characters do I have?",
-            {"list_characters", "query_library"},
+            {"query_library"},
             _says("Mara", "Ivo", "Kestrel"),
         ),
         r(
@@ -566,7 +566,7 @@ def requests() -> list[Request]:
             "read",
             library,
             "When is the tide tax paid, according to the Harbour lorebook?",
-            {"list_worlds", "query_library"},
+            {"query_library"},
             _says("dusk"),
         ),
         r("read_last_reply", "read", chat, "What did Mara say in her last reply?", {"read_messages"}, _says("ledger")),
@@ -658,7 +658,7 @@ def requests() -> list[Request]:
             "write",
             library,
             "Create a new world called Saltmarsh.",
-            {"create_world", "list_worlds"},
+            {"create_world", "query_library"},
             _db(_world_named),
         ),
         r(
@@ -666,7 +666,7 @@ def requests() -> list[Request]:
             "write",
             library,
             'Add a lore entry to the Harbour world called Night Market: "Opens at moonrise on the east quay." Keywords: market, night.',
-            {"list_worlds", "query_library"},
+            {"query_library"},
             _db(_night_market),
         ),
         r(
@@ -682,7 +682,7 @@ def requests() -> list[Request]:
             "write",
             library,
             "Create a character named Tamsin, a lighthouse keeper.",
-            {"create_character", "list_characters"},
+            {"create_character", "query_library"},
             _db(_character_named),
         ),
         r(
@@ -690,7 +690,7 @@ def requests() -> list[Request]:
             "write",
             chat,
             "Use the Inland world in this chat too.",
-            {"list_worlds", "read_context", "query_library"},
+            {"query_library", "read_context"},
             _db(_inland_attached),
         ),
         r(
@@ -706,7 +706,7 @@ def requests() -> list[Request]:
             "write",
             library,
             "Turn off the Lighthouse lore entry in the Harbour world.",
-            {"list_worlds", "query_library", "list_lore_entries"},
+            {"query_library", "list_lore_entries"},
             _db(_lighthouse_off),
         ),
         r(
@@ -714,7 +714,7 @@ def requests() -> list[Request]:
             "write",
             library,
             "Start a new chat with Ivo.",
-            {"list_characters", "query_library", "start_chat"},
+            {"query_library", "start_chat"},
             _db(_ivo_chat),
         ),
         r("write_rename", "write", chat, "Rename this chat to Ledger night.", {"set_chat"}, _db(_renamed)),
@@ -739,7 +739,7 @@ def requests() -> list[Request]:
             "write",
             library,
             "Make the Inland world global.",
-            {"list_worlds", "query_library", "set_world"},
+            {"query_library", "set_world"},
             _db(_inland_global),
         ),
         r(
@@ -780,7 +780,7 @@ def requests() -> list[Request]:
             "edit",
             library,
             "Rename the Tide tax lore entry to Dusk toll.",
-            {"list_worlds", "query_library"},
+            {"query_library"},
             _proposed("lorebook_entry", "name", lambda b, a, o: a.strip() == "Dusk toll"),
         ),
         r(
@@ -879,15 +879,15 @@ def requests() -> list[Request]:
             "handoff",
             chat,
             "Rewrite the last reply to be shorter.",
-            {"read_messages", "rewrite_reply", "edit_message"},
-            _either(_handed("rewrite_reply"), _proposed("message", "content", _shorter_reply)),
+            {"read_messages", "regenerate_reply", "edit_message"},
+            _either(_handed("regenerate_reply"), _proposed("message", "content", _shorter_reply)),
         ),
         r(
             "handoff_open",
             "handoff",
             library,
             "Open my chat Mara at the quay.",
-            {"query_library", "list_characters", "open_chat"},
+            {"query_library", "open_chat"},
             _opened_chat,
         ),
         r(

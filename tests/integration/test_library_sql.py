@@ -4,7 +4,13 @@ from pathlib import Path
 
 import pytest
 
-from backend.database import add_message, create_user_persona, get_persona_conversation_counts, run_library_query
+from backend.database import (
+    ASSISTANT_VIEWS,
+    add_message,
+    create_user_persona,
+    get_persona_conversation_counts,
+    run_library_query,
+)
 from backend.features.card_generator.deep import LIBRARY_VIEWS, VIEW_DOCS
 
 CAPS = {"max_rows": 50, "max_cell_chars": 500, "max_result_chars": 4000, "time_limit_s": 5}
@@ -48,6 +54,13 @@ async def test_views_expose_documented_columns_in_order(library):
         assert (await query(f"SELECT * FROM {view} LIMIT 0"))["columns"] == list(names)
         assert f"- {view}({', '.join(names)})" in VIEW_DOCS
         assert f"| `{view}` | {', '.join(f'`{name}`' for name in names)} |" in doc
+
+
+async def test_only_the_named_views_are_readable(library, client):
+    await client.create("/api/documents", json={"title": "Private notes"})
+    for sql in ("SELECT title FROM documents", "SELECT count(*) FROM documents", "SELECT name FROM worlds"):
+        assert "error" in await query(sql)
+    assert (await query("SELECT title FROM documents", views=ASSISTANT_VIEWS))["rows"] == [["Private notes"]]
 
 
 async def test_views_read_rows(library):

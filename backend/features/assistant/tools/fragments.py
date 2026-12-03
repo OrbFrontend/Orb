@@ -101,8 +101,8 @@ _OPTION_CHARS = 64
 _OUTCOMES = 20
 _SLUG_CHARS = 48
 
-Switch = Literal["unchanged", "on", "off"]
-_SWITCH = "on or off; unchanged leaves it as it is."
+Switch = bool | None
+_SWITCH = "true or false; left out, it stays as it is."
 _Outcome = Annotated[str, StringConstraints(max_length=TEXT_CAPS["outcome_meaning"])]
 _OptionName = Annotated[str, StringConstraints(min_length=1, max_length=_OPTION_CHARS)]
 _TYPE_HELP = (
@@ -117,7 +117,7 @@ _RESOLUTION_HELP = (
 
 
 def _flag(key: str, value: Switch) -> dict[str, bool]:
-    return {} if value == "unchanged" else {key: value == "on"}
+    return {} if value is None else {key: value}
 
 
 def required_applies(field_type: str, state_mode: str | None, state_update: str | None) -> bool:
@@ -388,14 +388,14 @@ class _DecisionCreate(ToolArguments):
 
 class _MoodSet(ToolArguments):
     fragment_id: str = fragment_field()
-    enabled: Switch = Field(default="unchanged", description=f"Whether the Director may use it: {_SWITCH}")
+    enabled: Switch = Field(default=None, description=f"Whether the Director may use it: {_SWITCH}")
     cooldown_turns: int = _cooldown(unchanged=True)
 
 
 class _InteractiveSet(ToolArguments):
     fragment_id: str = fragment_field()
-    enabled: Switch = Field(default="unchanged", description=f"Whether it runs: {_SWITCH}")
-    required: Switch = Field(default="unchanged", description=f"Whether the Director must give a value every turn: {_SWITCH}")
+    enabled: Switch = Field(default=None, description=f"Whether it runs: {_SWITCH}")
+    required: Switch = Field(default=None, description=f"Whether the Director must give a value every turn: {_SWITCH}")
     cooldown_turns: int = _cooldown(unchanged=True)
     field_type: Literal["unchanged", "single", "list", "feedback", "state", "recast", "rewrite"] = Field(
         default="unchanged", description="A new type, as create_interactive_fragment names them; a decision keeps its type."
@@ -682,7 +682,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         mode = state.get("state_mode", row["state_mode"] if row["field_type"] == STATE_FIELD_TYPE else None)
         update = state.get("state_update", row["state_update"] if row["field_type"] == STATE_FIELD_TYPE else None)
         applies = required_applies(field_type, mode, update)
-        if args.required == "on" and not applies:
+        if args.required and not applies:
             raise ToolFailure(
                 "required applies only to single, list and feedback fragments, and to a state value updated before_writer. "
                 "Nothing was changed."
@@ -716,7 +716,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         }
         if "field_type" in changes and row["field_type"] == STATE_FIELD_TYPE:
             data["note_state"] = "Chats keep the facts it saved, read-only in the Inspector's State tab, until removed there."
-        if "required" in changes and args.required == "unchanged":
+        if "required" in changes and args.required is None:
             data["note_required"] = "Required was cleared: it means nothing for this type or these state settings."
         label, ids = f"interactive fragment {quoted(row['label'])}", {"fragment_id": row["id"]}
         if not changes and not moved:

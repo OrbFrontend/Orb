@@ -11,21 +11,18 @@ from pydantic import Field
 from ....core import extract_hyperparams, fragment_stage
 from ....core.settings import Settings
 from ....database import (
-    LIBRARY_VIEWS,
+    ASSISTANT_VIEWS,
     get_active_lorebook_entries,
     get_active_path,
-    get_documents,
     get_effective_world_ids,
     get_interactive_fragments,
     get_lorebook_entries,
     get_mood_fragments,
-    get_phrase_bank_rows,
     get_settings,
     get_speaker_names,
     get_user_personas,
     get_world,
     get_worlds,
-    list_character_cards,
     run_library_query,
 )
 from ....database.models import ConversationRow
@@ -108,15 +105,16 @@ _SQL_CAPS: _SqlCaps = {"max_rows": 50, "max_cell_chars": 500, "max_result_chars"
 _SAMPLER_KEYS = ("temperature", "top_p", "min_p", "top_k", "repetition_penalty", "max_tokens")
 _VIEW_NOTES = (
     "Read-only SQLite views; one SELECT with a LIMIT per query: "
-    + "; ".join(f"{view}({', '.join(columns)})" for view, columns in LIBRARY_VIEWS.items())
+    + "; ".join(f"{view}({', '.join(columns)})" for view, columns in ASSISTANT_VIEWS.items())
     + ". messages.role is 'user' or 'assistant'. messages holds every branch: a chat's kept branch is the parent_id chain "
-    "from conversations.active_leaf_id. tags, alternate_greetings and keywords are JSON arrays (json_each). "
+    "from conversations.active_leaf_id. tags, alternate_greetings, keywords and variants are JSON arrays (json_each). "
     "Rows may come from branches the user left: say so when a finding might. "
     "lorebook_entries spans every world; a disabled or archived entry is not in effect. Select id and "
     "conversation_id with message findings; substr long text. LIKE matches substrings only: search the stem a word's forms share, "
     "excerpt hits with instr, and if none fits ask for the user's exact words. "
     f"At most {_SQL_CAPS['max_rows']} rows, {_SQL_CAPS['max_cell_chars']} characters a cell. "
-    "Documents, settings and state are not here."
+    "worlds.is_global: every chat uses it unless it turns it off. characters.world_id: the world a character links to. "
+    "phrase_bank holds the phrase groups the Output Auditor removes from replies. Settings and state are not here."
 )
 _TEXT_OFFSET = "To read on in a whole text: the last page's next_offset."
 # The longest page of one text a read returns.
@@ -298,10 +296,10 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
 
     @tools.add(
         "read",
-        NoArguments,
-        "More about the chat in view than the view note says: its kind, kept branch, cast, worlds in effect and context size.",
+        _StateArgs,
+        "More about a chat than the view note says: its kind, kept branch, cast, worlds in effect and context size.",
     )
-    async def read_context(_args: NoArguments) -> ToolOutput:
+    async def read_context(args: _StateArgs) -> ToolOutput:
         ids: dict[str, Any] = {
             key: value
             for key, value in (
@@ -312,18 +310,19 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
             )
             if value
         }
-        if not view.conversation_id:
+        if not args.conversation_id and not view.conversation_id:
             data = {"mode": view.mode, "note": "No chat is in view; the view note names everything that is open."}
             return ToolOutput(data, f"Read the {view.mode} view.", ids)
-        conv = await chat_in_view("", view, host, changes=False)
+        conv = await chat_in_view(args.conversation_id, view, host, changes=False)
+        in_view = conv["id"] == view.conversation_id
         size = await host.context_size(conv)
         worlds = {world["id"]: world["name"] for world in await get_worlds()}
         grouped = conv.get("kind") == "group"
         data = {
             "kind": conv.get("kind") or "solo",
             "active_leaf_id": conv.get("active_leaf_id"),
-            # A solo chat's cast is the character the view note names.
-            **({"cast": await cast_of(conv)} if grouped or not view.character_id else {}),
+            # A solo chat in view has its cast in the view note's character.
+            **({"cast": await cast_of(conv)} if grouped or not (in_view and view.character_id) else {}),
             "effective_worlds": [
                 {"id": world_id, "name": clip(worlds.get(world_id), _QUERY_CHARS)}
                 for world_id in await get_effective_world_ids(conv["id"])
@@ -338,24 +337,10 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
                 ],
             },
         }
+        if not in_view:
+            data["title"] = clip(conv["title"], _QUERY_CHARS)
+            return ToolOutput(data, f"Read chat {quoted(conv['title'])}.", {"conversation_id": conv["id"]})
         return ToolOutput(data, f"Read the {view.mode} view.", {**ids, "conversation_id": conv["id"]})
-
-    @tools.add("read", _ListArgs, "Search character cards by name, creator or tag.")
-    async def list_characters(args: _ListArgs) -> ToolOutput:
-        worlds = {world["id"]: world["name"] for world in await get_worlds()}
-        rows = [
-            _filled(
-                id=card.get("id"),
-                name=clip(card.get("name"), _QUERY_CHARS),
-                tags=[clip(tag, 60) for tag in (card.get("tags") or [])[:12]],
-                creator=clip(card.get("creator"), 80),
-                world=clip(worlds.get(card.get("world_id") or ""), _QUERY_CHARS),
-                creator_notes=clip(card.get("creator_notes"), _PREVIEW_CHARS),
-            )
-            for card in await list_character_cards()
-            if _matches(args.query, card.get("name"), card.get("creator"), *(card.get("tags") or []))
-        ]
-        return _listed(_page(rows, args), "characters")
 
     @tools.add("read", _CharacterArgs, "Read one character's authored text. A group chat has several characters, so name one.")
     async def read_character(args: _CharacterArgs) -> ToolOutput:
@@ -451,9 +436,14 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         shortened = ", shortened to fit" if "note" in data else ""
         return ToolOutput(data, f"Read {len(items)} alternate greetings of character {name}{shortened}.", ids)
 
-    @tools.add("read", _SqlArgs, f"Search the library with SQL; the way to find or list chats. {_VIEW_NOTES}")
+    @tools.add(
+        "read",
+        _SqlArgs,
+        "Search the library with SQL; the way to find or list chats, characters, worlds, documents and phrase groups. "
+        f"{_VIEW_NOTES}",
+    )
     async def query_library(args: _SqlArgs) -> ToolOutput:
-        result = await run_library_query(args.sql, **_SQL_CAPS)
+        result = await run_library_query(args.sql, views=ASSISTANT_VIEWS, **_SQL_CAPS)
         if "error" in result:
             raise ToolFailure(f"The query failed: {clip(result['error'], _PREVIEW_CHARS)}")
         rows = result.get("rows") or []
@@ -563,20 +553,6 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         label = message_label(path, message["id"])
         return ToolOutput(data, f"Read {label} from character {args.text_offset}.", ids)
 
-    @tools.add("read", _ListArgs, "List worlds (lorebooks) by name.")
-    async def list_worlds(args: _ListArgs) -> ToolOutput:
-        rows = [
-            {
-                "id": world["id"],
-                "name": clip(world["name"], _QUERY_CHARS),
-                "is_global": bool(world["is_global"]),
-                "dynamic_enabled": bool(world["dynamic_enabled"]),
-            }
-            for world in await get_worlds()
-            if _matches(args.query, world["name"])
-        ]
-        return _listed(_page(rows, args), "worlds")
-
     @tools.add(
         "read",
         _EntriesArgs,
@@ -684,15 +660,6 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         note = "A description ending with …[+N chars] was shortened; read it whole with its persona_id."
         return _listed(_noting(items, "description", args, note), "personas")
 
-    @tools.add("read", _ListArgs, "List documents by title.")
-    async def list_documents(args: _ListArgs) -> ToolOutput:
-        rows = [
-            {"id": document["id"], "title": clip(document["title"], _QUERY_CHARS), "updated_at": document["updated_at"][:16]}
-            for document in await get_documents()
-            if _matches(args.query, document["title"])
-        ]
-        return _listed(_page(rows, args), "documents")
-
     @tools.add("read", _DocumentArgs, "Read a document's saved text, a page at a time. Unsaved editor text is never included.")
     async def read_document(args: _DocumentArgs) -> ToolOutput:
         document = await document_of(args.document_id, view)
@@ -758,20 +725,6 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
             },
         }
         return ToolOutput(data, "Read the pipeline switches and sampler values.")
-
-    @tools.add("read", _ListArgs, "List the phrase bank: the phrase groups the Output Auditor removes from replies.")
-    async def list_banned_phrases(args: _ListArgs) -> ToolOutput:
-        rows = [
-            _filled(
-                id=row["id"],
-                kind=row["kind"],
-                variants=[clip(variant, _QUERY_CHARS) for variant in row["variants"][:12]],
-                pattern=clip(row["pattern"], _QUERY_CHARS),
-            )
-            for row in await get_phrase_bank_rows()
-            if _matches(args.query, row["pattern"], *row["variants"])
-        ]
-        return _listed(_page(rows, args), "phrase groups")
 
     @tools.add(
         "read",

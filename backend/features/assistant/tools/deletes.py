@@ -69,7 +69,7 @@ class _BlockDelete(ToolArguments):
 
 
 class _PhraseDelete(ToolArguments):
-    group_id: int = Field(ge=1, description="The phrase group, from list_banned_phrases.")
+    group_id: int = Field(ge=1, description="The phrase group, from query_library's phrase_bank.")
 
 
 def _count(n: int, noun: str) -> str:
@@ -177,7 +177,7 @@ def build_delete_tools(view: ViewContext, guards: ChatGuards, held: Sequence[Pro
     async def delete_banned_phrase(args: _PhraseDelete) -> ToolOutput:
         row = next((row for row in await get_phrase_bank_rows() if row["id"] == args.group_id), None)
         if row is None:
-            raise ToolFailure(f"No phrase group has the id {args.group_id}. list_banned_phrases shows the ids.")
+            raise ToolFailure(f"No phrase group has the id {args.group_id}. query_library's phrase_bank shows the ids.")
         variants = [str(variant) for variant in row["variants"]][:6]
         name = variants[0] if variants else str(row["pattern"] or args.group_id)
         detail = f"Replies may use these again: {', '.join(quoted(variant) for variant in variants) or quoted(name)}."
