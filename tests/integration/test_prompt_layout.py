@@ -3,6 +3,8 @@
 import json
 from dataclasses import replace
 
+import pytest
+
 from backend.core import Macros
 from backend.core.prompt_layout import LayoutBlock, default_layout
 from backend.database import (
@@ -14,6 +16,8 @@ from backend.database import (
     resolve_cast,
     set_active_leaf,
 )
+from backend.inference.client import LLMClient, reasoning_cfg
+from backend.inference.reasoning_format import ReasoningControls, ReasoningFormat
 from backend.pipeline.context import build_turn_prefix, load_pipeline_context
 from backend.prompting import (
     build_prefix,
@@ -336,6 +340,91 @@ def test_a_trailing_assistant_block_is_the_reply_opening():
     assert replay_reply(request.messages, " Yes.")[-1] == {"role": "assistant", "content": "Sure: Yes."}
 
 
+_THINK = ReasoningFormat(
+    status="known",
+    tags=("<think>", "</think>"),
+    controls=ReasoningControls("<think>\n", "<think>\n\n</think>\n\n", "\n\n</think>\n\n"),
+)
+
+
+class _TextServer(LLMClient):
+    """A llama.cpp text transport that renders like ``--prefill-assistant``: a trailing assistant turn stays open after the
+    template's generation prompt, *opens*."""
+
+    def __init__(self, opens: str, chunks: list[str]) -> None:
+        super().__init__("http://llama/v1", completion_mode="text")
+        self.opens = opens
+        self.chunks = chunks
+        self.prompt = ""
+
+    async def _reasoning_format(self, server_root, *, model):
+        return _THINK
+
+    async def _apply_template(self, server_root, messages, chat_template_kwargs, *, model):
+        *turns, last = messages
+        if last["role"] != "assistant":
+            turns, last = [*turns, last], {"content": ""}
+        rendered = "".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in turns)
+        return f"{rendered}<|im_start|>assistant\n{self.opens}{last['content']}"
+
+    async def _stream_completion(self, url, body):
+        self.prompt = body["prompt"]
+        for chunk in self.chunks:
+            yield {"content": chunk}
+        yield {"content": "", "stop": True}
+
+
+_THOUGHT_THEN_REPLY = [" She wants comfort. Keep it short.", "</think>\n\nShe smiled."]
+
+
+@pytest.mark.parametrize(
+    ("params", "opens", "opening", "chunks", "reasoning", "content"),
+    [
+        # The Writer reasons and has its own reasoning prefill: the opening's thought wins.
+        (
+            reasoning_cfg(True, "Okay, "),
+            "",
+            "<think>Let's think in two sentences",
+            _THOUGHT_THEN_REPLY,
+            "Let's think in two sentences She wants comfort. Keep it short.",
+            "She smiled.",
+        ),
+        # Another pass on the lane reasons, so the Writer renders thinking on with its own reasoning off.
+        (
+            {**reasoning_cfg(False), "template_thinking": True},
+            "",
+            "<think>Let's think in two sentences",
+            _THOUGHT_THEN_REPLY,
+            "Let's think in two sentences She wants comfort. Keep it short.",
+            "She smiled.",
+        ),
+        # A prose opening continues the reply.
+        ({**reasoning_cfg(False), "template_thinking": True}, "", "She turned", [" away."], "", " away."),
+        # A template that opens the thought itself puts a prose opening inside it.
+        (
+            reasoning_cfg(True),
+            "<think>\n",
+            "She turned",
+            _THOUGHT_THEN_REPLY,
+            "She turned She wants comfort. Keep it short.",
+            "She smiled.",
+        ),
+    ],
+)
+async def test_text_mode_continues_an_assistant_opening_in_the_span_it_leaves_open(
+    params, opens, opening, chunks, reasoning, content
+):
+    server = _TextServer(opens, chunks)
+    messages = [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": opening}]
+
+    events = [event async for event in server._complete_text(messages, "m", **params)]
+
+    # Nothing follows the opening: no closed empty thought, no second open tag.
+    assert server.prompt.endswith(f"<|im_start|>assistant\n{opens}{opening}")
+    assert "".join(e["delta"] for e in events if e["type"] == "reasoning") == reasoning
+    assert "".join(e["delta"] for e in events if e["type"] == "content") == content
+
+
 async def test_a_section_block_below_the_history_moves_into_the_writer_request(client, llm_mock):
     _, seeded = await _active_layout(client)
     scenario = seeded["Scenario"]["id"]
@@ -550,3 +639,15 @@ async def test_every_call_sends_the_prefix_it_was_built_with(client, llm_mock):
     # sends the off-turn prefix's bytes.
     assert offturn[0]["content"].startswith("About: She is calm. Moody\nScene: A ship.\n\n")
     assert _wire(writer[: len(offturn)]) == _wire(offturn)
+
+
+async def test_text_mode_continue_streams_its_prefill_as_raw_prose():
+    # Continue's prefill is prose mid-paragraph, even where the template opens a thought before it.
+    server = _TextServer("<think>\n", [" away", ".</think>"])
+    messages = [{"role": "user", "content": "Hi"}]
+
+    events = [event async for event in server._complete_text(messages, "m", prefill="She turned", template_thinking=True)]
+
+    assert server.prompt.endswith("<|im_start|>assistant\n<think>\nShe turned")
+    assert [e["type"] for e in events if e["type"] != "done"] == ["content", "content"]
+    assert "".join(e["delta"] for e in events if e["type"] == "content") == " away.</think>"

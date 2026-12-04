@@ -113,9 +113,9 @@ class PreparedPrompt:
     reasoning_prefill: str = ""
 
 
-def _prompt_state(prompt: str, fmt: ReasoningFormat, *, prefill: bool = False) -> SplitterStart:
+def _prompt_state(prompt: str, fmt: ReasoningFormat) -> SplitterStart:
     """Observed prompt state wins over the requested reasoning toggle."""
-    if prefill or fmt.status == "none":
+    if fmt.status == "none":
         return "content"
     controls = fmt.controls
     if controls:
@@ -144,26 +144,55 @@ def select_reply(prompt: str, fmt: ReasoningFormat) -> str:
     return prompt + controls.reply
 
 
+def _open_thought(opening: str, fmt: ReasoningFormat, *, opened: bool) -> str | None:
+    """The thought *opening* leaves open, the text after its last open tag that no close tag follows; None when it ends in the
+    reply. *opened* says the template's own bytes before the opening already opened a thought."""
+    open_tag, close_tag = fmt.tags
+    if fmt.channel or not open_tag:
+        return None
+    at = opening.rfind(open_tag)
+    if at >= 0:
+        rest = opening[at + len(open_tag) :]
+    elif opened:
+        rest = opening
+    else:
+        return None
+    return None if close_tag and close_tag in rest else rest
+
+
 def prepare_prompt(
     prompt: str,
     fmt: ReasoningFormat,
     *,
     reasoning: bool,
-    prefill: bool = False,
+    prefill: str = "",
+    raw_prefill: bool = False,
     reasoning_prefill: str = "",
     constrained: bool = False,
 ) -> PreparedPrompt:
-    """Return the final bytes and the one state every stream parser must honor."""
+    """Return the final bytes and the one state every stream parser must honor.
+
+    A *prefill* is the reply's opening the prompt ends with. Its bytes are the caller's: nothing goes after them, the reasoning
+    prefill included. A *raw_prefill* (Continue, Document mode) is prose, so the stream continues the reply. Any other starts
+    in the span the prompt leaves open, a thought the template opened before the opening included; an open thought's text
+    rides out as the reasoning prefill, so it shows with the thought the model finishes.
+    """
     fmt.require_supported()
-    start = _prompt_state(prompt, fmt, prefill=prefill)
+    if prefill and raw_prefill:
+        return PreparedPrompt(prompt, "content")
+    if prefill:
+        head = prompt[: -len(prefill)] if prompt.endswith(prefill) else ""
+        thought = _open_thought(prefill, fmt, opened=bool(head) and _prompt_state(head, fmt) == "reasoning")
+        return PreparedPrompt(prompt, "content") if thought is None else PreparedPrompt(prompt, "reasoning", thought.lstrip())
+    start = _prompt_state(prompt, fmt)
     controls = fmt.controls
-    if reasoning_prefill and reasoning and not prefill and controls:
+    if reasoning_prefill and reasoning and controls:
         if start == "content":
             raise ReasoningFormatError("The rendered prompt already selects a reply; cannot insert a reasoning prefill.")
         if start != "reasoning":
             prompt += controls.open
         return PreparedPrompt(prompt + reasoning_prefill, "reasoning", reasoning_prefill)
-    if constrained and not prefill:
+    if constrained:
         # A grammar cannot emit routing/delimiter tokens. Close an observed
         # thought even when the template ignored a reasoning-off request.
         prompt = select_reply(prompt, fmt)

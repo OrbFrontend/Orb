@@ -262,6 +262,15 @@ Rendering rules:
   opening keeps no trailing whitespace. The later passes replay the reply as the
   continuation of that opening (`prompting.layout.replay_reply`), the bytes the
   Writer produced; the stored reply is the model's text alone.
+  In text mode the opening's bytes are the user's: the transport renders it as a
+  prefill with the lane's thinking flag and adds nothing after it, neither a
+  closed thought nor the Writer's reasoning prefill. An opening that leaves a
+  thought open (`<think>Plan briefly:`) streams as that thought, its own text
+  shown first, and so does any opening a template's own generation prompt
+  puts inside a thought. Any other opening continues the reply, so the Writer
+  does not reason first: reasoning before an opening is the user's to write.
+  Continue's and Document mode's prefills are raw prose and always stream as
+  the reply.
 - The messages go out as laid out, on every transport: a request may end on an
   assistant turn, and a system message may follow history. Orb never moves or
   re-roles a message to fit an API. Where the wire cannot carry the shape, the

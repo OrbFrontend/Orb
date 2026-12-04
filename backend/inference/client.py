@@ -984,18 +984,17 @@ class LLMClient:
         if prefill:
             render_msgs = [*render_msgs, {"role": "assistant", "content": prefill}]
         ctk: dict[str, Any] | None = None
-        if prefill:
-            if prefill_thinking is not None:
-                ctk = {"enable_thinking": prefill_thinking, "thinking": prefill_thinking}
-        else:
-            ctk = {"enable_thinking": reasoning, "thinking": reasoning}
-            if preserve and reasoning:
+        thinking = prefill_thinking if prefill else reasoning
+        if thinking is not None:
+            ctk = {"enable_thinking": thinking, "thinking": thinking}
+            if preserve and thinking and not prefill:
                 ctk.update(preserve_thinking=True, clear_thinking=False)
             # Text mode's only seam for the per-model effort level: the chat transport's _apply_reasoning_effort writes a request
             # body this transport never sends. Reasoning-off calls are skipped for the same reason _apply_reasoning_effort skips
-            # them. Read off self rather than taken as an argument so the doc-mode auditor's re-render (which reuses this
-            # client) cannot drift from the transport by a byte.
-            effort = self._template_effort() if reasoning else ""
+            # them; a prefilled call rendering thinking on carries it, so it keeps the lane's first bytes. Read off self rather
+            # than taken as an argument so the doc-mode auditor's re-render (which reuses this client) cannot drift from the
+            # transport by a byte.
+            effort = self._template_effort() if thinking else ""
             if effort:
                 ctk["reasoning_effort"] = effort
         prompt = await self._render_with_effort_fallback(server_root, render_msgs, ctk, model=model)
@@ -1041,10 +1040,21 @@ class LLMClient:
         sent_kwargs = params.get("chat_template_kwargs")
         preserve = isinstance(sent_kwargs, Mapping) and bool(sent_kwargs.get("preserve_thinking"))
         fmt = await self._reasoning_format(server_root, model=model)
+        render_msgs: Sequence[Mapping[str, Any]] = messages
+        # A caller's prefill is raw prose (Continue, Document mode); a request's own trailing assistant text may open a thought.
+        raw_prefill = bool(prefill)
+        last = messages[-1] if messages else {}
+        if not prefill and last.get("role") == "assistant" and not last.get("tool_calls"):
+            opening = last.get("content")
+            if isinstance(opening, str) and opening:
+                # A request ending on assistant text is the reply's opening: it renders as a prefill does, with the lane's
+                # thinking flag so the prompt keeps the lane's first bytes.
+                render_msgs, prefill = messages[:-1], opening
+                prefill_thinking = template_thinking or reasoning_on
         # Let the chat template control tag-pair reasoning; prefills own their trailing assistant turn.
         try:
             prompt = await self._render_prompt(
-                messages,
+                render_msgs,
                 model=model,
                 prefill=prefill,
                 reasoning=reasoning_on,
@@ -1073,7 +1083,8 @@ class LLMClient:
             prompt,
             fmt,
             reasoning=reasoning_on,
-            prefill=bool(prefill),
+            prefill=prefill or "",
+            raw_prefill=raw_prefill,
             reasoning_prefill=rprefill,
             constrained=grammar is not None or schema is not None,
         )
@@ -1102,9 +1113,10 @@ class LLMClient:
             bool(grammar),
         )
 
-        # trim_lead off on a prefilled call: the stream continues an open assistant
-        # turn, so a leading space is the word separator, not template padding.
-        splitter = text_completion.make_splitter(fmt, start=prepared.start, trim_lead=not prefill)
+        # trim_lead off on a call prefilled with reply text: the stream continues it, so a leading space is the word
+        # separator, not template padding. A prefill that leaves a thought open still starts its reply after the close tag.
+        trim_lead = not prefill or prepared.start == "reasoning"
+        splitter = text_completion.make_splitter(fmt, start=prepared.start, trim_lead=trim_lead)
         content_parts: list[str] = []
         reasoning_parts: list[str] = []
         forced_buf: list[str] = []
