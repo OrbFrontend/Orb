@@ -320,7 +320,7 @@ function _openCropEditor(dataUrl, onConfirm, kind, ratio, focusMode = null) {
           ${focusMode ? '<button class="btn" data-crop-action="reset">Reset</button>' : ""}
           <button class="btn btn-accent" data-crop-action="confirm">${focusMode ? "Use Focus" : "Use Image"}</button>
         </div>`,
-    { modalClass: "modal modal-crop" },
+    { onBackdrop: closeCropModal, modalClass: "modal modal-crop" },
   );
   root.querySelector('[data-crop-action="cancel"]').addEventListener("click", closeCropModal);
   root.querySelector('[data-crop-action="reset"]')?.addEventListener("click", () => {
