@@ -380,7 +380,7 @@ async def test_a_resolved_decision_reaches_the_director_tail_and_the_writer(clie
 
     # So does the Director's own trailing request.
     director_tail = _tail_text(_captured(llm_mock, "director")[0])
-    assert "- Judge ruling (Doorway): Alric holds the doorway.\n" in director_tail
+    assert "- Decision (Doorway): Alric holds the doorway.\n" in director_tail
     assert "0.9" not in director_tail
     assert "___\n\n**Scene Guidance**\n\nDoorway: Alric holds the doorway." in _tail_text(_captured(llm_mock, "writer")[0])
 
@@ -1287,14 +1287,17 @@ async def test_a_decision_between_director_fragments_rules_on_the_plan_so_far(cl
     assert "Vira staggers" not in gateway.states[1]
     attack, consequence, moods = _captured(llm_mock, "director")
     # The step ahead of the point knows what the Judge asks next; the later ones get its answer instead.
-    assert LANDS["decision_instructions"] in _tail_text(attack)
+    assert (
+        "Fill the requested fields without answering or assuming answers to these questions:\n"
+        f"- {LANDS['decision_instructions']}\n"
+    ) in _tail_text(attack)
     assert LANDS["decision_instructions"] not in _tail_text(consequence) + _tail_text(moods)
     # The ruling reaches the steps after it, never the one it judged.
     assert "The lunge misses." not in _tail_text(attack)
     assert "The lunge misses." in _tail_text(consequence) and "The lunge misses." in _tail_text(moods)
     # The opening outcome heads every step's decided list, ahead of the plan below it.
     assert all("Alric holds the doorway." not in _fenced(step) for step in (attack, consequence, moods))
-    assert "- Judge ruling (Doorway): Alric holds the doorway.\n- Attack: a lunge" in _tail_text(consequence)
+    assert "- Decision (Doorway): Alric holds the doorway.\n- Attack: a lunge" in _tail_text(consequence)
     # A Director-only ruling does not reach the Writer.
     assert "The lunge misses." not in _tail_text(_captured(llm_mock, "writer")[0])
     assert "Consequence: Vira staggers back" in _event(events, "director_done")["injection_block"]
@@ -1363,7 +1366,7 @@ async def test_one_value_state_rides_the_last_director_step(client, db, llm_mock
     # No step of its own: the moods step fills it, with the ruling in view.
     steps = _captured(llm_mock, "director")
     assert len(steps) == 3
-    assert all("Is the battle over? The Writer follows its answer." in _tail_text(step) for step in steps)
+    assert all("- Is the battle over?\n" in _tail_text(step) for step in steps)
     assert set(steps[-1]["params"]["json_schema"]["properties"]) == {"moods", "vira_hp"}
     assert "The lunge misses." in _tail_text(steps[-1])
     changes = _events(events, "state")[-1]["changes"]
@@ -1412,7 +1415,7 @@ async def test_a_writer_only_wait_reads_its_slice_of_a_combined_call(client, db,
     )
 
     (call,) = _captured(llm_mock, "director")
-    assert LANDS["decision_instructions"] + " The Writer follows its answer." in _tail_text(call)
+    assert f"- {LANDS['decision_instructions']}\n" in _tail_text(call)
     assert "The lunge misses." not in _tail_text(call)
     assert gateway.batches == [["outcome"], ["lands"]]
     attack = _event(events, "director_done")["extra_fields"]["attack"]
@@ -1434,7 +1437,7 @@ async def test_the_director_below_a_writer_only_decision_keeps_its_question_not_
 
     await _drain(handle_turn(cid, "I lunge."))
 
-    question = LANDS["decision_instructions"] + " The Writer follows its answer."
+    question = f"- {LANDS['decision_instructions']}\n"
     for step in _captured(llm_mock, "director"):
         assert question in _tail_text(step)
         assert "The lunge misses." not in _tail_text(step)

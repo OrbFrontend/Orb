@@ -102,20 +102,17 @@ def _decided_block(decided_fields: Sequence[tuple[str, Any]]) -> str:
 
 
 def question_block(questions: Sequence[PlacedQuestion]) -> str:
-    recipients = {
-        "writer": "The Writer follows its answer.",
-        "director": "Later Director steps follow its answer.",
-        "both": "Later Director steps and the Writer follow its answer.",
-    }
-    lines = [f"- {q.text} {recipients[q.inject]}" for q in questions if q.text]
-    return "Leave room for the Judge's answers to these questions:\n" + "\n".join(lines) if lines else ""
+    lines = [f"- {q.text}" for q in questions if q.text]
+    if not lines:
+        return ""
+    return "Fill the requested fields without answering or assuming answers to these questions:\n" + "\n".join(lines)
 
 
 def ruling_entry(label: str, guidance: str, *, overrides: bool = True) -> tuple[str, str]:
     """A Judge ruling as a decided-so-far line; with *overrides* (a plan above it) it stands where it differs from that plan."""
     return (
-        f"Judge ruling ({label})",
-        f"{guidance} Where it differs from the plan above, the ruling stands." if overrides else guidance,
+        f"Decision ({label})",
+        f"{guidance} Follow this decision wherever it conflicts with earlier guidance." if overrides else guidance,
     )
 
 
