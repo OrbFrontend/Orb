@@ -35,9 +35,25 @@ the global Agent is off.
   falls back to substring matching.
 - **Selective** also requires a match from the secondary-keyword list.
 
-Orb does not implement recursion, token budgets, probability, sticky or cooldown
-rules, inclusion groups, roles, per-entry scan depth, or character filters. Each
-enabled entry either matches and is inserted or does not.
+## Recursion
+
+With **Settings → Recursive lorebook scan** on (the default), active entries can
+trigger other entries. Orb scans the text of every active entry, including
+Constant ones, for other entries' keywords, and repeats until no new entry
+matches. Each entry can change this with the options below its keywords:
+
+| Option | Effect |
+|---|---|
+| **Non-recursable** | Only your messages can trigger this entry, not other entries' text |
+| **Prevent further recursion** | This entry's text does not trigger other entries |
+| **Delay until recursion** | Only other entries' text can trigger this entry. A **Level** of 2 or more waits until lower levels stop triggering entries |
+
+Recursion is part of keyword triggers, so it does not run while Agentic Lorebook
+picks entries. With recursion off, delayed entries never activate.
+
+Orb does not implement token budgets, probability, sticky or cooldown rules,
+inclusion groups, roles, per-entry scan depth, a recursion step limit, or
+character filters.
 
 Active entries use a stable order: priority, insertion order, then age. This keeps
 prompt content predictable across turns.
@@ -69,9 +85,10 @@ character-card lorebook imports into a new World.
 | `insertion_order` | Insertion order and, when needed, priority |
 | `case_sensitive` or `extensions.case_sensitive` | Case sensitivity |
 | `position: 4` or `extensions.position: 4` | `@ Depth` |
+| `excludeRecursion`, `preventRecursion`, `delayUntilRecursion` (or their `extensions` snake_case keys) | Recursion options |
 
 Orb reads these fields from both top-level and embedded SillyTavern formats. It
 removes V3 decorators and does not preserve SillyTavern options that Orb cannot
 use. Export preserves the common fields: keywords, secondary keywords, content,
-name, enabled state, constant placement, insertion order, case sensitivity, and
-`@ Depth`.
+name, enabled state, constant placement, insertion order, case sensitivity,
+`@ Depth`, and recursion options.

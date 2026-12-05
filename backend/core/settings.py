@@ -44,6 +44,7 @@ class _SettingsBase(ConnectionSettings):
     length_guard_enabled: ReadOnly[int]
     length_guard_enforce: ReadOnly[int]
     agentic_lorebook_enabled: ReadOnly[int]
+    lorebook_recursive_scan: ReadOnly[int]
     character_library_view: ReadOnly[str]
     character_library_sort: ReadOnly[str]
     show_editor_diff: ReadOnly[int]

@@ -36,6 +36,9 @@ const _emptyDraft = () => ({
   use_regex: false,
   selective: false,
   secondary_keys: [],
+  exclude_recursion: false,
+  prevent_recursion: false,
+  delay_until_recursion: 0, // 0 off, else the recursion level
 });
 
 const _draftFromEntry = (e) => ({
@@ -50,6 +53,9 @@ const _draftFromEntry = (e) => ({
   use_regex: boolFlag(e.use_regex),
   selective: boolFlag(e.selective),
   secondary_keys: [...(e.secondary_keys || [])],
+  exclude_recursion: boolFlag(e.exclude_recursion),
+  prevent_recursion: boolFlag(e.prevent_recursion),
+  delay_until_recursion: Number(e.delay_until_recursion) || 0,
 });
 
 let _draft = _emptyDraft();
@@ -602,6 +608,14 @@ function renderLorebookDrawer() {
 const _CHANGED_ELSEWHERE = `<div class="lb-layer-banner lb-changed-elsewhere" role="status">A field you are editing was
   changed elsewhere too. Save keeps your version of it; Discard loads the new one.</div>`;
 
+function _recursionFlag(field, label, title, disabled = false) {
+  return `<label class="lb-case-check" title="${title}">
+            <input type="checkbox" ${_draft[field] ? "checked" : ""} ${disabled ? "disabled" : ""}
+                   data-wf-action="lorebook:draftFlag" data-wf-on="change" data-field="${field}">
+            <span>${label}</span>
+          </label>`;
+}
+
 function _buildEditorHtml() {
   const unsavedBadge = _dirty ? `<span class="lb-unsaved-badge">Unsaved changes</span>` : "";
   const discardBtn = _dirty
@@ -675,6 +689,25 @@ function _buildEditorHtml() {
       </div>`
           : ""
       }
+      <div class="lb-editor-keywords lb-recursion-section">
+        <div class="lb-keyword-footer lb-recursion-row">
+          ${_recursionFlag("exclude_recursion", "Non-recursable", "Other entries' text cannot trigger this entry", _draft.constant)}
+          ${_recursionFlag("prevent_recursion", "Prevent further recursion", "This entry's text does not trigger other entries")}
+          <label class="lb-case-check" title="Only other entries' text can trigger this entry">
+            <input type="checkbox" ${_draft.delay_until_recursion ? "checked" : ""} ${_draft.constant ? "disabled" : ""}
+                   data-wf-action="lorebook:delayToggle" data-wf-on="change">
+            <span>Delay until recursion</span>
+          </label>
+          <label class="lb-case-check${_draft.delay_until_recursion && !_draft.constant ? "" : " lb-delay-off"}"
+                 title="Level 2 and up wait until lower levels have stopped activating entries">
+            <span>Level</span>
+            <input type="number" class="lb-priority-input lb-delay-level" min="1" step="1"
+                   value="${_draft.delay_until_recursion || 1}" ${_draft.delay_until_recursion && !_draft.constant ? "" : "disabled"}
+                   data-wf-action="lorebook:delayLevel" data-wf-on="input">
+          </label>
+          ${S.lorebookRecursiveScan ? "" : `<span class="lb-keyword-hint">Recursion is off in Settings</span>`}
+        </div>
+      </div>
       <div class="lb-editor-content">
         <div class="lb-field-label">Injected Content</div>
         <textarea id="lb-content" class="lb-content-textarea"
@@ -816,6 +849,9 @@ async function lbSaveEntry() {
       use_regex: _draft.use_regex,
       selective: _draft.selective,
       secondary_keys: _draft.secondary_keys,
+      exclude_recursion: _draft.exclude_recursion,
+      prevent_recursion: _draft.prevent_recursion,
+      delay_until_recursion: _draft.delay_until_recursion,
       priority: _draft.priority,
       enabled: _draft.enabled,
     });
@@ -1262,6 +1298,11 @@ registerActions("lorebook", {
   backToList: () => lbBackToList(),
   draftText: (el) => lbDraftChange(el.dataset.field, el.value),
   draftPriority: (el) => lbDraftChange("priority", parseInt(el.value, 10) || 0),
+  delayToggle: (el) => {
+    lbDraftChange("delay_until_recursion", el.checked ? 1 : 0);
+    renderLorebookDrawer();
+  },
+  delayLevel: (el) => lbDraftChange("delay_until_recursion", Math.max(parseInt(el.value, 10) || 1, 1)),
   draftFlag: (el) => lbDraftChange(el.dataset.field, el.checked),
   toggleConstant: (el) => lbToggleConstant(el.checked),
   discard: () => lbDiscardChanges(),

@@ -148,6 +148,7 @@ const settingViews = {
   lengthGuardMaxParagraphs: (s) => s.length_guard_max_paragraphs || 4,
   lengthGuardEnforce: (s) => Boolean(s.length_guard_enforce),
   agenticLorebookEnabled: (s) => Boolean(s.agentic_lorebook_enabled),
+  lorebookRecursiveScan: (s) => flag(s.lorebook_recursive_scan, true),
   directorIndividualFragments: (s) => Boolean(s.director_individual_fragments),
   hideUntilBaked: (s) => flag(s.hide_streaming_until_baked, false), // keep the streaming reply out of the DOM until final
   preventPromptOverrides: (s) => flag(s.prevent_prompt_overrides, false), // ignore character-card prompt overrides

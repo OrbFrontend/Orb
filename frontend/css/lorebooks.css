@@ -78,6 +78,10 @@
 .lb-priority-input { width: 72px; padding: 3px 6px; text-align: center; background: var(--bg-elevated);
   border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-primary); font-size: 12px;
   font-family: inherit; }
+.lb-delay-level { width: 48px; padding-block: 1px; }
+.lb-delay-off { visibility: hidden; }
+.lb-recursion-section { padding-block: 6px; }
+.lb-recursion-row { margin-top: 0; }
 .lb-priority-input:focus { outline: none; border-color: var(--accent-dim); }
 .lb-field-label { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--text-muted);
   margin-bottom: 6px; }

@@ -243,6 +243,7 @@ async def update_settings(data: dict) -> Settings:
             "length_guard_enabled",
             "length_guard_enforce",
             "agentic_lorebook_enabled",
+            "lorebook_recursive_scan",
             "reasoning_enabled_passes",
             "reasoning_prefill_passes",
             "active_persona_id",

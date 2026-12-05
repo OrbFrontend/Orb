@@ -43,6 +43,7 @@ class SettingsUpdate(_PartialUpdate):
     length_guard_enabled: bool | None = None
     length_guard_enforce: bool | None = None
     agentic_lorebook_enabled: bool | None = None
+    lorebook_recursive_scan: bool | None = None
     length_guard_max_words: int | None = None
     length_guard_max_paragraphs: int | None = None
     reasoning_enabled_passes: dict | None = None
@@ -438,6 +439,9 @@ class LorebookEntryCreate(BaseModel):
     use_regex: bool = False
     selective: bool = False
     secondary_keys: list[str] = []
+    exclude_recursion: bool = False
+    prevent_recursion: bool = False
+    delay_until_recursion: int = Field(default=0, ge=0)  # 0 off, else the recursion level
     priority: int = 100
     enabled: bool = True
 
@@ -452,6 +456,9 @@ class LorebookEntryUpdate(BaseModel):
     use_regex: bool | None = None
     selective: bool | None = None
     secondary_keys: list[str] | None = None
+    exclude_recursion: bool | None = None
+    prevent_recursion: bool | None = None
+    delay_until_recursion: int | None = Field(default=None, ge=0)
     priority: int | None = None
     enabled: bool | None = None
 

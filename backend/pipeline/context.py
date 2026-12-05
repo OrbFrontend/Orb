@@ -53,8 +53,9 @@ from ..prompting.layout import SectionInputs
 from ..prompting.lorebook import (
     build_lorebook_catalog,
     compute_constant_lorebook_block,
-    compute_depth_lorebook_block,
     compute_lorebook_injection_block,
+    render_resolved,
+    resolve_depth_entries,
 )
 from .config import build_writer_tools_blob, resolve_pipeline_config, split_interactive_fragments
 from .events import PublicTurnEvent
@@ -336,16 +337,18 @@ def build_lorebook_turn(
     # When agentic lorebook is active the keyword scan is skipped; the Director
     # picks entries from a catalog instead and the writer block is built post-director.
     agentic = agentic_lorebook_active(settings, entries, agent_on=agent_enabled(settings))
+    # Rolled once here, so the writer and the editor replaying its content agree on the dice (and a stopped/retried pass never
+    # re-rolls mid-turn); the recursive keyword scan reads the same roll.
+    depth = resolve_depth_entries(entries, macros)
+    recursive = bool(settings.get("lorebook_recursive_scan", 1))
     return LorebookTurn(
         entries=entries,
         agentic=agentic,
         # Director-facing context: the agentic catalog, or the keyword-scanned block
         # (which the writer block reuses verbatim in substring mode).
         catalog=build_lorebook_catalog(entries) if agentic else "",
-        block="" if agentic else compute_lorebook_injection_block(messages, entries, macros),
-        # Rolled once here, so the writer and the editor replaying its content
-        # agree on the dice (and a stopped/retried pass never re-rolls mid-turn).
-        depth_block=compute_depth_lorebook_block(entries, macros),
+        block="" if agentic else compute_lorebook_injection_block(messages, entries, macros, recursive=recursive, depth=depth),
+        depth_block=render_resolved(depth),
     )
 
 

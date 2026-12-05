@@ -8,7 +8,6 @@ from ...prompting.lorebook import (
     build_lorebook_catalog,
     compute_agentic_lorebook_block,
     compute_constant_lorebook_block,
-    compute_depth_lorebook_block,
     compute_lorebook_block,
     compute_lorebook_injection_block,
     is_dynamic,

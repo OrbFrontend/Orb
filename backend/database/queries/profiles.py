@@ -30,6 +30,7 @@ PROFILE_SETTINGS: tuple[str, ...] = (
     "length_guard_max_words",
     "length_guard_max_paragraphs",
     "agentic_lorebook_enabled",
+    "lorebook_recursive_scan",
     "director_individual_fragments",
     "prevent_prompt_overrides",
     "hide_streaming_until_baked",

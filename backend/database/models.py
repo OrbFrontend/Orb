@@ -401,6 +401,9 @@ class LorebookEntryRow(TypedDict):
     use_regex: int
     selective: int
     secondary_keys: list
+    exclude_recursion: int
+    prevent_recursion: int
+    delay_until_recursion: int
     priority: int
     enabled: int
     sort_order: int

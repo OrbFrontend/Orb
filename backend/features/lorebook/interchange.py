@@ -34,6 +34,26 @@ def _str_list(value: Any) -> list[str]:
     return [str(k) for k in value if k] if isinstance(value, list) else []
 
 
+# Orb's recursion flags, by the camelCase names a standalone World Info file uses; a card's `extensions` and Orb's export use the
+# snake_case keys.
+_RECURSION_FLAGS = {"exclude_recursion": "excludeRecursion", "prevent_recursion": "preventRecursion"}
+
+
+def _delay_level(value: Any) -> int:
+    """SillyTavern's ``delayUntilRecursion``: ``true`` is level 1, a number (or numeric string) is its level, anything else 0."""
+    if isinstance(value, bool):
+        return int(value)
+    try:
+        return max(int(value), 0)
+    except (TypeError, ValueError):
+        return 0
+
+
+def _st_delay_level(level: int) -> bool | int:
+    """*level* as SillyTavern writes it: ``false`` for off, ``true`` for level 1, the number above that."""
+    return level if level > 1 else bool(level)
+
+
 def normalise_lorebook_entry(item: dict) -> dict:
     keywords = _str_list(item.get("keys") or item.get("key") or [])
     secondary_keys = _str_list(item.get("secondary_keys") or item.get("keysecondary") or [])
@@ -66,6 +86,10 @@ def normalise_lorebook_entry(item: dict) -> dict:
         # make the whole book match nothing, so an unbacked flag stores as false.
         "selective": bool(item.get("selective")) and bool(secondary_keys),
         "secondary_keys": secondary_keys,
+        **{key: bool(item.get(key) or item.get(camel) or ext.get(key)) for key, camel in _RECURSION_FLAGS.items()},
+        "delay_until_recursion": _delay_level(
+            item.get("delay_until_recursion") or item.get("delayUntilRecursion") or ext.get("delay_until_recursion")
+        ),
     }
 
 
@@ -88,6 +112,8 @@ def lorebook_to_book(world_name: str, entries: Sequence[Mapping[str, Any]], *, d
                     "position": 4 if e.get("at_depth") else 1,
                     "depth": 0,
                     "case_sensitive": not bool(e["case_insensitive"]),
+                    **{key: bool(e.get(key)) for key in _RECURSION_FLAGS},
+                    "delay_until_recursion": _st_delay_level(int(e.get("delay_until_recursion") or 0)),
                 },
                 "position": "after_char",
                 "enabled": bool(e["enabled"]),
