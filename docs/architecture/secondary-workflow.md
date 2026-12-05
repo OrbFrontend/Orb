@@ -4,7 +4,7 @@ A workflow is an optional feature that plugs into Orb without adding feature
 logic to the core turn pipeline. It is a Python record in a process-local
 registry, plus any hooks, state, attachments, and frontend code it needs.
 
-Built-in examples are `prose_rewriter`, `tts`, `image_gen`, and
+Built-in examples are `prose_rewriter`, `tts`, `stt`, `image_gen`, and
 `format_consistency`.
 
 ## What a workflow can do
@@ -165,7 +165,10 @@ registry or message attachment. Image Generation implements it for the
 [assistant panel](assistant-panel.md#media).
 
 `QUERY` has no conversation or LLM client. It is for setup and discovery, such
-as checking an external server before a conversation exists. `UPLOAD` receives
+as checking an external server before a conversation exists, and for work on
+data the client sends that belongs to no conversation: Speech-to-Text posts each
+recorded chunk (16 kHz mono 16-bit PCM, base64, at most 30 s) as `transcribe`
+and the client places the text. `UPLOAD` receives
 one file for one character, also without a conversation or client, and its
 query-string parameters as a second argument. The framework checks the card
 and a 25 MB cap, and holds no lock while the hook runs: the hook takes the
@@ -562,6 +565,7 @@ signatures do not change. Common registration points are:
 registerWorkflowInspectorCard(wid, render)
 registerWorkflowToolsPanelCard(wid, render)
 registerWorkflowMessageButton(wid, render)
+registerWorkflowComposerControl(wid, render)
 registerWorkflowEventHandler(wid, event, handler)
 registerAttachmentRenderer(wid, render)
 registerRegenerateParams(wid, (msgId, attId, button) => body | false)
@@ -572,6 +576,17 @@ registerClickHandler({ id, claims, onClick })
 
 Inspector cards and pipeline reasoning render at the bottom of the Inspector's
 Main tab.
+
+A composer control renders beside Send while its workflow is enabled, and
+repaints when workflow switches or Local ML status change; a renderer that
+returns `""` shows nothing. A control carrying `data-composer-replaces-send`
+takes Send's place on touch screens, where Enter still sends.
+A control with the `ui-send` role class, `ui-stop` while it runs, is drawn by
+each theme as its Send and Stop buttons.
+`insertComposerText(text, convId)` writes at the caret, spaced from the words
+around it, or onto the end of that conversation's draft once another is
+shown; it returns `false` once that conversation is deleted. Focus held by a
+composer control moves to the message box first, so Enter sends.
 
 Use `registerAttachmentRenderer` for the workflow's own widgets. It is not
 enablement-gated so stored artifacts remain visible. Other workflow-owned cards,
@@ -590,7 +605,8 @@ registerAction("my_workflow", "refresh", (element, event) => { /* ... */ });
 
 The handler receives the element carrying the action and the event. Click is
 the default; `data-wf-on` names other events, space-separated: `change`,
-`input`, `keydown`, or `dragover dragleave drop` for a drop target. The core UI
+`input`, `keydown`, `dragover dragleave drop` for a drop target, or
+`pointerdown pointerup pointercancel contextmenu` for a press-and-hold control. The core UI
 uses the same mechanism, so a workflow's markup may also name a core action. The
 lint step fails on an action name that nothing registers.
 Handlers may return a promise; synchronous throws and asynchronous rejections

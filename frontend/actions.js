@@ -8,7 +8,19 @@ import { fromMessageBody } from "./utils.js";
 const _actions = new Map();
 let _wired = false;
 
-const _ACTION_EVENTS = ["click", "change", "input", "keydown", "dragover", "dragleave", "drop"];
+const _ACTION_EVENTS = [
+  "click",
+  "change",
+  "input",
+  "keydown",
+  "dragover",
+  "dragleave",
+  "drop",
+  "pointerdown",
+  "pointerup",
+  "pointercancel",
+  "contextmenu",
+];
 
 async function _dispatch(e, type) {
   const el = e.target.closest?.("[data-wf-action]");

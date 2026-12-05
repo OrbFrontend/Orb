@@ -14,7 +14,7 @@ import {
   renderMessages,
   toggleInspector,
 } from "./chat.js";
-import { initComposer } from "./chat_composer.js";
+import { initComposer, renderComposerControls } from "./chat_composer.js";
 import { initDocumentMode, loadDocuments } from "./document.js";
 import { renderDocAuditPane } from "./document_audit.js";
 import { handleExpressionPlaybackKey } from "./expression_playback.js";
@@ -180,6 +180,7 @@ async function initAll() {
           startupStep("load workflow modules", async () => {
             // Plug-ins register Tools panel cards as they evaluate.
             if (await loadWorkflowModules()) renderToolsPanel();
+            renderComposerControls();
           }),
         ),
       ]),

@@ -45,6 +45,9 @@ character has its own voice in the character editor's **Voice** tab.
 
 See [Text-to-Speech](tts.md) for backend setup and voice options.
 
+The other way round, [Speech-to-Text](stt.md) puts a microphone beside **Send** and
+transcribes what you say into the message box, on this machine.
+
 !!! warning
     Cloud providers and remote ComfyUI servers receive the data needed for their
     service. This can include scene prompts, reference images, or dialogue. Orb

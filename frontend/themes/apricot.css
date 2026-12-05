@@ -80,7 +80,7 @@ body {
 .btn-danger, .ui-stop { background: var(--coral) !important; border: 2px solid var(--ink) !important;
   color: var(--ink) !important; box-shadow: var(--shadow-btn) !important; }
 .btn-danger:hover, .ui-stop:hover { background: #f5b49d !important; color: var(--ink) !important; }
-#send-btn, #stop-btn { border-radius: 999px !important; }
+#chat-input-wrap :is(.ui-send, .ui-stop) { border-radius: 999px !important; }
 #burger-btn { background: var(--bg-elevated) !important; border: 2px solid var(--ink) !important;
   border-radius: 999px !important; color: var(--ink) !important; box-shadow: var(--shadow-btn) !important; }
 #burger-btn:hover { background: var(--bg-hover) !important; color: var(--ink) !important; }

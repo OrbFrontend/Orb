@@ -96,6 +96,15 @@ export function registerWorkflowMessageButton(workflowId, render) {
   _registerWorkflowArrayEntry(S.workflowMessageButtonRenderers, workflowId, render, "registerWorkflowMessageButton");
 }
 
+export function registerWorkflowComposerControl(workflowId, render) {
+  _registerWorkflowArrayEntry(
+    S.workflowComposerControlRenderers,
+    workflowId,
+    render,
+    "registerWorkflowComposerControl",
+  );
+}
+
 export function registerWorkflowEventHandler(workflowId, event, handler) {
   if (typeof workflowId !== "string" || !workflowId) {
     console.error("registerWorkflowEventHandler: missing or empty workflowId", workflowId);

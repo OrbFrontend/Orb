@@ -300,15 +300,21 @@
     border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); z-index: 40; }
 }
 
-#send-btn, #stop-btn {
+#chat-input-wrap :is(.ui-send, .ui-stop) {
   width: var(--composer-line); height: var(--composer-line); padding: 0; display: flex; align-items: center;
   justify-content: center; border-radius: var(--radius); transition: background .15s; flex-shrink: 0;
 }
-#send-btn { background: var(--accent-dim); color: var(--on-accent); }
-#send-btn:hover { background: var(--accent); }
+#chat-input-wrap .ui-send { background: var(--accent-dim); color: var(--on-accent); }
+#chat-input-wrap .ui-send:hover { background: var(--accent); }
 #send-btn:disabled { opacity: .4; cursor: not-allowed; }
-#stop-btn { background: #8b3a3a; color: #fff; display: none; }
-#stop-btn:hover { background: #b04a4a; }
+#chat-input-wrap .ui-stop { background: #8b3a3a; color: #fff; }
+#chat-input-wrap .ui-stop:hover { background: #b04a4a; }
+#chat-input-wrap #stop-btn { display: none; }
+#composer-workflow-controls { display: contents; }
+#chat-input-wrap:has(#chat-input:disabled) #composer-workflow-controls > * { opacity: .4; pointer-events: none; }
+@media (pointer: coarse) {
+  #chat-input-wrap:has([data-composer-replaces-send]) #send-btn { display: none !important; }
+}
 .conv-history-item { padding: 10px 14px; border-bottom: 1px solid var(--border); cursor: pointer;
   transition: background .1s; }
 .conv-history-item:last-child { border-bottom: none; }

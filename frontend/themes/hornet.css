@@ -126,7 +126,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .cb-control.open, .cb-control:focus-within, .asst-compose:focus-within {
   border-color: var(--wp-yellow) !important; outline: none; }
 #chat-input { background-color: var(--wp-tile-bg) !important; box-shadow: var(--wp-tile) !important; }
-#send-btn { box-shadow: var(--wp-tile) !important; }
+#chat-input-wrap .ui-send { box-shadow: var(--wp-tile) !important; }
 #send-btn:disabled { opacity: 1 !important; background: var(--bg-elevated) !important; color: var(--text-muted) !important; }
 /* Outranks the field rules above (0,3,1), so only the control draws a box. */
 .cb-root .cb-control .cb-input, .cb-root .cb-control .cb-input:focus { background: transparent !important;

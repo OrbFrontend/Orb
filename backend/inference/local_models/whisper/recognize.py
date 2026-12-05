@@ -96,9 +96,19 @@ class _Decoder:
         return self._run([token], cached=True)
 
 
+def _log_softmax(logits: np.ndarray) -> np.ndarray:
+    import numpy as np  # noqa: PLC0415 -- deferred; numpy arrives with onnxruntime
+
+    shifted = logits - logits[np.isfinite(logits)].max()
+    return shifted - np.log(np.exp(shifted).sum())
+
+
 @onnx_runtime.using
-def transcribe(wav: np.ndarray, files: WhisperFiles) -> Transcript:
-    """Transcribe up to 30 s of 16 kHz mono audio."""
+def transcribe(wav: np.ndarray, files: WhisperFiles, *, language: str = "", no_speech_cutoff: float = 1.0) -> Transcript:
+    """Transcribe up to 30 s of 16 kHz mono audio, in *language* (a Whisper code) when the model knows it, else the one it hears.
+
+    A clip the model judges speechless with probability above *no_speech_cutoff* comes back empty without being decoded.
+    """
     import numpy as np  # noqa: PLC0415 -- deferred; numpy arrives with onnxruntime
 
     audio = np.asarray(wav, dtype=np.float32).reshape(-1)
@@ -114,9 +124,12 @@ def transcribe(wav: np.ndarray, files: WhisperFiles) -> Transcript:
 
     start = int(generation["decoder_start_token_id"])
     eos = int(generation["eos_token_id"])
-    languages = {token.strip("<|>"): int(index) for token, index in generation["lang_to_id"].items()}
+    language_ids = {token.strip("<|>"): int(index) for token, index in generation["lang_to_id"].items()}
     heard = decoder.start([start])
-    language_id = max(languages.values(), key=lambda index: heard[index])
+    # The no-speech token sits just before no-timestamps in every multilingual Whisper vocabulary.
+    if float(np.exp(_log_softmax(heard)[int(generation["no_timestamps_token_id"]) - 1])) > no_speech_cutoff:
+        return Transcript(text="", complete=True)
+    language_id = language_ids.get(language) or max(language_ids.values(), key=lambda index: heard[index])
     prompt = [start, language_id, int(generation["task_to_id"]["transcribe"]), int(generation["no_timestamps_token_id"])]
 
     # Only text tokens and end-of-text may be generated: a special token in
@@ -146,10 +159,15 @@ def transcribe(wav: np.ndarray, files: WhisperFiles) -> Transcript:
     return Transcript(text=text, complete=complete)
 
 
+def languages(files: WhisperFiles) -> list[str]:
+    """The language codes the checkpoint transcribes, in its own order."""
+    return [token.strip("<|>") for token in _read_json(files.generation_config)["lang_to_id"]]
+
+
 def release(files: WhisperFiles) -> None:
     """Release the encoder and decoder sessions."""
     onnx_runtime.release(files.encoder)
     onnx_runtime.release(files.decoder)
 
 
-__all__ = ["MAX_SECONDS", "Transcript", "WhisperFiles", "release", "transcribe"]
+__all__ = ["MAX_SECONDS", "Transcript", "WhisperFiles", "languages", "release", "transcribe"]

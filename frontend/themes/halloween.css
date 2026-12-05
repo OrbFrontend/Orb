@@ -126,11 +126,11 @@ body { background: var(--hw-board) !important; }
 .btn-danger:not(:disabled):hover { background: var(--hw-blood) !important; color: #f7e3d8 !important; }
 
 /* Send is a pumpkin: the button paints nothing of its own, the lantern image is the whole shape. */
-#send-btn { width: 46px; height: 46px; border: none !important; border-radius: 0 !important; color: var(--hw-ink) !important;
+#chat-input-wrap .ui-send { width: 46px; height: 46px; border: none !important; border-radius: 0 !important; color: var(--hw-ink) !important;
   background: url("/static/themes/assets/halloween-lantern.svg") center / 46px 46px no-repeat !important;
   transition: filter .12s !important; }
-#send-btn svg { margin-top: 5px; }
-#send-btn:not(:disabled):hover { filter: brightness(1.1) saturate(1.1); }
+#chat-input-wrap .ui-send svg { margin-top: 5px; }
+#chat-input-wrap .ui-send:not(:disabled):hover { filter: brightness(1.1) saturate(1.1); }
 #send-btn:disabled { opacity: 1 !important; filter: saturate(.55) brightness(.7); }
 .ui-stop { background: var(--hw-blood) !important; color: #f7e3d8 !important; border: none !important;
   border-radius: 50% !important; aspect-ratio: 1; filter: none !important; }

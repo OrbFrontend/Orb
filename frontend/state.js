@@ -112,6 +112,7 @@ export const S = {
   workflowInspectorCardRenderers: [], // Inspector cards by workflow
   workflowToolsPanelRenderers: [], // Tools-panel cards by workflow
   workflowMessageButtonRenderers: [], // Message buttons by workflow
+  workflowComposerControlRenderers: [], // Composer controls beside Send, by workflow
   workflowEventHandlers: {}, // Custom SSE handlers by event name
   workflowAttachmentRenderers: {}, // Attachment renderers by workflow id
   workflowAttachmentPlacements: {}, // Attachment placements by workflow id

@@ -168,6 +168,7 @@ FROZEN_ABI = {
     "registerWorkflowInspectorCard",
     "registerWorkflowToolsPanelCard",
     "registerWorkflowMessageButton",
+    "registerWorkflowComposerControl",
     "registerWorkflowEventHandler",
     "registerAttachmentRenderer",
     "registerRerollParams",
@@ -236,6 +237,7 @@ FROZEN_ABI = {
     "setWorkflowState",
     "localMlReady",
     "refreshLocalMlStatus",
+    "insertComposerText",
 }
 
 # -- 6. State ownership ---------------------------------------------------------

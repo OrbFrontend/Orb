@@ -26,6 +26,7 @@ import {
   stepWorkflowVariant,
   workflowActionJob,
 } from "./chat.js";
+import { insertComposerText } from "./chat_composer.js";
 import { responseError, sseError } from "./errors.js";
 import { pressedSelection } from "./message_selection.js";
 import { closeModal, setModalCloseGuard, showConfirmModal, showModal } from "./modal.js";
@@ -38,6 +39,7 @@ import { startWorkflowJob, stopButtonState, stopWorkflowJob } from "./workflow_j
 import {
   registerClickHandler,
   registerTextEffect,
+  registerWorkflowComposerControl,
   registerWorkflowEventHandler,
   registerWorkflowInspectorCard,
   registerWorkflowMessageButton,
@@ -49,7 +51,7 @@ import { clearTextEffect, startTextEffect } from "./workflow_text_effects.js";
 
 // Workflow modules use this facade for registration, requests, and playback.
 
-export const WORKFLOW_API_VERSION = 12;
+export const WORKFLOW_API_VERSION = 13;
 
 export {
   activateWorkflowVariant,
@@ -64,6 +66,7 @@ export {
   effectiveWorkflowEnabled,
   esc,
   escAttr,
+  insertComposerText,
   localMlReady,
   messageSegments,
   notifyError,
@@ -77,6 +80,7 @@ export {
   registerAction,
   registerClickHandler,
   registerTextEffect,
+  registerWorkflowComposerControl,
   registerWorkflowEventHandler,
   registerWorkflowInspectorCard,
   registerWorkflowMessageButton,

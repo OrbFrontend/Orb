@@ -81,6 +81,7 @@ from ..prompting import resolve_persona_id as _resolve_persona_id
 from ..prompting.lorebook import compute_constant_lorebook_block as _compute_constant_lorebook_block
 from . import gpu_swap_host as _gpu_swap_host
 from . import spark_tts_host as _spark_tts_host
+from . import speech_to_text_host as _speech_to_text_host
 from . import voice_clip_host as _voice_clip_host
 from . import zonos_tts_host as _zonos_tts_host
 from ._forced_call import forced_tool_call
@@ -236,6 +237,8 @@ __all__ = [
     "spark_voice_enroll",
     "spark_voice_reference_audio",
     "spark_voice_speak",
+    "speech_languages",
+    "transcribe_speech",
     "zonos_voice_server",
     "protected_runs",
     "run_audit",
@@ -377,6 +380,20 @@ async def prepare_voice_clip(data: bytes, settings: Settings, *, filename: str =
     ``WorkflowInputError`` for an unreadable or silent file.
     """
     return await _voice_clip_host.prepare_clip(data, settings, filename=filename)
+
+
+def speech_languages() -> list[str]:
+    """The language codes the built-in speech recognizer knows, ``[]`` before it is downloaded."""
+    return _speech_to_text_host.languages()
+
+
+async def transcribe_speech(pcm16: bytes, settings: Settings, *, language: str = "") -> str:
+    """Transcribe 16 kHz mono 16-bit little-endian PCM, at most 30 s, in *language* or the one heard; ``""`` for silence.
+
+    Raises ``WorkflowUnavailableError`` when the recognizer is not set up, ``WorkflowInputError`` for audio it cannot take, and
+    ``WorkflowUserFacingError`` when decoding loops instead of ending.
+    """
+    return await _speech_to_text_host.transcribe(pcm16, settings, language=language)
 
 
 def zonos_voice_server(settings: Settings, *, enroll: bool = False) -> AbstractAsyncContextManager[str]:

@@ -3,7 +3,7 @@ import { apiFetch } from "./api.js";
 import { sendMessage } from "./chat_stream.js";
 import { refreshCastRailIntent } from "./group_setup.js";
 import { CLOSE_ICON } from "./icons.js";
-import { conversationState, S, turnActive } from "./state.js";
+import { conversationState, effectiveWorkflowEnabled, S, subscribe, turnActive } from "./state.js";
 import { $, formatBytes, toast } from "./utils.js";
 import { validate } from "./validate.js";
 
@@ -246,5 +246,60 @@ export function initComposer() {
     acceptGhost();
   });
 }
+
+let _controlsHtml = null;
+
+/** Paint each enabled workflow's composer control beside Send; a renderer returning "" shows nothing. */
+export function renderComposerControls() {
+  const slot = $("composer-workflow-controls");
+  if (!slot) return;
+  let html = "";
+  for (const { workflowId, render } of S.workflowComposerControlRenderers) {
+    if (!effectiveWorkflowEnabled(workflowId)) continue;
+    try {
+      const piece = render();
+      if (typeof piece === "string") html += piece;
+    } catch (e) {
+      console.error("workflow composer control renderer threw:", e);
+    }
+  }
+  // A control mid-press keeps its element (and pointer capture) unless its markup really changed.
+  if (html === _controlsHtml) return;
+  _controlsHtml = html;
+  slot.innerHTML = html;
+}
+
+const joinable = (before, text) => (before && !/\s$/.test(before) && !/^\s/.test(text) ? ` ${text}` : text);
+
+/**
+ * Insert *text* at the composer's caret, spaced from the words around it. Text for a conversation that is no longer shown
+ * joins the end of that conversation's draft. Returns false when there is no conversation to write into.
+ */
+export function insertComposerText(text, convId = S.activeConvId) {
+  if (!text || convId == null) return false;
+  if (convId !== S.activeConvId) {
+    if (!S.conversations.some((c) => c.id === convId)) return false;
+    const state = conversationState(convId);
+    const draft = state.draft || localStorage.getItem(`orb-chat-draft:${convId}`) || "";
+    state.draft = draft + joinable(draft, text);
+    localStorage.setItem(`orb-chat-draft:${convId}`, state.draft);
+    return true;
+  }
+  const inp = $("chat-input");
+  // A control beside Send hands focus back, so Enter sends what it wrote. While the chat loads the box is disabled but
+  // already holds its draft.
+  if (!inp.disabled && $("composer-workflow-controls").contains(document.activeElement)) inp.focus();
+  const start = inp.selectionStart;
+  const piece = joinable(inp.value.slice(0, start), text);
+  if (document.activeElement === inp && document.execCommand("insertText", false, piece)) return true;
+  inp.setRangeText(piece, start, inp.selectionEnd, "end");
+  onComposerInput();
+  return true;
+}
+
+subscribe("settings", (patch) => {
+  if ("workflow_enabled" in patch || "workflows_globally_enabled" in patch) renderComposerControls();
+});
+subscribe("local-ml", renderComposerControls);
 
 registerAction("composer", "attachImage", () => triggerAttachImage());

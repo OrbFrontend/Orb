@@ -119,10 +119,11 @@ body { background:
 .btn-danger { color: var(--od-coral) !important; }
 .btn-danger:not(:disabled):hover { background: var(--od-coral) !important; color: var(--od-coral-ink) !important; }
 
-#send-btn, .ui-stop, #burger-btn { border-radius: 50% !important; aspect-ratio: 1; border: none !important;
+#chat-input-wrap .ui-send, .ui-stop, #burger-btn { border-radius: 50% !important; aspect-ratio: 1; border: none !important;
   box-shadow: none !important; }
-#send-btn { background: var(--od-glow) !important; color: var(--od-ink) !important; position: relative; }
-#send-btn:not(:disabled):hover { background: var(--od-glow-hover) !important; }
+#chat-input-wrap .ui-send { background: var(--od-glow) !important; color: var(--od-ink) !important; }
+#chat-input-wrap .ui-send:not(:disabled):hover { background: var(--od-glow-hover) !important; }
+#send-btn { position: relative; }
 .ui-stop { background: var(--od-coral) !important; color: var(--od-coral-ink) !important; }
 .ui-stop:hover { background: #ffb092 !important; }
 #burger-btn { background: transparent !important; box-shadow: inset 0 0 0 1px var(--od-ring-strong) !important;

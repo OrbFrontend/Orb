@@ -75,3 +75,4 @@ out requests across the whole app.
 |---|---|
 | [Image Generation](../multimedia/image-generation.md) | Generate a scene image with ComfyUI or a cloud provider. |
 | [Text-to-Speech](../multimedia/tts.md) | Read character dialogue aloud. |
+| [Speech-to-Text](../multimedia/stt.md) | Dictate messages with a local speech recognizer. |
