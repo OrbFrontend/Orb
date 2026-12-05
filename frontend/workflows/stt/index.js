@@ -9,7 +9,6 @@ import {
   registerAction,
   registerWorkflowComposerControl,
   registerWorkflowToolsPanelCard,
-  showConfirmModal,
   subscribe,
   toast,
 } from "/static/workflow_api.js";
@@ -238,13 +237,7 @@ function languageHtml() {
     </label>`;
 }
 
-function deleteHtml() {
-  const f = info();
-  if (!f?.present || busy) return "";
-  return `<button class="btn btn-sm btn-danger tool-card-btn" data-wf-action="${WORKFLOW_ID}:delete">Delete speech recognizer</button>`;
-}
-
-const cardBody = () => `${setupHtml()}${micNote()}${languageHtml()}${deleteHtml()}`;
+const cardBody = () => `${setupHtml()}${micNote()}${languageHtml()}`;
 
 function refreshCard() {
   const el = document.getElementById(CARD_BODY_ID);
@@ -287,27 +280,6 @@ async function loadConfig() {
     console.warn("stt: config load failed", e);
   }
   refreshCard();
-}
-
-function confirmDelete() {
-  showConfirmModal(
-    {
-      title: "Delete speech recognizer",
-      message: "Cloned voices' advanced mode also uses it. It can be downloaded again.",
-      confirmText: "Delete",
-    },
-    () => deleteModel(),
-  );
-}
-
-async function deleteModel() {
-  discard();
-  try {
-    await api.del(`/local-ml/${FEATURE}/model`);
-  } catch (e) {
-    toast(e?.message || "Delete failed.", true);
-  }
-  await loadStatus();
 }
 
 async function setup() {
@@ -353,7 +325,6 @@ injectStyles();
 registerAction(WORKFLOW_ID, "mic", onMic);
 registerAction(WORKFLOW_ID, "setup", () => setup());
 registerAction(WORKFLOW_ID, "language", (el) => saveLanguage(el));
-registerAction(WORKFLOW_ID, "delete", confirmDelete);
 registerWorkflowComposerControl(WORKFLOW_ID, () => {
   queueMicrotask(paintMic);
   return micHtml();
