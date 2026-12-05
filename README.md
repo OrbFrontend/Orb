@@ -50,31 +50,7 @@ The system uses a three-pass architecture, with the agent and writer optionally 
 3. **Editor Pass** - A ReAct loop - Self-audit for slop and length optimization phase. This is surgical, errors will be programmatically detected, 
 the model only needs to write replacement for targeted sentences
 
-### Single and Dual Model Modes
-
-In most local setups, the user doesn't have enough resource to load more than one model at a time. Single-Model Mode addresses this by using the same model for both writing and agentic tasks. KV cache is respected by design so prompt reprocessing is avoided.
-
-For the best experience, use Dual-Model Mode. Some harnesses are dropped in this mode so the models should perform better.
-
 ### KV Cache Reuse Strategy
-
-For optimal KV cache reuse, the following will remain consistent across passes:
-
-#### 1. System Prompt
-- The system prompt (character card, instructions, etc.) is identical across all passes
-- Includes character description, scenario, example dialogue, and additional instructions
-
-#### 2. Tool Schemas
-- The same tool definitions must be sent in each LLM call for kv cache reuse
-- Inconsistent tool schemas break KV cache alignment
-
-#### 3. Chat History
-- The conversation history (previous messages) is identical across all passes
-- Maintains exact same message content, attachments, and ordering
-
-#### 4. Agent Instructions and Injected Prompts
-- These are dynamic and go in the tail, they change across passes and turns
-- They will receive the highest attention from the LLM
 
 For a visual walkthrough of the cache mechanism across all three passes and the reasoning-mode fork, open [kv-cache-animation](https://orbfrontend.github.io/Orb/architecture/kv-cache-animation.html) in a browser. The full write-up is in [docs/architecture/kv-cache.md](docs/architecture/kv-cache.md).
 
