@@ -54,6 +54,20 @@ def _st_delay_level(level: int) -> bool | int:
     return level if level > 1 else bool(level)
 
 
+def _probability(item: Mapping[str, Any], ext: Mapping[str, Any]) -> int:
+    """SillyTavern's Trigger %, top level in a World Info file and under ``extensions`` in a card; ``useProbability`` off is 100."""
+    use = item.get("useProbability", ext.get("useProbability"))
+    if use is not None and not use:
+        return 100
+    value = item.get("probability", ext.get("probability"))
+    if value is None:
+        return 100
+    try:
+        return min(max(round(float(value)), 0), 100)
+    except (TypeError, ValueError):
+        return 100
+
+
 def normalise_lorebook_entry(item: dict) -> dict:
     keywords = _str_list(item.get("keys") or item.get("key") or [])
     secondary_keys = _str_list(item.get("secondary_keys") or item.get("keysecondary") or [])
@@ -90,6 +104,7 @@ def normalise_lorebook_entry(item: dict) -> dict:
         "delay_until_recursion": _delay_level(
             item.get("delay_until_recursion") or item.get("delayUntilRecursion") or ext.get("delay_until_recursion")
         ),
+        "probability": _probability(item, ext),
     }
 
 
@@ -114,6 +129,8 @@ def lorebook_to_book(world_name: str, entries: Sequence[Mapping[str, Any]], *, d
                     "case_sensitive": not bool(e["case_insensitive"]),
                     **{key: bool(e.get(key)) for key in _RECURSION_FLAGS},
                     "delay_until_recursion": _st_delay_level(int(e.get("delay_until_recursion") or 0)),
+                    "probability": int(e.get("probability", 100)),
+                    "useProbability": True,
                 },
                 "position": "after_char",
                 "enabled": bool(e["enabled"]),

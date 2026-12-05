@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import random
 import re
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, NamedTuple
@@ -106,6 +107,12 @@ def _entry_hits(entry: Mapping[str, Any], scan_text: str, lowered: str) -> bool:
     )
 
 
+def _passes_probability(entry: Mapping[str, Any], rng: random.Random | None = None) -> bool:
+    """SillyTavern's Trigger %: an activated entry stays in with ``probability`` percent chance (100 always, 0 never)."""
+    chance = entry.get("probability")
+    return chance is None or chance >= 100 or (rng or random).random() * 100 < chance
+
+
 def _recent_text(messages: Sequence[Mapping[str, Any]], scan_depth: int) -> str:
     return " ".join(m.get("content") or "" for m in messages[-scan_depth:] if m.get("content"))
 
@@ -140,13 +147,15 @@ def scan_keyword_entries(
     ``prevent_recursion`` entry's text is never scanned; an ``exclude_recursion`` entry activates only in the first step.
     ``delay_until_recursion`` is a level: recursion starts at the lowest one, admitting entries at or below it, and when a step
     adds no text the next level gets one more step. *entry_text* gives the text an activated entry contributes (its content by
-    default).
+    default). Each matched entry rolls its ``probability`` once: one that fails is out for the whole scan, adding no text.
     """
     text_of = entry_text or (lambda e: e.get("content") or "")
     chat_text = _recent_text(messages, scan_depth)
     lowered = chat_text.lower()
     remaining = list(entries)
-    step = [e for e in remaining if not e.get("delay_until_recursion") and _entry_hits(e, chat_text, lowered)]
+    matched = [e for e in remaining if not e.get("delay_until_recursion") and _entry_hits(e, chat_text, lowered)]
+    seen = {id(e) for e in matched}
+    step = [e for e in matched if _passes_probability(e)]
     activated = {id(e) for e in step}
     if not recursive:
         return step
@@ -162,14 +171,16 @@ def scan_keyword_entries(
             level = levels.pop(0)
         seeded = False
         buffer += added
-        remaining = [e for e in remaining if id(e) not in activated and not e.get("exclude_recursion")]
+        remaining = [e for e in remaining if id(e) not in seen and not e.get("exclude_recursion")]
         # Newlines keep a keyword phrase from matching across the end of one text and the start of the next.
         scan_text = "\n".join([chat_text, *buffer])
-        step = [
+        matched = [
             e
             for e in remaining
             if int(e.get("delay_until_recursion") or 0) <= level and _entry_hits(e, scan_text, scan_text.lower())
         ]
+        seen.update(id(e) for e in matched)
+        step = [e for e in matched if _passes_probability(e)]
         activated.update(id(e) for e in step)
     return [e for e in entries if id(e) in activated]
 
@@ -262,6 +273,22 @@ def _resolved_content(entry: Mapping[str, Any], macros: Macros | None) -> str:
     return _resolve_at(macros, f"{_place(entry)}:content", entry.get("content", ""))
 
 
+def _prefix_constants(entries: Sequence[Mapping[str, Any]], macros: Macros | None) -> list[Mapping[str, Any]]:
+    """Effective constant entries bound for the cached prefix.
+
+    Their ``probability`` rolls once per conversation, seeded at the entry's place, so the prefix stays byte-stable (KV cache)
+    and every builder of it agrees; without a seed it rolls fresh.
+    """
+    seed = macros.seed if macros else ""
+    return [
+        e
+        for e in select_effective_entries(entries)
+        if e.get("constant")
+        and not e.get("at_depth")
+        and _passes_probability(e, random.Random(f"{seed}|{_place(e)}:probability") if seed else None)
+    ]
+
+
 def resolve_entries(entries: Sequence[Mapping[str, Any]], macros: Macros | None) -> list[ResolvedEntry]:
     """Resolve *entries* in the canonical lorebook order: authored before dynamic, then priority DESC, sort_order ASC, id ASC."""
     ordered = sorted(entries, key=lambda e: (is_dynamic(e), -e.get("priority", 100), e.get("sort_order", 0), e.get("id", 0)))
@@ -298,8 +325,7 @@ def select_active_entries(
     if director_selected is None:
         sources: list[str] = []
         if recursive:
-            prefix = [e for e in effective if e.get("constant") and not e.get("at_depth")]
-            constant = [*resolve_entries(prefix, macros), *depth]
+            constant = [*resolve_entries(_prefix_constants(entries, macros), macros), *depth]
             sources = [r.content for r in constant if not r.entry.get("prevent_recursion")]
         return scan_keyword_entries(
             messages or [],
@@ -387,13 +413,14 @@ def compute_agentic_lorebook_block(
 
 def compute_constant_lorebook_block(entries: Sequence[Mapping[str, Any]], macros: Macros | None = None) -> str:
     """Render constant lorebook entries for the prompt prefix."""
-    prefix_bound = [e for e in select_effective_entries(entries) if e.get("constant") and not e.get("at_depth")]
-    return render_lorebook_block(prefix_bound, macros)
+    return render_lorebook_block(_prefix_constants(entries, macros), macros)
 
 
 def resolve_depth_entries(entries: Sequence[Mapping[str, Any]], macros: Macros | None = None) -> list[ResolvedEntry]:
-    """Resolve depth-positioned lorebook entries for the prompt tail, once per turn."""
-    depth_bound = [e for e in select_effective_entries(entries) if e.get("constant") and e.get("at_depth")]
+    """Resolve depth-positioned lorebook entries for the prompt tail, once per turn; each rolls its ``probability`` anew."""
+    depth_bound = [
+        e for e in select_effective_entries(entries) if e.get("constant") and e.get("at_depth") and _passes_probability(e)
+    ]
     # Read fresh every turn: random and roll roll anew, a pick stays fixed for its entry.
     fresh = macros._replace(fresh=True) if macros else None
     return resolve_entries(depth_bound, fresh)

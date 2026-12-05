@@ -1,7 +1,8 @@
 """Recursive keyword activation follows SillyTavern's rules, and the recursion flags survive a World Info import."""
 
-from backend.features.lorebook import normalise_lorebook_entry
-from backend.prompting.lorebook import select_active_entries
+from backend.core import Macros
+from backend.features.lorebook import lorebook_to_book, normalise_lorebook_entry
+from backend.prompting.lorebook import compute_constant_lorebook_block, resolve_depth_entries, select_active_entries
 
 
 def _entry(entry_id: int, name: str, keywords: list[str], content: str, **flags) -> dict:
@@ -61,3 +62,32 @@ def test_world_info_recursion_flags_import():
     )
     assert [world_info[f] for f in flags] == [True, True, 2]
     assert [card_book[f] for f in flags] == [False, True, 1]
+
+
+def test_failed_trigger_roll_drops_the_entry_and_its_recursion():
+    chat = [{"role": "user", "content": "A dragon circles overhead."}]
+    dragon = _entry(1, "Dragon", ["dragon"], "The dragon guards the tower.")
+    tower = _entry(2, "Tower", ["tower"], "The tower hides the orb.")
+    orb = _entry(3, "Orb", ["orb"], "The orb hums.")
+    assert _names([{**dragon, "probability": 0}, tower, orb], chat) == []
+    assert _names([dragon, {**tower, "probability": 0}, orb], chat) == ["Dragon"]
+
+    depth = _entry(4, "Depth", [], "x", constant=1, at_depth=1, probability=0)
+    assert resolve_depth_entries([depth, {**depth, "id": 5, "probability": 100}])[0].entry["id"] == 5
+
+    # A prefix constant rolls once per conversation, so every builder of the cached prefix renders the same bytes.
+    macros = Macros(user="U", char="C", seed="chat-1")
+    canon = [_entry(i, f"Canon {i}", [], f"Fact {i}.", constant=1, probability=50) for i in range(40)]
+    block = compute_constant_lorebook_block(canon, macros)
+    assert block == compute_constant_lorebook_block(canon, macros)
+    assert 0 < block.count("Fact") < 40
+
+
+def test_trigger_percent_round_trips_world_info_and_card_books():
+    assert normalise_lorebook_entry({"key": ["a"], "probability": 35, "useProbability": True})["probability"] == 35
+    assert normalise_lorebook_entry({"key": ["a"], "probability": 35, "useProbability": False})["probability"] == 100
+    card = normalise_lorebook_entry({"keys": ["a"], "extensions": {"probability": 0, "useProbability": True}})
+    assert card["probability"] == 0
+    stored = {"id": 1, "name": "A", "keywords": ["a"], "content": "x", "enabled": 1, "sort_order": 0, "priority": 100}
+    exported = lorebook_to_book("W", [{**stored, "case_insensitive": 1, "probability": 35}])["entries"][0]
+    assert normalise_lorebook_entry(exported)["probability"] == 35

@@ -51,9 +51,21 @@ matches. Each entry can change this with the options below its keywords:
 Recursion is part of keyword triggers, so it does not run while Agentic Lorebook
 picks entries. With recursion off, delayed entries never activate.
 
-Orb does not implement token budgets, probability, sticky or cooldown rules,
-inclusion groups, roles, per-entry scan depth, a recursion step limit, or
-character filters.
+## Trigger %
+
+**Trigger %** beside Priority is the chance an entry is inserted when it
+activates. 100 (the default) always inserts it; 0 never does.
+
+- Keyword-activated and **Constant + @ Depth** entries roll on every reply.
+- A **Constant** entry in the system prompt rolls once per chat, so the cached
+  prompt stays the same from reply to reply.
+- An entry that misses its roll is out for that reply: recursion cannot bring it
+  back, and its text does not trigger other entries.
+- Entries the Director picks in Agentic Lorebook do not roll.
+
+Orb does not implement token budgets, sticky or cooldown rules, inclusion
+groups, roles, per-entry scan depth, a recursion step limit, or character
+filters.
 
 Active entries use a stable order: priority, insertion order, then age. This keeps
 prompt content predictable across turns.
@@ -86,9 +98,10 @@ character-card lorebook imports into a new World.
 | `case_sensitive` or `extensions.case_sensitive` | Case sensitivity |
 | `position: 4` or `extensions.position: 4` | `@ Depth` |
 | `excludeRecursion`, `preventRecursion`, `delayUntilRecursion` (or their `extensions` snake_case keys) | Recursion options |
+| `probability` and `useProbability` (or under `extensions`) | Trigger % |
 
 Orb reads these fields from both top-level and embedded SillyTavern formats. It
 removes V3 decorators and does not preserve SillyTavern options that Orb cannot
 use. Export preserves the common fields: keywords, secondary keywords, content,
 name, enabled state, constant placement, insertion order, case sensitivity,
-`@ Depth`, and recursion options.
+`@ Depth`, recursion options, and Trigger %.

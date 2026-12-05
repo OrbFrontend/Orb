@@ -404,6 +404,7 @@ class LorebookEntryRow(TypedDict):
     exclude_recursion: int
     prevent_recursion: int
     delay_until_recursion: int
+    probability: int
     priority: int
     enabled: int
     sort_order: int

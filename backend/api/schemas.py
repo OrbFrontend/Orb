@@ -442,6 +442,7 @@ class LorebookEntryCreate(BaseModel):
     exclude_recursion: bool = False
     prevent_recursion: bool = False
     delay_until_recursion: int = Field(default=0, ge=0)  # 0 off, else the recursion level
+    probability: int = Field(default=100, ge=0, le=100)  # percent chance an activated entry is inserted
     priority: int = 100
     enabled: bool = True
 
@@ -459,6 +460,7 @@ class LorebookEntryUpdate(BaseModel):
     exclude_recursion: bool | None = None
     prevent_recursion: bool | None = None
     delay_until_recursion: int | None = Field(default=None, ge=0)
+    probability: int | None = Field(default=None, ge=0, le=100)
     priority: int | None = None
     enabled: bool | None = None
 

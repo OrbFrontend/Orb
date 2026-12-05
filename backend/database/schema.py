@@ -394,6 +394,7 @@ CREATE TABLE IF NOT EXISTS lorebook_entries (
     exclude_recursion INTEGER NOT NULL DEFAULT 0,
     prevent_recursion INTEGER NOT NULL DEFAULT 0,
     delay_until_recursion INTEGER NOT NULL DEFAULT 0,
+    probability INTEGER NOT NULL DEFAULT 100,
     priority INTEGER NOT NULL DEFAULT 100,
     enabled BOOLEAN NOT NULL DEFAULT 1,
     sort_order INTEGER NOT NULL DEFAULT 0,

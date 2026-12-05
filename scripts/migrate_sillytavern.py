@@ -60,6 +60,7 @@ REQUIRED_COLUMNS = {
         "exclude_recursion",
         "prevent_recursion",
         "delay_until_recursion",
+        "probability",
     ),
     "group_members": ("speaker_key", "card_sheet_override", "public_profile_override", "member_kind"),
     "user_personas": ("name", "description", "avatar_color", "avatar_b64", "avatar_mime"),
@@ -568,9 +569,9 @@ def write_world(conn: sqlite3.Connection, name: str, entries: list[dict], enable
         conn.execute(
             """INSERT INTO lorebook_entries
                (world_id, name, content, keywords, case_insensitive, constant, at_depth, use_regex, selective,
-                secondary_keys, exclude_recursion, prevent_recursion, delay_until_recursion, priority, enabled, sort_order,
-                entry_layer, entry_revision, overlay_action, supersedes_entry_id, archived, created_at, updated_at)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'authored', 0, '', NULL, 0, ?, ?)""",
+                secondary_keys, exclude_recursion, prevent_recursion, delay_until_recursion, probability, priority, enabled,
+                sort_order, entry_layer, entry_revision, overlay_action, supersedes_entry_id, archived, created_at, updated_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'authored', 0, '', NULL, 0, ?, ?)""",
             (
                 world_id,
                 data["name"],
@@ -585,6 +586,7 @@ def write_world(conn: sqlite3.Connection, name: str, entries: list[dict], enable
                 1 if data["exclude_recursion"] else 0,
                 1 if data["prevent_recursion"] else 0,
                 data["delay_until_recursion"],
+                data["probability"],
                 data["priority"],
                 1 if data["enabled"] else 0,
                 data["sort_order"],

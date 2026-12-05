@@ -39,6 +39,7 @@ const _emptyDraft = () => ({
   exclude_recursion: false,
   prevent_recursion: false,
   delay_until_recursion: 0, // 0 off, else the recursion level
+  probability: 100,
 });
 
 const _draftFromEntry = (e) => ({
@@ -56,6 +57,7 @@ const _draftFromEntry = (e) => ({
   exclude_recursion: boolFlag(e.exclude_recursion),
   prevent_recursion: boolFlag(e.prevent_recursion),
   delay_until_recursion: Number(e.delay_until_recursion) || 0,
+  probability: e.probability ?? 100,
 });
 
 let _draft = _emptyDraft();
@@ -608,7 +610,7 @@ function renderLorebookDrawer() {
 const _CHANGED_ELSEWHERE = `<div class="lb-layer-banner lb-changed-elsewhere" role="status">A field you are editing was
   changed elsewhere too. Save keeps your version of it; Discard loads the new one.</div>`;
 
-function _recursionFlag(field, label, title, disabled = false) {
+function _optionFlag(field, label, title, disabled = false) {
   return `<label class="lb-case-check" title="${title}">
             <input type="checkbox" ${_draft[field] ? "checked" : ""} ${disabled ? "disabled" : ""}
                    data-wf-action="lorebook:draftFlag" data-wf-on="change" data-field="${field}">
@@ -640,6 +642,10 @@ function _buildEditorHtml() {
           <span class="lb-priority-label">Priority</span>
           <input id="lb-priority" class="lb-priority-input" type="number" value="${_draft.priority}"
                  data-wf-action="lorebook:draftPriority" data-wf-on="input">
+          <span class="lb-priority-label"
+                title="Chance this entry is inserted when it activates, rolled every reply. A Constant entry without @ Depth rolls once per chat">Trigger %</span>
+          <input class="lb-priority-input lb-probability-input" type="number" min="0" max="100" step="1"
+                 value="${_draft.probability}" data-wf-action="lorebook:draftProbability" data-wf-on="input">
         </div>
       </div>
       <div class="lb-editor-keywords${_draft.constant ? " lb-keywords-disabled" : ""}">
@@ -689,16 +695,16 @@ function _buildEditorHtml() {
       </div>`
           : ""
       }
-      <div class="lb-editor-keywords lb-recursion-section">
-        <div class="lb-keyword-footer lb-recursion-row">
-          ${_recursionFlag("exclude_recursion", "Non-recursable", "Other entries' text cannot trigger this entry", _draft.constant)}
-          ${_recursionFlag("prevent_recursion", "Prevent further recursion", "This entry's text does not trigger other entries")}
+      <div class="lb-editor-keywords lb-options-section">
+        <div class="lb-keyword-footer lb-options-row">
+          ${_optionFlag("exclude_recursion", "Non-recursable", "Other entries' text cannot trigger this entry", _draft.constant)}
+          ${_optionFlag("prevent_recursion", "Prevent further recursion", "This entry's text does not trigger other entries")}
           <label class="lb-case-check" title="Only other entries' text can trigger this entry">
             <input type="checkbox" ${_draft.delay_until_recursion ? "checked" : ""} ${_draft.constant ? "disabled" : ""}
                    data-wf-action="lorebook:delayToggle" data-wf-on="change">
             <span>Delay until recursion</span>
           </label>
-          <label class="lb-case-check${_draft.delay_until_recursion && !_draft.constant ? "" : " lb-delay-off"}"
+          <label class="lb-case-check${_draft.delay_until_recursion && !_draft.constant ? "" : " lb-option-off"}"
                  title="Level 2 and up wait until lower levels have stopped activating entries">
             <span>Level</span>
             <input type="number" class="lb-priority-input lb-delay-level" min="1" step="1"
@@ -852,6 +858,7 @@ async function lbSaveEntry() {
       exclude_recursion: _draft.exclude_recursion,
       prevent_recursion: _draft.prevent_recursion,
       delay_until_recursion: _draft.delay_until_recursion,
+      probability: _draft.probability,
       priority: _draft.priority,
       enabled: _draft.enabled,
     });
@@ -1298,6 +1305,10 @@ registerActions("lorebook", {
   backToList: () => lbBackToList(),
   draftText: (el) => lbDraftChange(el.dataset.field, el.value),
   draftPriority: (el) => lbDraftChange("priority", parseInt(el.value, 10) || 0),
+  draftProbability: (el) => {
+    const value = parseInt(el.value, 10);
+    lbDraftChange("probability", Number.isNaN(value) ? 100 : Math.min(Math.max(value, 0), 100));
+  },
   delayToggle: (el) => {
     lbDraftChange("delay_until_recursion", el.checked ? 1 : 0);
     renderLorebookDrawer();
