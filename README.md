@@ -50,12 +50,6 @@ The system uses a three-pass architecture, with the agent and writer optionally 
 3. **Editor Pass** - A ReAct loop - Self-audit for slop and length optimization phase. This is surgical, errors will be programmatically detected, 
 the model only needs to write replacement for targeted sentences
 
-### Single and Dual Model Modes
-
-In most local setups, the user doesn't have enough resource to load more than one model at a time. Single-Model Mode addresses this by using the same model for both writing and agentic tasks. KV cache is respected by design so prompt reprocessing is avoided.
-
-For the best experience, use Dual-Model Mode. Some harnesses are dropped in this mode so the models should perform better.
-
 ### KV Cache Reuse Strategy
 
 For a visual walkthrough of the cache mechanism across all three passes and the reasoning-mode fork, open [kv-cache-animation](https://orbfrontend.github.io/Orb/architecture/kv-cache-animation.html) in a browser. The full write-up is in [docs/architecture/kv-cache.md](docs/architecture/kv-cache.md).
