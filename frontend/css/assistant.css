@@ -133,8 +133,13 @@
   padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important;
   box-shadow: none !important; resize: none; overflow-y: auto; font-size: 13px; line-height: 1.5; }
 .asst-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.asst-scope { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px;
+.asst-scope { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 11px;
   color: var(--text-muted); cursor: default; }
+.asst-scope > * { flex: 0 0 auto; white-space: pre; }
+.asst-scope-quote, .asst-scope-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.asst-scope-quote { flex-shrink: 1; }
+.asst-scope-label { max-width: 100%; }
+.asst-scope-quote ~ .asst-scope-label { max-width: calc(100% - 4em); }
 /* Options and Clear are one pair of framed buttons; open reads as pressed. */
 .asst-head-btn { --ui-icon-size: 13px; height: 24px; padding: 0 9px; gap: 5px; }
 .asst-gear { margin-left: auto; }

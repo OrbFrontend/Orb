@@ -78,7 +78,7 @@ const APPLY_KIND = "assistant-apply";
 // The longest selection a request carries; the server shows the model less and says how much it left out.
 const MAX_SELECTION_CHARS = 20000;
 // How much of the selection the label under the input shows, and a request's bubble keeps.
-const SCOPE_SELECTION_CHARS = 40;
+const SCOPE_SELECTION_CHARS = 400;
 const SHOWN_SELECTION_CHARS = 200;
 // Every settings key a tool can write, read again after a run whose changes may not all have been reported.
 const SWITCH_KEYS = [
@@ -533,7 +533,19 @@ function paintScope() {
   const context = busy && run ? run.context : captureContext();
   const selected = busy ? null : selectionIn(context);
   const quote = selected ? oneLine(selected.toString(), SCOPE_SELECTION_CHARS) : "";
-  scope.textContent = quote ? `“${quote}” · ${context.label}` : context.label;
+  const label = document.createElement("span");
+  label.className = "asst-scope-label";
+  label.textContent = context.label;
+  if (quote) {
+    const quoted = document.createElement("span");
+    quoted.className = "asst-scope-quote";
+    quoted.textContent = `“${quote}`;
+    const sep = document.createElement("span");
+    sep.textContent = "” · ";
+    scope.replaceChildren(quoted, sep, label);
+  } else {
+    scope.replaceChildren(label);
+  }
   scope.title = busy ? `Working on: ${context.label}` : `Your next message is about: ${context.label}`;
 }
 

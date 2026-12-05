@@ -552,9 +552,14 @@ function updateEndpointsLabel() {
     el.title = "";
     return;
   }
-  const MAX = 30;
-  const EDGE = 12;
-  el.textContent = model.length <= MAX ? model : `${model.slice(0, EDGE)}...${model.slice(-EDGE)}`;
+  const TAIL = 12;
+  const head = document.createElement("span");
+  head.className = "endpoints-label-head";
+  head.textContent = model.length > TAIL ? model.slice(0, -TAIL) : model;
+  const tail = document.createElement("span");
+  tail.className = "endpoints-label-tail";
+  tail.textContent = model.length > TAIL ? model.slice(-TAIL) : "";
+  el.replaceChildren(head, tail);
   el.title = model;
 }
 

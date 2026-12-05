@@ -35,6 +35,11 @@
 .sidebar-section-body { padding: 0 8px 12px; overflow: hidden; }
 /* A lane's rows reach its edges, so their content lines up with rows outside lanes. */
 .frag-lane > .fragment-item { margin-inline: -8px; }
+#endpoints-label { display: flex; min-width: 0; white-space: nowrap; }
+.endpoints-label-head { overflow: hidden; text-overflow: ellipsis; }
+.endpoints-label-tail { flex-shrink: 0; }
+.sidebar-section-header:has(#endpoints-label) { gap: 8px; }
+.sidebar-section-header:has(#endpoints-label) .arrow { flex-shrink: 0; }
 #endpoints-section { padding-top: 6px; }
 .claude-code-setup { margin: 10px 0 12px; }
 .claude-code-setup-action { display: flex; flex-direction: column; gap: 8px; }

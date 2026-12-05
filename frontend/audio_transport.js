@@ -130,7 +130,7 @@ function _sourceText(st) {
       source.msgId != null && (!source.label || source.label === "Speech")
         ? speakerLabel(msg)
         : source.label || "Audio",
-    preview: preview.length > 90 ? `${preview.slice(0, 87)}…` : preview,
+    preview: preview.slice(0, 400),
     msgId: source.msgId,
   };
 }
