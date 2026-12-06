@@ -10,7 +10,7 @@ from typing import Any
 
 import httpx
 
-from ....analysis import ConditionInputs, condition_report, evaluate_condition
+from ....analysis import ConditionInputs, ConditionResult, condition_report, evaluate_condition
 from ....core import Macros
 from ....core.llm_types import ParsedToolCall
 from ....inference import (
@@ -50,26 +50,18 @@ def gate_question(fragment: Mapping[str, Any]) -> str:
     return value.strip() if isinstance(value, str) else ""
 
 
-def gate_script(fragment: Mapping[str, Any]) -> str:
-    """The fragment's condition, or ``""`` when it has none."""
-    value = fragment.get("gate_script")
-    return value.strip() if isinstance(value, str) else ""
-
-
 def condition_gate(
-    fragment: Mapping[str, Any], *, draft: str, previous: str, user: str, macros: Macros | None = None
-) -> tuple[ParsedToolCall, str]:
-    """Evaluate *fragment*'s condition on *draft* and return its Inspector record and what ``{{condition}}`` stands for.
-
-    Unlike the Judge gate it fails closed: a condition that errors does not pass, and the record says why. *previous* is the
-    newest previous reply and *user* the user's message; *macros* fills the macros in the script's text arguments.
-    """
-    script = gate_script(fragment)
-    result = evaluate_condition(
-        script,
-        ConditionInputs(draft, previous=previous, user=user),
-        expand=macros.resolve_prompt if macros is not None else None,
-    )
+    fragment: Mapping[str, Any], inputs: ConditionInputs, *, macros: Macros | None = None
+) -> tuple[ConditionResult, ParsedToolCall, str] | None:
+    """Evaluate a defined condition and return the result, Inspector record and ``{{condition}}`` text."""
+    value = fragment.get("gate_script", "")
+    script = value.strip() if isinstance(value, str) else ""
+    if script:
+        result = evaluate_condition(script, inputs, expand=macros.resolve_prompt if macros is not None else None)
+    elif isinstance(value, str):
+        return None
+    else:
+        result = ConditionResult(passed=False, error="Condition must be text.")
     arguments: dict[str, Any] = {
         "fragment_id": fragment.get("id", ""),
         "label": fragment.get("label") or fragment.get("id", ""),
@@ -80,7 +72,7 @@ def condition_gate(
     if result.error:
         arguments["error"] = result.error
         logger.warning("Condition of fragment %r failed (%s); skipping it", fragment.get("id", ""), result.error)
-    return {"name": CONDITION_RECORD_NAME, "arguments": arguments}, condition_report(script, result)
+    return result, {"name": CONDITION_RECORD_NAME, "arguments": arguments}, condition_report(script, result)
 
 
 def gate_replies(fragment: Mapping[str, Any]) -> int:

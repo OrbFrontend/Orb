@@ -162,8 +162,6 @@ async function toggleMoodFragmentEnabled(id, newEnabled) {
 const EDITOR_LANE_FIELD_TYPES = new Set(["feedback", "recast", "rewrite"]);
 // Editor edits of the reply, which a Judge question can gate.
 const GATED_FIELD_TYPES = new Set(["recast", "rewrite"]);
-// The Editor's fragments, which a condition can gate.
-const CONDITION_FIELD_TYPES = new Set(["feedback", ...GATED_FIELD_TYPES]);
 
 const INTERACTIVE_LANES = [
   {
@@ -430,11 +428,14 @@ document.addEventListener("input", (e) => {
 });
 
 const CONDITION_GUIDE = "https://orbfrontend.github.io/Orb/features/fragment-conditions/";
+const CONDITION_TYPE_PROBLEM = "Condition must be text.";
 
 function _conditionRowHtml(d) {
-  return `<div class="field" id="interactive-frag-condition-row" style="${CONDITION_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+  const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
+  const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
+  return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <label for="interactive-frag-condition">Condition <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
-      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="words > 240" value="${escAttr(d.gate_script || "")}">
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-hint">Run only when this is true — empty = always run.</div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
@@ -460,17 +461,25 @@ function _showConditionProblem(detail) {
 let _conditionCheckTimer = null;
 let _conditionCheckSeq = 0;
 
-function _checkConditionSoon(script) {
+async function _conditionProblem(input, script) {
+  if (input.hasAttribute("data-malformed-condition")) return CONDITION_TYPE_PROBLEM;
+  if (!script) return "";
+  const { problem } = await api.post("/interactive-fragments/condition-check", { script });
+  return problem || "";
+}
+
+function _checkConditionSoon(input) {
   clearTimeout(_conditionCheckTimer);
   const seq = ++_conditionCheckSeq;
-  if (!script.trim()) {
-    _setConditionProblem("");
+  const script = input.value.trim();
+  if (!script || input.hasAttribute("data-malformed-condition")) {
+    _setConditionProblem(input.hasAttribute("data-malformed-condition") ? CONDITION_TYPE_PROBLEM : "");
     return;
   }
   _conditionCheckTimer = setTimeout(async () => {
     try {
-      const { problem } = await api.post("/interactive-fragments/condition-check", { script });
-      if (seq === _conditionCheckSeq) _setConditionProblem(problem || "");
+      const problem = await _conditionProblem(input, script);
+      if (seq === _conditionCheckSeq && input.isConnected) _setConditionProblem(problem);
     } catch (_e) {
       // Unreachable server: the save still checks it.
     }
@@ -479,7 +488,7 @@ function _checkConditionSoon(script) {
 
 // Autocomplete over the names the server's parser accepts, fetched once.
 let _conditionVocab = null;
-let _conditionSuggest = { items: [], active: 0, start: 0 };
+let _conditionSuggest = { items: [], active: 0, start: 0, end: 0 };
 
 function _loadConditionVocab() {
   _conditionVocab ||= api.get("/interactive-fragments/condition-vocabulary").catch(() => {
@@ -501,7 +510,7 @@ function _insideQuotes(text) {
   return !!open;
 }
 
-/** What the word at the caret could become: `{start, items}`, or null inside quotes or away from a name. */
+/** What the word at the caret could become, or null inside quotes or away from a name. */
 function _conditionCompletions(vocab, value, caret) {
   const before = value.slice(0, caret);
   if (_insideQuotes(before)) return null;
@@ -524,10 +533,16 @@ function _conditionCompletions(vocab, value, caret) {
   }
   const lower = partial.toLowerCase();
   const items = pool.filter(([n]) => n.startsWith(lower)).map(([name, kind]) => ({ name, kind }));
+  const suffix = /^\w*/.exec(value.slice(caret))[0];
   // A finished name needs no list, unless typing on would add to it.
-  if (items.length === 1 && items[0].name === partial && items[0].kind !== "function" && items[0].kind !== "text")
+  if (
+    items.length === 1 &&
+    items[0].name === partial + suffix &&
+    items[0].kind !== "function" &&
+    items[0].kind !== "text"
+  )
     return null;
-  return items.length ? { start: caret - partial.length, items } : null;
+  return items.length ? { start: caret - partial.length, end: caret + suffix.length, items } : null;
 }
 
 function _hideConditionSuggest() {
@@ -555,28 +570,40 @@ async function _suggestCondition(input) {
   if (!vocab || document.activeElement !== input) return _hideConditionSuggest();
   const found = _conditionCompletions(vocab, input.value, input.selectionStart ?? input.value.length);
   if (!found) return _hideConditionSuggest();
-  _conditionSuggest = { items: found.items, active: 0, start: found.start };
+  _conditionSuggest = { ...found, active: 0 };
   _renderConditionSuggest();
 }
 
 function _acceptConditionSuggest(input, index) {
   const it = _conditionSuggest.items[index];
   if (!it) return;
-  const caret = input.selectionStart ?? input.value.length;
-  // A function opens its quotes and leaves the caret between them; a text takes its dot and lists its metrics.
-  const insert = it.kind === "function" ? `${it.name}("")` : it.kind === "text" ? `${it.name}.` : it.name;
-  const back = it.kind === "function" ? 2 : 0;
-  input.value = input.value.slice(0, _conditionSuggest.start) + insert + input.value.slice(caret);
-  const pos = _conditionSuggest.start + insert.length - back;
+  const { start, end } = _conditionSuggest;
+  const rest = input.value.slice(end);
+  let insert = it.name;
+  let pos = start + insert.length;
+  if (it.kind === "function") {
+    const call = /^\s*\(/.exec(rest);
+    if (call) pos += call[0].length;
+    else {
+      insert += '("")';
+      pos += 2;
+    }
+  } else if (it.kind === "text") {
+    if (!rest.startsWith(".")) insert += ".";
+    pos++;
+  }
+  input.value = input.value.slice(0, start) + insert + rest;
+  input.removeAttribute("data-malformed-condition");
   input.setSelectionRange(pos, pos);
   _hideConditionSuggest();
-  _checkConditionSoon(input.value);
+  _checkConditionSoon(input);
   if (it.kind === "text") _suggestCondition(input);
 }
 
 document.addEventListener("input", (e) => {
   if (!e.target.matches?.("[data-condition-script]")) return;
-  _checkConditionSoon(e.target.value);
+  e.target.removeAttribute("data-malformed-condition");
+  _checkConditionSoon(e.target);
   _suggestCondition(e.target);
 });
 
@@ -654,7 +681,7 @@ function updateInteractiveFragmentExample(fieldType) {
   const gateRow = document.getElementById("interactive-frag-gate-row");
   if (gateRow) gateRow.style.display = GATED_FIELD_TYPES.has(fieldType) ? "" : "none";
   const conditionRow = document.getElementById("interactive-frag-condition-row");
-  if (conditionRow) conditionRow.style.display = CONDITION_FIELD_TYPES.has(fieldType) ? "" : "none";
+  if (conditionRow) conditionRow.style.display = EDITOR_LANE_FIELD_TYPES.has(fieldType) ? "" : "none";
   _repaintGateNote();
   _syncStateControls();
   const decisionSection = document.getElementById("decision-section");
@@ -812,7 +839,7 @@ function _interactiveFragFormHtml(d, lockId) {
 function _readInteractiveFragForm() {
   const fieldType = document.getElementById("interactive-frag-type").value;
   const gate = GATED_FIELD_TYPES.has(fieldType) ? document.getElementById("interactive-frag-gate").value.trim() : "";
-  const condition = CONDITION_FIELD_TYPES.has(fieldType)
+  const condition = EDITOR_LANE_FIELD_TYPES.has(fieldType)
     ? document.getElementById("interactive-frag-condition").value.trim()
     : "";
   const base = {
@@ -865,8 +892,7 @@ function showInteractiveFragmentModal(fragId = null) {
     </div>`,
     { size: "wide" },
   );
-  // A card's condition is stored as written, so a saved one can already be broken.
-  if (CONDITION_FIELD_TYPES.has(d.field_type)) _checkConditionSoon(d.gate_script || "");
+  if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
 }
 
 async function saveInteractiveFragment(editId) {
@@ -1090,12 +1116,31 @@ function _wireCardFragModal(type, isEdit, fragId) {
       renderCardFragmentsTab();
     });
   }
-  $("card-frag-save").addEventListener("click", async () => {
+  const save = $("card-frag-save");
+  save.addEventListener("click", async () => {
     const d = type === "mood" ? _readMoodFragForm() : _readInteractiveFragForm();
     const validation = type === "mood" ? validate.validateMoodFragment(d) : validate.validateInteractiveFragment(d);
     if (!validation.valid) {
       toast(validation.error, true);
       return;
+    }
+    if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) {
+      const input = $("interactive-frag-condition");
+      save.disabled = true;
+      try {
+        const problem = await _conditionProblem(input, d.gate_script);
+        if (!input.isConnected || JSON.stringify(d) !== JSON.stringify(_readInteractiveFragForm())) return;
+        _setConditionProblem(problem);
+        if (problem) {
+          input.focus();
+          return;
+        }
+      } catch (e) {
+        if (input.isConnected) _setConditionProblem(e.message);
+        return;
+      } finally {
+        save.disabled = false;
+      }
     }
     // Card decisions bypass fragment routes, so validate them before saving.
     if (d.field_type === "decision") {
@@ -1143,6 +1188,8 @@ function _showCardFragModal(type, kind, fragId, blank, formHtml) {
     { size: type === "interactive" ? "wide" : "" },
   );
   _wireCardFragModal(type, isEdit, fragId);
+  if (type === "interactive" && EDITOR_LANE_FIELD_TYPES.has(f?.field_type))
+    _checkConditionSoon($("interactive-frag-condition"));
 }
 
 export function showCardMoodFragmentModal(fragId = null) {

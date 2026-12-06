@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ....analysis import ConditionInputs
 from ....analysis.detectors.subject_fixation import confirm, nominate, presence_streaks
 from ....analysis.healing import heal_deletion
 from ....analysis.text.markup import narration_mask
@@ -22,7 +23,7 @@ from ....prompting.tool_schemas import EDITOR_FIND_REPLACE_CHOICE, EDITOR_REWRIT
 from ...subject_tags import TaggedReply, tag_text
 from ...timing import measure_step
 from ..judge import JudgeConfig
-from .gate import GATE_BUDGET_SECONDS, condition_gate, gate_question, gate_script, judge_gate
+from .gate import GATE_BUDGET_SECONDS, condition_gate, gate_question, judge_gate
 from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt
 from .rewrite import rewritten_text
 from .subject_repeats import repeat_scores
@@ -160,6 +161,8 @@ async def reply_edit_step(
     *,
     writer_request: Sequence[ChatMessage],
     effective_msg: str,
+    condition_user: str,
+    previous_reply: str,
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
     macros: Macros | None = None,
@@ -206,16 +209,11 @@ async def reply_edit_step(
             stopped=lambda: client.is_aborted,
         ) as timing:
             condition = ""
-            if gate_script(fragment):
-                record, condition = condition_gate(
-                    fragment,
-                    draft=current,
-                    previous=recent_replies[0] if recent_replies else "",
-                    user=effective_msg,
-                    macros=macros,
-                )
+            inputs = ConditionInputs(current, previous=previous_reply, user=condition_user)
+            if checked := condition_gate(fragment, inputs, macros=macros):
+                result, record, condition = checked
                 all_calls.append(record)
-                if not record["arguments"]["passed"]:
+                if not result.passed:
                     timing["status"] = "skipped"
                     logger.info("%s fragment %r skipped by its condition", kind.title(), fragment.get("id", ""))
                     continue

@@ -544,8 +544,8 @@ class InteractiveFragmentRow(TypedDict):
     gate_question: str
     # Recast and rewrite only; previous replies the gate shows the Judge (0 = draft alone).
     gate_replies: int
-    # Recast, rewrite and feedback only; the condition that must hold for the fragment to run ('' = always).
-    gate_script: str
+    # Recast, rewrite and feedback only; '' = always, None = a malformed value on an imported card.
+    gate_script: str | None
 
 
 class ProfileModels(TypedDict):

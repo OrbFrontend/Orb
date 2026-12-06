@@ -109,9 +109,6 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
         enabled=(bool, Field(description="true to turn it on, false to turn it off.")),
     )
 
-    def state(name: str, settings: Settings) -> dict[str, bool] | bool:
-        return _gated(table[name].read(settings), _effective(name, table, settings))
-
     description = (
         "Turn one pipeline switch on or off, only when the user asks for it to change; read_settings shows whether one is "
         "on. "
@@ -124,30 +121,25 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
 
     @tools.add("write", _ToggleArgs, description, idempotent=True)
     async def set_pipeline_toggle(args: Any) -> ToolOutput:
-        on = args.enabled
-        names = (args.toggle,)
+        name, on = args.toggle, args.enabled
+        switch = table[name]
         before = await get_settings()
-        changed = [name for name in names if table[name].read(before) != on]
-        for name in changed:
-            await table[name].write(on, host)
-        after = await get_settings()
-        switches = {name: state(name, after) for name in names}
-        gates = [gate for gate in dict.fromkeys(table[name].gate for name in names) if gate is not None]
-        effective = any(_effective(name, table, after) for name in names)
-        blocked = [table[gate].label for gate in gates if on and not _effective(gate, table, after)]
-        label, wanted = table[args.toggle].label, "on" if on else "off"
-        summary = f"Turned {label} {wanted}." if changed else f"{label} was already {wanted}."
-        if blocked and not effective:
-            summary += f" It has no effect while {', '.join(blocked)} is off."
-        data: dict[str, Any] = {"changed": changed, "switches": switches}
-        if args.toggle == "output_auditor" and not on:
+        changed = switch.read(before) != on
+        if changed:
+            await switch.write(on, host)
+        after = await get_settings() if changed else before
+        master_on = switch.gate is None or _effective(switch.gate, table, after)
+        wanted = "on" if on else "off"
+        summary = f"Turned {switch.label} {wanted}." if changed else f"{switch.label} was already {wanted}."
+        data: dict[str, Any] = {"changed": [name] if changed else [], "switches": {name: _gated(switch.read(after), master_on)}}
+        if name == "output_auditor" and not on:
             data["note"] = "Recast, rewrite and feedback fragments can still run an Editor pass; they are set per fragment."
-        if blocked:
-            data["note_gates"] = (
-                f"{', '.join(blocked)} is off, so this has no effect yet. Tell the user; turn it on only if they ask."
-            )
-        keys = list(dict.fromkeys(table[name].key for name in changed))
+        if on and switch.gate and not master_on:
+            master = table[switch.gate].label
+            summary += f" It has no effect while {master} is off."
+            data["note_gates"] = f"{master} is off, so this has no effect yet. Tell the user; turn it on only if they ask."
+        keys = [switch.key] if changed else []
         committed = ({"kind": "settings", "keys": keys},) if keys else ()
-        return ToolOutput(data, summary, {"toggle": args.toggle, "keys": keys}, committed=committed)
+        return ToolOutput(data, summary, {"toggle": name, "keys": keys}, committed=committed)
 
     return tools

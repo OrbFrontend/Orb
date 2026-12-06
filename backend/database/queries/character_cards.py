@@ -180,6 +180,7 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
         entry = upgrade_legacy_fragment(raw_entry)
         raw_type = _text(entry, "field_type", "string")
         is_state = raw_type == STATE_FIELD_TYPE
+        condition = entry.get("gate_script", "") if raw_type in EDITOR_FIELD_TYPES else ""
         row = cast(
             InteractiveFragmentRow,
             {
@@ -200,9 +201,7 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
                 # Unbounded here: the gate checks the Judge's byte limits when it runs.
                 "gate_question": _text(entry, "gate_question") if raw_type in REPLY_EDIT_FIELD_TYPES else "",
                 "gate_replies": (_int(entry, "gate_replies", 0, 0, 10) if raw_type in REPLY_EDIT_FIELD_TYPES else 0),
-                # Stored as written: an invalid condition fails closed when it runs, so the fragment is skipped, not run
-                # every turn.
-                "gate_script": _text(entry, "gate_script") if raw_type in EDITOR_FIELD_TYPES else "",
+                "gate_script": condition if isinstance(condition, str) else None,
             },
         )
         if raw_type == DECISION_FIELD_TYPE:

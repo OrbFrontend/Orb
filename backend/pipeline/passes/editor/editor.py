@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from ....analysis import AuditReport, Target, build_targets, format_numbered_report, format_report, run_audit
+from ....analysis import AuditReport, ConditionInputs, Target, build_targets, format_numbered_report, format_report, run_audit
 from ....analysis.detectors.subject_fixation import HISTORY_WINDOW
 from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
@@ -36,7 +36,7 @@ from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_call
 from ....prompting.layout import replay_reply
 from ....prompting.tool_catalog import require_tool
 from ....prompting.tool_schemas import build_feedback_tool
-from .gate import condition_gate, gate_script
+from .gate import condition_gate
 from .prompts import EDITOR_RENUMBER_NOTICE, build_editor_prompt, editor_patches, patch_instructions, with_condition
 from .rewrite import rewritten_text
 
@@ -163,6 +163,8 @@ async def editor_pass(
     macros: Macros | None = None,
     subject_history: Sequence[TaggedReply] | None = None,
     timing_entries: list[GenerationTimingRow] | None = None,
+    condition_user_message: str | None = None,
+    previous_reply: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
 
@@ -177,6 +179,7 @@ async def editor_pass(
     writer_msg: Sequence[ChatMessage] = (
         writer_request if writer_request is not None else [{"role": "user", "content": effective_msg}]
     )
+    condition_user = effective_msg if condition_user_message is None else condition_user_message
 
     done: dict = {"type": "done", "draft": None, "debug": "", "elapsed": 0}
     if audit_enabled:
@@ -253,6 +256,8 @@ async def editor_pass(
                 reply_edit_fragments,
                 writer_request=writer_msg,
                 effective_msg=effective_msg,
+                condition_user=condition_user,
+                previous_reply=previous_reply,
                 judge_config=judge_config,
                 recent_replies=_baseline_window(base, audit_context_msgs),
                 macros=macros,
@@ -274,7 +279,7 @@ async def editor_pass(
     if feedback_fragments and final_text and not client.is_aborted:
         # Conditions narrow the live view only; the tools blob offers every defined feedback fragment, so it stays cached.
         feedback_fragments, records = _feedback_conditions(
-            feedback_fragments, final_text, base, audit_context_msgs, effective_msg=effective_msg, macros=macros
+            feedback_fragments, ConditionInputs(final_text, previous=previous_reply, user=condition_user), macros=macros
         )
         if records:
             done["tool_calls"] = [*(done.get("tool_calls") or []), *records]
@@ -320,27 +325,20 @@ async def editor_pass(
 
 def _feedback_conditions(
     fragments: Sequence[Mapping[str, Any]],
-    draft: str,
-    base: CachedBase,
-    audit_context_msgs: list[str] | None,
+    inputs: ConditionInputs,
     *,
-    effective_msg: str,
     macros: Macros | None,
 ) -> tuple[list[Mapping[str, Any]], list[ParsedToolCall]]:
     """The feedback fragments whose conditions hold on *draft*, each with ``{{condition}}`` filled, and the conditions'
     Inspector records."""
     live: list[Mapping[str, Any]] = []
     records: list[ParsedToolCall] = []
-    previous: str | None = None
     for fragment in fragments:
         condition = ""
-        if gate_script(fragment):
-            if previous is None:
-                window = _baseline_window(base, audit_context_msgs)
-                previous = window[0] if window else ""
-            record, condition = condition_gate(fragment, draft=draft, previous=previous, user=effective_msg, macros=macros)
+        if checked := condition_gate(fragment, inputs, macros=macros):
+            result, record, condition = checked
             records.append(record)
-            if not record["arguments"]["passed"]:
+            if not result.passed:
                 logger.info("Feedback fragment %r skipped by its condition", fragment.get("id", ""))
                 continue
         live.append(with_condition(fragment, condition))
@@ -374,6 +372,7 @@ async def editor_stage(
     state: TurnState,
     *,
     settings: Settings,
+    condition_user_message: str,
     phrase_bank: list[PhraseGroup] | None,
     feedback_fragments: Sequence[Mapping[str, Any]],
     reply_edit_fragments: Sequence[Mapping[str, Any]] = (),
@@ -423,6 +422,7 @@ async def editor_stage(
         if editor_audit_history is not None:
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
+        previous_reply = next((m["content"] for m in reversed(history or ()) if m.get("role") == "assistant"), "")
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:
@@ -452,6 +452,8 @@ async def editor_stage(
                 macros=macros,
                 subject_history=subject_history,
                 timing_entries=state.latency_breakdown,
+                condition_user_message=condition_user_message,
+                previous_reply=previous_reply,
             ),
             during="editor",
             note="Editor pass failed; keeping the draft it had reached",

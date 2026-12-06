@@ -160,7 +160,9 @@ async def test_the_length_guard_condition_rewrites_only_a_long_draft_and_asks_th
 
     assert len(judge.states) == 1
     [editor_call] = [call for call in llm_mock.captured if call["pass"] == "editor"]
-    assert "The reply fails a length check: words > 5 (words = 9)." in editor_call["messages"][-1]["content"]
+    prompt = editor_call["messages"][-1]["content"]
+    assert "Shorten it to the word limit shown below and use at most 4 paragraphs.\nwords > 5 (words = 9)" in prompt
+    assert "Preserve the author's voice, vocabulary, creative word choices and all key story beats." in prompt
     assert [record["passed"] for record in _records(long, "fragment_condition")] == [1]
     assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
     assert assistant["content"] == "She sat."

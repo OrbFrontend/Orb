@@ -137,8 +137,11 @@ TRIM_DESCRIPTION = (
 
 # The Length Guard rewrite fragment's text; its limit lives in its condition, which {{condition}} quotes.
 LENGTH_GUARD_DESCRIPTION = (
-    "The reply fails a length check: {{{{condition}}}}. Rewrite it so the check passes, in at most {max_paragraphs} "
-    "paragraphs, keeping its story beats, the meaning of every line of dialogue, its voice and markup. Do not cut it off."
+    "The draft is too long. Shorten it to the word limit shown below and use at most 4 paragraphs.\n{{condition}}\n\n"
+    "Preserve the author's voice, vocabulary, creative word choices and all key story beats. Vary sentence starters. "
+    "Cut repetition and condense comma-separated adjectives into stronger, more precise words "
+    "(for example, “old, ruined building” becomes “decrepit building”). "
+    "Keep the meaning of each line of dialogue and preserve its markup. Maintain coherence and narrative flow."
 )
 
 SEED_INTERACTIVE_FRAGMENTS = [
@@ -292,7 +295,7 @@ SEED_INTERACTIVE_FRAGMENTS = [
     {
         "id": "length_guard",
         "label": "Length Guard",
-        "description": LENGTH_GUARD_DESCRIPTION.format(max_paragraphs=4),
+        "description": LENGTH_GUARD_DESCRIPTION,
         "field_type": "rewrite",
         "required": False,
         "injection_label": "Length Guard",

@@ -5,7 +5,8 @@ collision), before the active_moods prune so an active card mood survives. api_g
 estimate.
 """
 
-from backend.database import update_director_state
+from backend.database import update_director_state, update_settings
+from backend.pipeline import handle_turn
 from backend.pipeline.context import load_pipeline_context
 
 EXT = {
@@ -74,6 +75,41 @@ async def test_card_post_processing_fragment_reads_as_recast(client, db):
     assert ctx is not None
     fragment = {f["id"]: f for f in ctx.interactive_fragments}["card_humanize"]
     assert (fragment["field_type"], fragment["gate_question"], fragment["gate_replies"]) == ("recast", "Is it stiff?", 2)
+
+
+async def test_only_omitted_card_conditions_run_unconditionally(client, db, llm_mock):
+    await update_settings({"enable_agent": 1})
+    fragments = [
+        {"id": fid, "label": fid, "description": "Add a note.", "field_type": "feedback", **condition}
+        for fid, condition in (
+            ("ordinary", {}),
+            ("bad_boolean", {"gate_script": False}),
+            ("bad_array", {"gate_script": []}),
+            ("bad_text", {"gate_script": "words >"}),
+        )
+    ]
+    _, cid = await _make_card_conv(client, {"orb": {"fragments": {"interactive": fragments}}})
+    llm_mock.enqueue_writer("A clear reply.")
+    llm_mock.enqueue_feedback([{"type": "function", "function": {"name": "give_feedback", "arguments": {"ordinary": "Done."}}}])
+
+    events = [event async for event in handle_turn(cid, "Begin.")]
+    [feedback_call] = [call for call in llm_mock.captured if call["pass"] == "feedback"]
+    prompt = feedback_call["messages"][-1]["content"]
+    assert "ordinary" in prompt and "bad_" not in prompt
+    calls = [
+        call["arguments"]
+        for event in events
+        if event["event"] == "editor_done"
+        for call in event["data"]["tool_calls"]
+        if call["name"] == "fragment_condition"
+    ]
+    assert [(call["fragment_id"], call["passed"]) for call in calls] == [
+        ("bad_boolean", 0),
+        ("bad_array", 0),
+        ("bad_text", 0),
+    ]
+    assert [call["error"] for call in calls[:2]] == ["Condition must be text."] * 2
+    assert calls[2]["error"].startswith("Syntax error")
 
 
 async def test_card_row_shadowing_a_disabled_global_keeps_the_blob_slot(client, db):

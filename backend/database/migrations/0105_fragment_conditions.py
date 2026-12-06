@@ -143,14 +143,15 @@ def migrate(conn: sqlite3.Connection) -> None:
         cursor = conn.execute("SELECT * FROM settings WHERE id = 1")
         row = cursor.fetchone()
         live = dict(zip([d[0] for d in cursor.description], row, strict=True)) if row else {}
-    # The picker's order, 'default' first: a setting naming no profile reads as the first, as the app reads it.
+    # The live app falls back to the first profile. A partial export can omit the active profile while retaining its settings
+    # row, so the remaining profiles must each use their own saved settings.
     profiles = [
         (row[0], _config(row[1]))
         for row in conn.execute("SELECT id, config FROM profiles ORDER BY id != 'default', name COLLATE NOCASE")
     ]
     ids = [profile_id for profile_id, _ in profiles]
     active = live.get("active_profile_id")
-    if active not in ids:
+    if live and active not in ids and "orb_preset_meta" not in tables:
         active = ids[0] if ids else None
 
     for profile_id, config in profiles:

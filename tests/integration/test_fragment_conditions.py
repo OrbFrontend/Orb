@@ -49,6 +49,17 @@ def test_macros_fill_text_arguments_after_parsing():
     assert quoted.passed and not quoted.error
 
 
+def test_scoped_text_preserves_separators_without_padding():
+    draft = 'The watchman muttered "Hush." and peered through the window. "Wait."\n\n"Now." Then he stepped outside.'
+    dialogue = '"Hush." "Wait."\n\n"Now."'
+    narration = "The watchman muttered and peered through the window.\n\nThen he stepped outside."
+    assert _run(f"dialogue.chars == {len(dialogue)} and narration.chars == {len(narration)}", draft=draft).passed
+    assert _run(
+        r"""dialogue.matches(r'"Wait\."\n\n"Now\."') == 1 and narration.contains("muttered and peered")""", draft=draft
+    ).passed
+    assert _run("dialogue.paragraphs == 2 and narration.paragraphs == 2", draft=draft).passed
+
+
 @pytest.mark.parametrize(
     ("src", "message"),
     [
@@ -140,3 +151,34 @@ def test_migration_folds_each_profiles_length_guard_into_a_rewrite_fragment_and_
     assert conn.execute("SELECT COUNT(*) FROM prompt_blocks WHERE profile_id = 'b' AND kind = 'custom'").fetchone() == (0,)
     configs = {pid: json.loads(raw)["settings"] for pid, raw in conn.execute("SELECT id, config FROM profiles")}
     assert configs == {"default": {}, "b": {"agentic_lorebook_enabled": 1}}
+
+
+def test_partial_backup_uses_only_the_exported_profiles_own_guard():
+    conn = _pre_0105_database()
+    # The exporter removes the omitted profile and its library but keeps the settings singleton, including its active id.
+    conn.execute("PRAGMA foreign_keys = ON")
+    conn.execute("DELETE FROM profiles WHERE id = 'default'")
+    conn.execute("CREATE TABLE orb_preset_meta (id INTEGER PRIMARY KEY)")
+
+    _MIGRATION.migrate(conn)
+
+    assert conn.execute("SELECT enabled, gate_script FROM interactive_fragments WHERE id = 'length_guard_2'").fetchone() == (
+        0,
+        "words > 500",
+    )
+    assert conn.execute("SELECT COUNT(*) FROM prompt_blocks WHERE kind = 'custom'").fetchone() == (0,)
+
+
+def test_length_guard_prompt_upgrade_keeps_the_paragraph_limit_and_user_edits():
+    conn = _pre_0105_database()
+    _MIGRATION.migrate(conn)
+    conn.execute("UPDATE interactive_fragments SET description = 'Keep the last line.' WHERE id = 'length_guard_2'")
+
+    upgrade = importlib.import_module("backend.database.migrations.0106_length_guard_prompt")
+    upgrade.migrate(conn)
+    upgrade.migrate(conn)
+
+    descriptions = dict(conn.execute("SELECT profile_id, description FROM interactive_fragments WHERE gate_script != ''"))
+    assert "at most 3 paragraphs.\n{{condition}}" in descriptions["default"]
+    assert "creative word choices" in descriptions["default"]
+    assert descriptions["b"] == "Keep the last line."

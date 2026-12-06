@@ -18,12 +18,13 @@ from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from functools import lru_cache
+from itertools import groupby
 from time import monotonic
 from typing import Any
 
 import regex
 
-from ..core.text_segmentation import split_paragraphs, split_sentences
+from ..core.text_segmentation import HARD_LINE_BREAK_RE, PARA_SPLIT, split_paragraphs, split_sentences
 from .text.lexical import STOPWORDS, count_words, tokenize
 from .text.markup import narration_mask
 
@@ -239,8 +240,32 @@ def _fold(text: str) -> str:
 
 
 def _part(text: str, mask: list[bool], keep: bool) -> str:
-    """*text* with the characters the mask puts on the other side blanked; line breaks stay, so paragraphs do."""
-    return "".join(ch if flag == keep or ch == "\n" else " " for ch, flag in zip(text, mask, strict=True))
+    """Join retained runs with their whitespace or a separator matching the omitted text's line or paragraph boundary."""
+    pieces: list[str] = []
+    offset = previous_end = 0
+    for flag, run in groupby(mask):
+        start = offset
+        offset += sum(1 for _ in run)
+        if flag != keep:
+            continue
+        raw = text[start:offset]
+        kept = raw.strip()
+        if not kept:
+            continue
+        start += len(raw) - len(raw.lstrip())
+        if pieces:
+            gap = text[previous_end:start]
+            if gap.isspace():
+                pieces.append(gap)
+            elif PARA_SPLIT.search(gap):
+                pieces.append("\n\n")
+            elif line := HARD_LINE_BREAK_RE.search(gap):
+                pieces.append(line.group())
+            else:
+                pieces.append(" ")
+        pieces.append(kept)
+        previous_end = start + len(kept)
+    return "".join(pieces)
 
 
 class _Scope:
@@ -322,7 +347,9 @@ class _Run:
             text = self.inputs.user
         else:
             mask = narration_mask(self.inputs.draft)
-            text = _part(self.inputs.draft, mask, keep=name == "narration")
+            for scope in ("dialogue", "narration"):
+                self.scopes[scope] = _Scope(_part(self.inputs.draft, mask, keep=scope == "narration"), self)
+            return self.scopes[name]
         found = self.scopes[name] = _Scope(text, self)
         return found
 

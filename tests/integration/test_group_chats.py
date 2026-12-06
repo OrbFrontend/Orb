@@ -924,6 +924,59 @@ async def test_group_regenerate_and_magic_rewrite_keep_target_speaker_and_parent
     assert rewritten["content"] == "Rewritten"
 
 
+async def test_fragment_conditions_read_the_exchange_request_and_individual_branch_reply(client, llm_mock):
+    await update_settings({"enable_agent": 1})
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "branch_note",
+            "label": "Branch note",
+            "injection_label": "Branch note",
+            "description": "Add a note.",
+            "field_type": "feedback",
+            "gate_script": 'user.count("Question", "quietly") == 1 and prev.words == 1 and prev.starts_with("Second")',
+        },
+    )
+    conv, _ = await _group(client, "Aria", "Kael", "Mira", group_max_speakers=3)
+    cid = conv["id"]
+
+    def enqueue_feedback():
+        llm_mock.enqueue_feedback(
+            [{"type": "function", "function": {"name": "give_feedback", "arguments": {"branch_note": "Done."}}}]
+        )
+
+    def records(response):
+        return [
+            call["arguments"]
+            for event, data in _sse_events(response.text)
+            if event == "editor_done" and isinstance(data, dict)
+            for call in data["tool_calls"]
+            if call["name"] == "fragment_condition" and call["arguments"]["fragment_id"] == "branch_note"
+        ]
+
+    llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria", "kael", "mira"]))
+    llm_mock.enqueue_writer("First reply.")
+    llm_mock.enqueue_writer("Second.")
+    llm_mock.enqueue_writer("Third and final.")
+    enqueue_feedback()
+    response = await _send(client, cid, "Question")
+
+    assert [record["passed"] for record in records(response)] == [0, 0, 1]
+    target = (await get_messages(cid))[-1]["id"]
+    for action, payload in (("regenerate", {}), ("magic_rewrite", {"direction": "Speak quietly"})):
+        llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=[]))
+        llm_mock.enqueue_writer("Changed.")
+        enqueue_feedback()
+        response = await client.post_checked(f"/api/conversations/{cid}/messages/{target}/{action}", json=payload)
+        [record] = records(response)
+        assert record["passed"] == 1
+        assert record["values"] == {
+            'user.count("Question", "quietly")': "1",
+            "prev.words": "1",
+            'prev.starts_with("Second")': "true",
+        }
+
+
 async def test_pinned_speaker_still_gets_the_directors_cue(client, db, llm_mock):
     """A pin decides *who* speaks; the Director's cue for that very member still decides *what*."""
     conv, members, [_, first_id, target_id] = await _three_message_exchange(client)

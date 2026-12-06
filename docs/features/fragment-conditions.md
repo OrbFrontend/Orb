@@ -123,7 +123,8 @@ In a fragment's Description, `{{condition}}` becomes the condition and the
 values it read this turn:
 
 ```text
-The reply fails a length check: words > 240 (words = 312).
+The draft is too long. Shorten it to the word limit shown below and use at most 4 paragraphs.
+words > 240 (words = 312)
 ```
 
 The limit then lives only in the Condition: changing it changes what the Editor
