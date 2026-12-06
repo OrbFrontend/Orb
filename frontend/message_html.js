@@ -97,6 +97,9 @@ export const NON_PROSE_TAGS = new Set(["PRE", "CODE", "STYLE", "SCRIPT", "TEXTAR
 // -- Unknown-tag escaping ----------------------------------------------------
 // Leave fenced code and style/SVG bodies alone; their contents are handled as data by formatProse or the browser.
 const PASSTHROUGH_RE = /```[\s\S]*?```|```[\s\S]*$|<style\b[^>]*>[\s\S]*?<\/style\s*>|<svg\b[^>]*>[\s\S]*?<\/svg\s*>/gi;
+// Inline code as formatProse finds it: formatProse escapes its body, so escaping it here too shows `&lt;` literally.
+// The diff renderer has no inline code pass, so it keeps escaping these spans.
+const INLINE_CODE_RE = /`[^`]+`/g;
 const TAG_START_RE = /^<\/?([a-zA-Z][a-zA-Z0-9-]*)/;
 const COMMENT_OPEN = "<!--";
 const COMMENT_CLOSE = "-->";
@@ -107,16 +110,27 @@ const COMMENT_CLOSE = "-->";
  * DOMPurify keeps the contents of dropped tags, so unknown tags must be escaped
  * first or ordinary prose can disappear.
  */
-function escapeUnknownTags(text) {
+function escapeUnknownTags(text, { keepInlineCode = false } = {}) {
   if (!text) return text || "";
+  const escapeProse = keepInlineCode ? _escapeOutsideInlineCode : _escapeSpan;
   let out = "";
   let cursor = 0;
   PASSTHROUGH_RE.lastIndex = 0;
   for (let region = PASSTHROUGH_RE.exec(text); region; region = PASSTHROUGH_RE.exec(text)) {
-    out += _escapeSpan(text.slice(cursor, region.index)) + region[0];
+    out += escapeProse(text.slice(cursor, region.index)) + region[0];
     cursor = region.index + region[0].length;
   }
-  return out + _escapeSpan(text.slice(cursor));
+  return out + escapeProse(text.slice(cursor));
+}
+
+function _escapeOutsideInlineCode(prose) {
+  let out = "";
+  let cursor = 0;
+  for (const code of prose.matchAll(INLINE_CODE_RE)) {
+    out += _escapeSpan(prose.slice(cursor, code.index)) + code[0];
+    cursor = code.index + code[0].length;
+  }
+  return out + _escapeSpan(prose.slice(cursor));
 }
 
 function _escapeSpan(span) {
@@ -520,7 +534,7 @@ export function renderMessageHtml(text, { streaming = false, scope = null } = {}
   // restarting even retained DOM nodes. Custom scopes must not read or populate the source-only render cache.
   const cached = scope === null ? cacheGet(source) : undefined;
   if (cached !== undefined) return cached;
-  const html = finish(formatProse(escapeUnknownTags(source)), scope ?? cssScope(source));
+  const html = finish(formatProse(escapeUnknownTags(source, { keepInlineCode: true })), scope ?? cssScope(source));
   // Streaming snapshots are transient and are not cached.
   if (!streaming && scope === null) cachePut(source, html);
   return html;
