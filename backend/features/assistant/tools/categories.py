@@ -22,6 +22,9 @@ ALWAYS_OFFERED = frozenset({"read_context", "query_library"})
 
 # In the order the panel lists them. Each tool is in exactly one, with the reads its group's writes depend on.
 CATEGORIES: tuple[ToolCategory, ...] = (
+    # Listed with Think, above the tool groups proper. read_skill also narrows its skills to those with a group left on, and
+    # is not built when none is.
+    ToolCategory("skills", "Skills", frozenset({"read_skill"})),
     ToolCategory(
         "characters",
         "Characters and personas",

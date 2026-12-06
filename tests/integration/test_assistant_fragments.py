@@ -1,11 +1,17 @@
 """The assistant's fragment tools: creates through the routes' own checks, setters that write only what differs, and text
 edits and deletes that wait for Apply, a decision's outcomes included."""
 
+import re
+
 import pytest
 
+from backend.analysis import condition_vocabulary
 from backend.core import parse_decision_definition
 from backend.database import get_interactive_fragment, get_mood_fragment
 from backend.features.assistant import ToolFailure
+from backend.features.assistant.tools import CATEGORIES
+from backend.features.assistant.tools.skills import SKILLS
+from backend.pipeline.passes.judge.render import STATE_MACROS
 from tests.integration.test_assistant import _apply, _propose, _tools, _use
 
 REVISE = "/api/assistant/revise"
@@ -175,3 +181,40 @@ async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_c
     assert revised["verdict"] == "refused"
     with pytest.raises(ToolFailure, match="Name one outcome"):
         await _propose(tools, "edit_interactive_fragment", **{**edit, "outcome": "maybe"})
+
+
+async def test_skills_name_their_whole_language_and_are_offered_while_any_of_their_groups_is_on(client):
+    text = {skill.name: skill.text for skill in SKILLS}
+    # Drift: a scope, metric or function the evaluator gains must reach the text the model reads.
+    vocabulary = condition_vocabulary()
+    used = [
+        *(rf"\b{scope}\." for scope in vocabulary["scopes"]),
+        *(rf"\b{metric}\b" for metric in vocabulary["metrics"]),
+        *(rf"\b{function}\(" for function in vocabulary["functions"]),
+    ]
+    assert not [pattern for pattern in used if not re.search(pattern, text["conditions"])]
+    # Every macro backend/core/macros.py fills, and every value a decision's situation takes.
+    handled = {"user", "char", "cast", "description", "personality", "original", "roll::", "random::", "pick::", "time"}
+    handled |= {"date", "//", "trim"}
+    assert not [name for name in sorted(handled | STATE_MACROS) if "{{" + name not in text["macros"]]
+
+    tools = await _tools(mode="library")
+    read = tools["read_skill"]
+    assert read.parameters["properties"]["name"]["enum"] == ["conditions", "macros"]
+    assert all(skill.entry in read.description for skill in SKILLS)
+    assert (await read.run(read.arguments(name="conditions"))).data == {"text": text["conditions"]}
+    with pytest.raises(ToolFailure, match='read_skill "conditions"'):
+        await _write(
+            tools, "create_interactive_fragment", label="Long", field_type="rewrite", description="x", condition="user > 3"
+        )
+
+    # A skill is offered while any of its groups is on: macros with only lore left on, and nothing once all of its are off.
+    lore_only = {category.id: category.id in ("lore", "skills") for category in CATEGORIES}
+    await client.put_checked("/api/settings", json={"assistant_tool_groups": lore_only})
+    assert (await _tools(mode="library"))["read_skill"].parameters["properties"]["name"]["enum"] == ["macros"]
+    off = dict.fromkeys(("characters", "chats", "lore", "fragments", "layout"), False)
+    await client.put_checked("/api/settings", json={"assistant_tool_groups": off})
+    assert "read_skill" not in await _tools(mode="library")
+    # The Skills group switches the tool off whatever else is on.
+    await client.put_checked("/api/settings", json={"assistant_tool_groups": {"skills": False}})
+    assert "read_skill" not in await _tools(mode="library")

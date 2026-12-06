@@ -36,6 +36,7 @@ from .proposals import (
 )
 from .reads import build_read_tools
 from .setters import build_setter_tools
+from .skills import build_skill_tools
 from .targets import reply_target
 from .toggles import build_toggle_tools, switch_summary
 from .web import build_web_tools
@@ -82,6 +83,7 @@ def build_tools(
     """
     tools = [
         *build_read_tools(settings, view, host),
+        *build_skill_tools(settings["assistant_tool_groups"]),
         *build_toggle_tools(host),
         *build_setter_tools(view, host),
         *build_fragment_tools(host),
