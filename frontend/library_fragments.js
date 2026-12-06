@@ -449,14 +449,6 @@ function _setConditionProblem(problem) {
   el.style.display = problem ? "" : "none";
 }
 
-/** Show a refused condition under its field; false when *detail* is about something else. */
-function _showConditionProblem(detail) {
-  if (!document.getElementById("interactive-frag-condition-error") || !String(detail).startsWith("Condition:"))
-    return false;
-  _setConditionProblem(String(detail).slice("Condition:".length).trim());
-  return true;
-}
-
 // Live check: the server's own validator, so the form and the save agree. A newer keystroke drops an older answer.
 let _conditionCheckTimer = null;
 let _conditionCheckSeq = 0;
@@ -525,7 +517,6 @@ function _conditionCompletions(vocab, value, caret) {
     if (!partial) return null;
     pool = [
       ...vocab.metrics.map((n) => [n, "metric"]),
-      ...vocab.draft_metrics.map((n) => [n, "reply metric"]),
       ...vocab.functions.map((n) => [n, "function"]),
       ...vocab.scopes.map((n) => [n, "text"]),
       ...["and", "or", "not"].map((n) => [n, "keyword"]),
@@ -915,7 +906,7 @@ async function saveInteractiveFragment(editId) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
     if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
-    if (e.status === 422) _showConditionProblem(e.message);
+    if (e.status === 422 && e.message.startsWith("Condition:")) _setConditionProblem(e.message.slice(10).trim());
     toast(e.message, true);
   }
 }
@@ -1116,31 +1107,18 @@ function _wireCardFragModal(type, isEdit, fragId) {
       renderCardFragmentsTab();
     });
   }
-  const save = $("card-frag-save");
-  save.addEventListener("click", async () => {
+  $("card-frag-save").addEventListener("click", async () => {
     const d = type === "mood" ? _readMoodFragForm() : _readInteractiveFragForm();
     const validation = type === "mood" ? validate.validateMoodFragment(d) : validate.validateInteractiveFragment(d);
     if (!validation.valid) {
       toast(validation.error, true);
       return;
     }
+    // Card fragments bypass the fragment routes, so the condition is checked here.
     if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) {
-      const input = $("interactive-frag-condition");
-      save.disabled = true;
-      try {
-        const problem = await _conditionProblem(input, d.gate_script);
-        if (!input.isConnected || JSON.stringify(d) !== JSON.stringify(_readInteractiveFragForm())) return;
-        _setConditionProblem(problem);
-        if (problem) {
-          input.focus();
-          return;
-        }
-      } catch (e) {
-        if (input.isConnected) _setConditionProblem(e.message);
-        return;
-      } finally {
-        save.disabled = false;
-      }
+      const problem = await _conditionProblem($("interactive-frag-condition"), d.gate_script).catch((e) => e.message);
+      _setConditionProblem(problem);
+      if (problem) return;
     }
     // Card decisions bypass fragment routes, so validate them before saving.
     if (d.field_type === "decision") {

@@ -60,6 +60,7 @@ async def test_auditor_matches_actual_editor(draft, history, user):
             {**DEFAULT_SETTINGS, "editor_audit_toggles": DEFAULT_TOGGLES},
             PHRASE_BANK,
             reasoning_on=False,
+            condition_user_message=user,
         )
     ]
     done = events[-1]

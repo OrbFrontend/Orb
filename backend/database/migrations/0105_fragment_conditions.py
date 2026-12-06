@@ -33,21 +33,21 @@ _DEFAULTS: dict[str, int] = {
 }
 # Snapshots of the seed text and the old Writer nudge; later changes do not rewrite existing rows.
 _DESCRIPTION = (
-    "The reply fails a length check: {{{{condition}}}}. Rewrite it so the check passes, in at most {max_paragraphs} "
-    "paragraphs, keeping its story beats, the meaning of every line of dialogue, its voice and markup. Do not cut it off."
+    "The draft is too long. Shorten it to the word limit shown below and use at most {max_paragraphs} paragraphs.\n"
+    "{{{{condition}}}}\n\n"
+    "Preserve the author's voice, vocabulary, creative word choices and all key story beats. Vary sentence starters. "
+    "Cut repetition and condense comma-separated adjectives into stronger, more precise words "
+    "(for example, “old, ruined building” becomes “decrepit building”). "
+    "Keep the meaning of each line of dialogue and preserve its markup. Maintain coherence and narrative flow."
 )
 _NUDGE = "**Keep your response under {max_words} words and {max_paragraphs} paragraphs.**"
 _LABEL = "Length Guard"
 
 
 def _int(value: Any, default: int) -> int:
-    if isinstance(value, bool):
-        return int(value)
-    if isinstance(value, int):
-        return value
     try:
-        return int(str(value))
-    except ValueError:
+        return int(value)
+    except (TypeError, ValueError):
         return default
 
 

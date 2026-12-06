@@ -24,7 +24,7 @@ from ...subject_tags import TaggedReply, tag_text
 from ...timing import measure_step
 from ..judge import JudgeConfig
 from .gate import GATE_BUDGET_SECONDS, condition_gate, gate_question, judge_gate
-from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt
+from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt, with_condition
 from .rewrite import rewritten_text
 from .subject_repeats import repeat_scores
 
@@ -249,7 +249,7 @@ async def reply_edit_step(
                     base,
                     resp,
                     current,
-                    build_prompt(fragment, draft=current, condition=condition),
+                    build_prompt(with_condition(fragment, condition), draft=current),
                     settings,
                     writer_request=writer_request,
                     tool_choice=tool_choice,

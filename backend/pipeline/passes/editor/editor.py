@@ -163,7 +163,7 @@ async def editor_pass(
     macros: Macros | None = None,
     subject_history: Sequence[TaggedReply] | None = None,
     timing_entries: list[GenerationTimingRow] | None = None,
-    condition_user_message: str | None = None,
+    condition_user_message: str,
     previous_reply: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
@@ -179,7 +179,6 @@ async def editor_pass(
     writer_msg: Sequence[ChatMessage] = (
         writer_request if writer_request is not None else [{"role": "user", "content": effective_msg}]
     )
-    condition_user = effective_msg if condition_user_message is None else condition_user_message
 
     done: dict = {"type": "done", "draft": None, "debug": "", "elapsed": 0}
     if audit_enabled:
@@ -256,7 +255,7 @@ async def editor_pass(
                 reply_edit_fragments,
                 writer_request=writer_msg,
                 effective_msg=effective_msg,
-                condition_user=condition_user,
+                condition_user=condition_user_message,
                 previous_reply=previous_reply,
                 judge_config=judge_config,
                 recent_replies=_baseline_window(base, audit_context_msgs),
@@ -279,7 +278,7 @@ async def editor_pass(
     if feedback_fragments and final_text and not client.is_aborted:
         # Conditions narrow the live view only; the tools blob offers every defined feedback fragment, so it stays cached.
         feedback_fragments, records = _feedback_conditions(
-            feedback_fragments, ConditionInputs(final_text, previous=previous_reply, user=condition_user), macros=macros
+            feedback_fragments, ConditionInputs(final_text, previous=previous_reply, user=condition_user_message), macros=macros
         )
         if records:
             done["tool_calls"] = [*(done.get("tool_calls") or []), *records]

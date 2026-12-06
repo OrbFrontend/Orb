@@ -26,7 +26,7 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 | `paragraphs > 4` | There are too many paragraphs |
 | `words > 1.5 * prev.words` | Replies keep getting longer |
 | `words > 4 * user.words` | A short message got a long reply |
-| `dialogue_ratio < 0.15` | There is too little dialogue |
+| `dialogue.words < 0.15 * words` | There is too little dialogue |
 
 **Lexical tics**
 
@@ -93,9 +93,6 @@ Every text has these:
 | `sentences` | Sentences |
 | `longest_paragraph` | The longest paragraph's words |
 | `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count) |
-
-The reply alone also has `dialogue_words`, `narration_words` and
-`dialogue_ratio` (dialogue words over all words).
 
 ### Functions
 

@@ -132,10 +132,8 @@ def with_condition(fragment: Mapping[str, Any], condition: str) -> Mapping[str, 
 
     Filled before the lane resolves macros; a fragment without a condition gets ``""``, so the macro never reaches the model.
     """
-    description = str(fragment.get("description") or "")
-    if not CONDITION_MACRO.search(description):
-        return fragment
-    return {**fragment, "description": CONDITION_MACRO.sub(lambda _match: condition, description)}
+    description = CONDITION_MACRO.sub(lambda _match: condition, str(fragment.get("description") or ""))
+    return {**fragment, "description": description}
 
 
 def _fragment_prompt(preamble: str, rules: str, task: Mapping[str, Any], *, draft: str) -> str:
@@ -149,14 +147,14 @@ def _fragment_prompt(preamble: str, rules: str, task: Mapping[str, Any], *, draf
     return "\n\n".join([preamble, rules.format(bounds=draft_bounds(draft)), f"## {heading}", instruction]) + "]"
 
 
-def build_recast_prompt(task: Mapping[str, Any], *, draft: str, condition: str = "") -> str:
+def build_recast_prompt(task: Mapping[str, Any], *, draft: str) -> str:
     """Build an exact-patch request over *draft* for a recast fragment or another find/replace task."""
-    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, with_condition(task, condition), draft=draft)
+    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, task, draft=draft)
 
 
-def build_rewrite_prompt(task: Mapping[str, Any], *, draft: str, condition: str = "") -> str:
+def build_rewrite_prompt(task: Mapping[str, Any], *, draft: str) -> str:
     """Build a whole-draft rewrite request over *draft* for a rewrite fragment."""
-    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, with_condition(task, condition), draft=draft)
+    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, task, draft=draft)
 
 
 def build_subject_fixation_prompt(streaks: Sequence[SubjectStreak], *, draft: str) -> str:

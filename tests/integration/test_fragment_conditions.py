@@ -29,7 +29,7 @@ def test_metrics_scopes_and_count_boundaries():
     result = _run("max_repeat > 3 and paragraphs == 2")
     assert result.passed and result.values == (("max_repeat", '4 ("gaze")'), ("paragraphs", "2"))
     # Dialogue is the quoted part only; prev and user are their own texts; x / 0 is 0.
-    assert _run("dialogue.words == 5 and dialogue_words + narration_words == words").passed
+    assert _run("dialogue.words == 5 and dialogue.words + narration.words == words").passed
     assert _run("words > 2 * prev.words", previous="One two three.").passed
     assert not _run("words / prev.words > 1").passed
     assert _run('not user.contains("ooc")', user="Walk on.").passed
@@ -167,18 +167,3 @@ def test_partial_backup_uses_only_the_exported_profiles_own_guard():
         "words > 500",
     )
     assert conn.execute("SELECT COUNT(*) FROM prompt_blocks WHERE kind = 'custom'").fetchone() == (0,)
-
-
-def test_length_guard_prompt_upgrade_keeps_the_paragraph_limit_and_user_edits():
-    conn = _pre_0105_database()
-    _MIGRATION.migrate(conn)
-    conn.execute("UPDATE interactive_fragments SET description = 'Keep the last line.' WHERE id = 'length_guard_2'")
-
-    upgrade = importlib.import_module("backend.database.migrations.0106_length_guard_prompt")
-    upgrade.migrate(conn)
-    upgrade.migrate(conn)
-
-    descriptions = dict(conn.execute("SELECT profile_id, description FROM interactive_fragments WHERE gate_script != ''"))
-    assert "at most 3 paragraphs.\n{{condition}}" in descriptions["default"]
-    assert "creative word choices" in descriptions["default"]
-    assert descriptions["b"] == "Keep the last line."

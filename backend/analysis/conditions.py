@@ -12,12 +12,13 @@ error (a timeout, a failed macro expansion, a script that does not validate) is 
 from __future__ import annotations
 
 import ast
+import operator
 import re
 import warnings
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import cached_property, lru_cache
 from itertools import groupby
 from time import monotonic
 from typing import Any
@@ -48,9 +49,15 @@ MAX_READS = 32
 REGEX_DEADLINE_SECONDS = 0.05
 
 _SCOPES = ("prev", "user", "dialogue", "narration")
-_METRICS = ("words", "chars", "paragraphs", "sentences", "longest_paragraph", "max_repeat")
-# Read from the draft only, as bare names.
-_DRAFT_METRICS = ("dialogue_words", "narration_words", "dialogue_ratio")
+# Metric name -> its value on a text; ``max_repeat`` also names its word, so _Scope.metric computes it.
+_METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
+    "words": count_words,
+    "chars": lambda text: len(text.strip()),
+    "paragraphs": lambda text: len(split_paragraphs(text)),
+    "sentences": lambda text: len(split_sentences(text)),
+    "longest_paragraph": lambda text: max((count_words(p) for p in split_paragraphs(text)), default=0),
+}
+_METRICS = (*_METRIC_VALUES, "max_repeat")
 # Function name -> (fewest, most) text arguments.
 _FUNCTIONS: Mapping[str, tuple[int, int]] = {
     "count": (1, 16),
@@ -60,14 +67,25 @@ _FUNCTIONS: Mapping[str, tuple[int, int]] = {
     "ends_with": (1, 1),
 }
 _COMPARE: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
-    ast.Lt: lambda a, b: a < b,
-    ast.LtE: lambda a, b: a <= b,
-    ast.Gt: lambda a, b: a > b,
-    ast.GtE: lambda a, b: a >= b,
-    ast.Eq: lambda a, b: a == b,
-    ast.NotEq: lambda a, b: a != b,
+    ast.Lt: operator.lt,
+    ast.LtE: operator.le,
+    ast.Gt: operator.gt,
+    ast.GtE: operator.ge,
+    ast.Eq: operator.eq,
+    ast.NotEq: operator.ne,
 }
-_ARITHMETIC = (ast.Add, ast.Sub, ast.Mult, ast.Div)
+_ARITHMETIC: Mapping[type[ast.operator], Callable[[Any, Any], Any]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    # Dividing by zero gives 0: a ratio to an empty text never fires.
+    ast.Div: lambda a, b: a / b if b else 0,
+}
+_UNARY: Mapping[type[ast.unaryop], Callable[[Any], Any]] = {
+    ast.Not: operator.not_,
+    ast.USub: operator.neg,
+    ast.UAdd: operator.pos,
+}
 _MACRO = re.compile(r"\{\{(?:(?!\}\}).)*\}\}", re.DOTALL)
 
 Expand = Callable[[str], str]
@@ -95,10 +113,6 @@ class ConditionResult:
     error: str = ""
 
 
-def _names() -> str:
-    return ", ".join((*_METRICS, *_DRAFT_METRICS))
-
-
 def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
     """Raise :class:`ConditionError` for anything outside the language; count metric reads and calls in *reads*."""
     if isinstance(node, ast.Expression):
@@ -108,7 +122,7 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             _check(value, src, reads)
         return None
     if isinstance(node, ast.UnaryOp):
-        if not isinstance(node.op, ast.Not | ast.USub | ast.UAdd):
+        if type(node.op) not in _UNARY:
             raise ConditionError(f"Unsupported operator in {_segment(src, node)!r}.")
         return _check(node.operand, src, reads)
     if isinstance(node, ast.Compare):
@@ -118,7 +132,7 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             _check(operand, src, reads)
         return None
     if isinstance(node, ast.BinOp):
-        if not isinstance(node.op, _ARITHMETIC):
+        if type(node.op) not in _ARITHMETIC:
             raise ConditionError("Arithmetic is +, -, * and /.")
         _check(node.left, src, reads)
         return _check(node.right, src, reads)
@@ -133,8 +147,8 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             raise ConditionError(f'{node.id} is a function; call it, as in {node.id}("...").')
         if node.id in _SCOPES:
             raise ConditionError(f"{node.id} needs a metric, as in {node.id}.words.")
-        if node.id not in _METRICS and node.id not in _DRAFT_METRICS:
-            raise ConditionError(f"Unknown name {node.id!r}. Metrics: {_names()}.")
+        if node.id not in _METRICS:
+            raise ConditionError(f"Unknown name {node.id!r}. Metrics: {', '.join(_METRICS)}.")
         reads.append(node)
         return None
     if isinstance(node, ast.Attribute):
@@ -216,12 +230,7 @@ def _parsed(src: str) -> ast.Expression:
 
 def condition_vocabulary() -> dict[str, list[str]]:
     """The names a condition may use, for an editor's autocomplete."""
-    return {
-        "scopes": list(_SCOPES),
-        "metrics": list(_METRICS),
-        "draft_metrics": list(_DRAFT_METRICS),
-        "functions": list(_FUNCTIONS),
-    }
+    return {"scopes": list(_SCOPES), "metrics": list(_METRICS), "functions": list(_FUNCTIONS)}
 
 
 def validate(src: str) -> str:
@@ -269,59 +278,41 @@ def _part(text: str, mask: list[bool], keep: bool) -> str:
 
 
 class _Scope:
-    """One text's metrics and functions, each computed on first use."""
+    """One text's metrics and functions."""
 
     def __init__(self, text: str, run: _Run) -> None:
         self.text = text
         self._run = run
-        self._cache: dict[str, Any] = {}
+
+    @cached_property
+    def folded(self) -> str:
+        return _fold(self.text)
 
     def metric(self, name: str) -> tuple[float, str]:
         """The metric's value and how the report shows it."""
-        if name == "max_repeat":
-            counts = Counter(token for token in tokenize(self.text) if token not in STOPWORDS and not token.isdigit())
-            if not counts:
-                return 0, "0"
-            word, top = counts.most_common(1)[0]
-            return top, f'{top} ("{word}")'
-        value: float
-        if name == "words":
-            value = count_words(self.text)
-        elif name == "chars":
-            value = len(self.text.strip())
-        elif name == "paragraphs":
-            value = len(split_paragraphs(self.text))
-        elif name == "sentences":
-            value = len(split_sentences(self.text))
-        elif name == "longest_paragraph":
-            value = max((count_words(paragraph) for paragraph in split_paragraphs(self.text)), default=0)
-        else:
-            raise ConditionError(f"Unknown metric {name!r}.")
-        return value, _shown(value)
+        if name != "max_repeat":
+            value = _METRIC_VALUES[name](self.text)
+            return value, str(value)
+        counts = Counter(token for token in tokenize(self.text) if token not in STOPWORDS and not token.isdigit())
+        if not counts:
+            return 0, "0"
+        word, top = counts.most_common(1)[0]
+        return top, f'{top} ("{word}")'
 
-    def call(self, name: str, args: list[str]) -> float | bool:
-        folded = self._cache.get("folded")
-        if folded is None:
-            folded = self._cache["folded"] = _fold(self.text)
+    def call(self, name: str, args: list[str]) -> int | bool:
         if name == "count":
-            return sum(self._run.count(folded, needle) for needle in args)
+            return sum(self._run.count(self.folded, needle) for needle in args)
         if name == "contains":
-            return any(self._run.count(folded, needle) for needle in args)
+            return any(self._run.count(self.folded, needle) for needle in args)
         if name == "matches":
             return self._run.matches(args[0], self.text)
-        if name == "starts_with":
-            return bool(_fold(args[0]).strip()) and folded.strip().startswith(_fold(args[0]).strip())
-        if name == "ends_with":
-            return bool(_fold(args[0]).strip()) and folded.strip().endswith(_fold(args[0]).strip())
-        raise ConditionError(f"Unknown function {name!r}.")
+        needle, text = _fold(args[0]).strip(), self.folded.strip()
+        return bool(needle) and (text.startswith(needle) if name == "starts_with" else text.endswith(needle))
 
 
-def _shown(value: float | bool) -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, float) and not value.is_integer():
-        return f"{value:.3g}" if abs(value) < 1 else f"{round(value, 2):g}"
-    return str(int(value))
+def _shown(value: int | bool) -> str:
+    """A function's result as the report shows it: a count, or true/false."""
+    return ("true" if value else "false") if isinstance(value, bool) else str(value)
 
 
 @dataclass(slots=True)
@@ -336,22 +327,16 @@ class _Run:
     scopes: dict[str, _Scope] = field(default_factory=dict)
 
     def scope(self, name: str) -> _Scope:
-        found = self.scopes.get(name)
-        if found is not None:
-            return found
-        if name == "draft":
-            text = self.inputs.draft
-        elif name == "prev":
-            text = self.inputs.previous
-        elif name == "user":
-            text = self.inputs.user
-        else:
-            mask = narration_mask(self.inputs.draft)
-            for scope in ("dialogue", "narration"):
-                self.scopes[scope] = _Scope(_part(self.inputs.draft, mask, keep=scope == "narration"), self)
-            return self.scopes[name]
-        found = self.scopes[name] = _Scope(text, self)
-        return found
+        if name not in self.scopes:
+            draft = self.inputs.draft
+            if name in ("dialogue", "narration"):
+                mask = narration_mask(draft)
+                for part in ("dialogue", "narration"):
+                    self.scopes[part] = _Scope(_part(draft, mask, keep=part == "narration"), self)
+            else:
+                text = {"draft": draft, "prev": self.inputs.previous, "user": self.inputs.user}[name]
+                self.scopes[name] = _Scope(text, self)
+        return self.scopes[name]
 
     def record(self, node: ast.AST, shown: str) -> None:
         label = _segment(self.src, node)
@@ -384,7 +369,8 @@ class _Run:
         if not pattern:
             return self.expand(raw)
         # Each macro in a pattern stands for its text, escaped: a name cannot change what the pattern means.
-        return _MACRO.sub(lambda match: regex.escape(self.expand(match.group(0)) if self.expand else ""), raw)
+        expand = self.expand
+        return _MACRO.sub(lambda match: regex.escape(expand(match.group(0))), raw)
 
     def eval(self, node: ast.AST) -> Any:
         if isinstance(node, ast.Expression):
@@ -398,10 +384,7 @@ class _Run:
                     return result
             return result
         if isinstance(node, ast.UnaryOp):
-            operand = self.eval(node.operand)
-            if isinstance(node.op, ast.Not):
-                return not operand
-            return -operand if isinstance(node.op, ast.USub) else +operand
+            return _UNARY[type(node.op)](self.eval(node.operand))
         if isinstance(node, ast.Compare):
             left = self.eval(node.left)
             for op, comparator in zip(node.ops, node.comparators, strict=True):
@@ -411,19 +394,11 @@ class _Run:
                 left = right
             return True
         if isinstance(node, ast.BinOp):
-            left, right = self.eval(node.left), self.eval(node.right)
-            if isinstance(node.op, ast.Add):
-                return left + right
-            if isinstance(node.op, ast.Sub):
-                return left - right
-            if isinstance(node.op, ast.Mult):
-                return left * right
-            # Dividing by zero gives 0: a ratio to an empty text never fires.
-            return left / right if right else 0
+            return _ARITHMETIC[type(node.op)](self.eval(node.left), self.eval(node.right))
         if isinstance(node, ast.Constant):
             return node.value
         if isinstance(node, ast.Name):
-            return self._read(node, self._draft_metric(node.id))
+            return self._read(node, self.scope("draft").metric(node.id))
         if isinstance(node, ast.Attribute):
             assert isinstance(node.value, ast.Name)
             return self._read(node, self.scope(node.value.id).metric(node.attr))
@@ -446,18 +421,6 @@ class _Run:
         self.record(node, shown)
         return value
 
-    def _draft_metric(self, name: str) -> tuple[float, str]:
-        if name not in _DRAFT_METRICS:
-            return self.scope("draft").metric(name)
-        dialogue = count_words(self.scope("dialogue").text)
-        if name == "dialogue_words":
-            return dialogue, str(dialogue)
-        narration = count_words(self.scope("narration").text)
-        if name == "narration_words":
-            return narration, str(narration)
-        ratio = dialogue / (dialogue + narration) if dialogue + narration else 0.0
-        return ratio, _shown(ratio)
-
 
 def evaluate(src: str, inputs: ConditionInputs, *, expand: Expand | None = None) -> ConditionResult:
     """Run condition *src* over *inputs*. *expand* fills the macros in its text arguments.
@@ -469,15 +432,14 @@ def evaluate(src: str, inputs: ConditionInputs, *, expand: Expand | None = None)
         return ConditionResult(passed=True)
     run = _Run(src.strip(), inputs, expand, monotonic() + REGEX_DEADLINE_SECONDS)
     try:
-        passed = bool(run.eval(_parsed(src)))
-    except ConditionError as exc:
-        return ConditionResult(passed=False, values=tuple(run.values), error=str(exc))
+        return ConditionResult(passed=bool(run.eval(_parsed(src))), values=tuple(run.values))
     except TimeoutError:
         error = f"A pattern ran past {int(REGEX_DEADLINE_SECONDS * 1000)} ms."
-        return ConditionResult(passed=False, values=tuple(run.values), error=error)
+    except ConditionError as exc:
+        error = str(exc)
     except Exception as exc:  # A macro expansion or a metric that failed: the condition does not hold.
-        return ConditionResult(passed=False, values=tuple(run.values), error=f"{type(exc).__name__}: {exc}")
-    return ConditionResult(passed=passed, values=tuple(run.values))
+        error = f"{type(exc).__name__}: {exc}"
+    return ConditionResult(passed=False, values=tuple(run.values), error=error)
 
 
 def condition_report(src: str, result: ConditionResult) -> str:
