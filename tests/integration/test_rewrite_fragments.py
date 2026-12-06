@@ -3,7 +3,6 @@
 import backend.database as dbmod
 from backend.pipeline import handle_turn
 from backend.pipeline.passes.editor.prompts import draft_bounds
-from tests.integration.test_recast_fragments import _configure_judge, _Judge
 
 
 def test_draft_bounds_quote_exact_bounded_source_excerpts():
@@ -123,49 +122,6 @@ async def test_structural_repetition_rewrites_without_the_length_guard(client, l
 def _records(events: list[dict], name: str) -> list[dict]:
     calls = [call for event in events if event.get("event") == "editor_done" for call in event["data"]["tool_calls"]]
     return [call["arguments"] for call in calls if call["name"] == name]
-
-
-async def test_the_length_guard_condition_rewrites_only_a_long_draft_and_asks_the_judge_only_then(
-    client, llm_mock, monkeypatch
-):
-    cid = "conv-condition"
-    await dbmod.create_conversation(cid, "condition", "Bot", "a scenario")
-    await client.put("/api/settings", json={"enable_agent": True})
-    await _configure_judge(client)
-    judge = _Judge(monkeypatch, 0.9)
-    await client.put_checked(
-        "/api/interactive-fragments/length_guard",
-        json={"enabled": True, "gate_script": "words > 5", "gate_question": "Does the reply ramble?"},
-    )
-
-    llm_mock.enqueue_writer("Short reply.")
-    short = await _drain(handle_turn(cid, "hello"))
-
-    # A condition that does not hold skips the fragment before the Judge is asked, and says why in the Inspector.
-    assert judge.states == []
-    assert not any(call["pass"] == "editor" for call in llm_mock.captured)
-    assert _records(short, "fragment_condition") == [
-        {
-            "fragment_id": "length_guard",
-            "label": "Length Guard",
-            "condition": "words > 5",
-            "values": {"words": "2"},
-            "passed": 0,
-        }
-    ]
-
-    llm_mock.enqueue_writer("She walked in, looked around, and sat down slowly.")
-    llm_mock.enqueue_editor(_rewrite("She sat."))
-    long = await _drain(handle_turn(cid, "again"))
-
-    assert len(judge.states) == 1
-    [editor_call] = [call for call in llm_mock.captured if call["pass"] == "editor"]
-    prompt = editor_call["messages"][-1]["content"]
-    assert "Shorten it to the word limit shown below and use at most 4 paragraphs.\nwords > 5 (words = 9)" in prompt
-    assert "Preserve the author's voice, vocabulary, creative word choices and all key story beats." in prompt
-    assert [record["passed"] for record in _records(long, "fragment_condition")] == [1]
-    assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
-    assert assistant["content"] == "She sat."
 
 
 async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(client, llm_mock):

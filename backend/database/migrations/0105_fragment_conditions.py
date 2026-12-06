@@ -33,8 +33,9 @@ _DEFAULTS: dict[str, int] = {
 }
 # Snapshots of the seed text and the old Writer nudge; later changes do not rewrite existing rows.
 _DESCRIPTION = (
-    "The draft is too long. Shorten it to the word limit shown below and use at most {max_paragraphs} paragraphs.\n"
+    "The draft is too long. It tripped this length check, which fires when a draft runs over the word limit:\n"
     "{{{{condition}}}}\n\n"
+    "Shorten it to that word limit or fewer and use at most {max_paragraphs} paragraphs. "
     "Preserve the author's voice, vocabulary, creative word choices and all key story beats. Vary sentence starters. "
     "Cut repetition and condense comma-separated adjectives into stronger, more precise words "
     "(for example, “old, ruined building” becomes “decrepit building”). "

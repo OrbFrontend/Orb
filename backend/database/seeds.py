@@ -137,7 +137,9 @@ TRIM_DESCRIPTION = (
 
 # The Length Guard rewrite fragment's text; its limit lives in its condition, which {{condition}} quotes.
 LENGTH_GUARD_DESCRIPTION = (
-    "The draft is too long. Shorten it to the word limit shown below and use at most 4 paragraphs.\n{{condition}}\n\n"
+    "The draft is too long. It tripped this length check, which fires when a draft runs over the limit: "
+    "{{condition}}\n"
+    "Shorten it to that word limit or fewer and use at most 6 paragraphs. "
     "Preserve the author's voice, vocabulary, creative word choices and all key story beats. Vary sentence starters. "
     "Cut repetition and condense comma-separated adjectives into stronger, more precise words "
     "(for example, “old, ruined building” becomes “decrepit building”). "

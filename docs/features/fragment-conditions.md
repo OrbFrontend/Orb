@@ -120,9 +120,14 @@ In a fragment's Description, `{{condition}}` becomes the condition and the
 values it read this turn:
 
 ```text
-The draft is too long. Shorten it to the word limit shown below and use at most 4 paragraphs.
+The draft is too long. It tripped this length check, which fires when a draft runs over the word limit:
 words > 240 (words = 312)
+
+Shorten it to that word limit or fewer and use at most 4 paragraphs.
 ```
+
+The condition says when the fragment runs, not what the reply should become, so
+word the Description around it as a check the draft failed.
 
 The limit then lives only in the Condition: changing it changes what the Editor
 is told. In a fragment without a condition, `{{condition}}` is empty.
