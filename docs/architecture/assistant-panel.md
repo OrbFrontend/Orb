@@ -298,7 +298,7 @@ throughout.
 
 | Class | Tools | Behaviour |
 |---|---|---|
-| read | `read_context`, `read_character`, `query_library`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
+| read | `read_context`, `read_character`, `query_library`, `read_skill`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
 | write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_active_persona`, `add_banned_phrase`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
 | confirm | `edit_character`, `edit_lore_entry`, `edit_persona`, `edit_message`, `edit_document`, `edit_mood_fragment`, `edit_interactive_fragment`, `edit_prompt_block`, `delete_character`, `delete_chat`, `delete_message`, `delete_world`, `delete_lore_entry`, `delete_banned_phrase`, `delete_prompt_block` | Stores a proposal and carries on; the user's Apply commits it after the run. |
 | handoff | `regenerate_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
@@ -311,6 +311,7 @@ switching one off removes a whole subject:
 
 | Group (`id`) | Tools |
 |---|---|
+| Skills (`skills`) | `read_skill` |
 | Characters and personas (`characters`) | `read_character`, `list_personas`, `create_character`, `create_persona`, `set_active_persona`, `edit_character`, `edit_persona`, `delete_character` |
 | Chats and messages (`chats`) | `read_messages`, `read_chat_state`, `start_chat`, `set_chat`, `checkpoint_chat`, `switch_branch`, `edit_message`, `delete_chat`, `delete_message`, and the four handoffs |
 | Worlds and lore (`lore`) | `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
@@ -321,9 +322,12 @@ switching one off removes a whole subject:
 | Images and speech (`media`) | `list_image_styles`, `view_image`, `create_image`, `illustrate_reply`, `generate_speech` |
 | Web (`web`) | `search_web`, `read_web_page` |
 
-`read_context` and `query_library` are in no group and always offered. A tool
-declared without a group fails `build_tools`, so none can stay offered past the
-switches by omission.
+The panel lists Skills under Think, above the other groups' heading.
+
+`read_context` and `query_library` are in no group and always offered.
+`read_skill` also offers only the [skills](#skills) with a group left on, and
+is left out when none is. A tool declared without a group
+fails `build_tools`, so none can stay offered past the switches by omission.
 
 The `assistant_tool_groups` setting maps a group id to whether it is on; a
 group it does not name is on, so a new group needs no migration, and an id the
@@ -343,6 +347,44 @@ Revise act on proposals, not tools, and work whatever is switched off.
 A new group is one `ToolCategory`, its tools' builder in
 `build_tools`, and one switch in the panel's markup; a test holds the markup's
 ids to the server's.
+
+### Skills
+
+A skill is reference text the model reads with `read_skill` when a task needs
+more than a schema says: `conditions` (the fragment condition language) and
+`macros` (macros in the text the tools write, and a decision's situation
+values). Under single call every schema goes out on every step, so a
+description is paid for on each one; a skill is paid for once, by the request
+that reads it. Its text arrives as a tool result, appended to the conversation,
+so the system prompt and the cached prefix are unchanged, and it stays in the
+conversation for the requests that follow.
+
+`read_skill`'s description says to read each skill once, then lists every
+skill in one shape, `<name>: <about>. Read <when>.`: what it covers, then the
+occasions to read it, including explaining something as well as writing it.
+These lines go out on every step, so each is short and uses only terms the
+model already has from its prompt and tool descriptions.
+
+A skill belongs to the tool groups whose tools write what it explains, and is
+offered while any of them is on (a group the setting does not name is on):
+`name` is an enum of the skills left, built from `assistant_tool_groups`, and
+the tool is left out when none is. `conditions` belongs to `fragments`;
+`macros` to `characters`, `chats`, `lore`, `fragments` and `layout`, but not
+`documents`, whose text resolves no macros. A failure or field that a skill
+explains, such as a condition that would not run or a decision's `situation`,
+names the skill; it is reached only through that group's tools, so the skill
+it names is offered unless the Skills group itself is off. Then, as for any
+group switched off, the prompt says its tool is not available where a
+description or a result names it.
+
+A skill is one file, `features/assistant/skills/<name>.md`: an about line, a
+when line, a blank line, then its text, which defines any term it uses that the
+model's prompt and tools do not. Its groups go in `_GROUPS` in
+`tools/skills.py`. Loading refuses a file without both lines and the blank line,
+with no group or an unknown one, or whose encoded result is over the
+6,000-character limit. A test holds `conditions` to the names
+`condition_vocabulary()` reports and `macros` to the macros `core/macros.py`
+fills and the situation values (`STATE_MACROS`).
 
 ### Results
 

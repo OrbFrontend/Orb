@@ -168,7 +168,7 @@ async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, l
     assert [tool["function"]["name"] for tool in calls[0]["tools"]][0] == "assistant_step"
     # Every tool and reply, the three media tools last.
     enum = calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"]
-    assert len(enum) == 65 and enum[-6:] == [
+    assert len(enum) == 66 and enum[-6:] == [
         "illustrate_reply",
         "generate_speech",
         "list_image_styles",
@@ -1177,7 +1177,14 @@ async def test_a_request_offers_only_the_tool_groups_left_on_and_the_prompt_name
     offered = set(calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"])
     # What is always offered, the one group left on, and nothing of a group switched off.
     assert {"read_context", "query_library", "read_character", "edit_character", "reply"} <= offered
-    assert not offered & {"read_messages", "set_pipeline_toggle", "list_lore_entries", "create_mood_fragment", "read_document"}
+    assert not offered & {
+        "read_messages",
+        "set_pipeline_toggle",
+        "list_lore_entries",
+        "create_mood_fragment",
+        "read_document",
+        "read_skill",
+    }
     prompt = calls[0]["messages"][0]["content"]
     assert "switched these tool groups off" in prompt and "Fragments" in prompt and "Characters and personas" not in prompt
 

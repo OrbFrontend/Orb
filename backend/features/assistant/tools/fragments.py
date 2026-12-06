@@ -141,10 +141,18 @@ def fragment_text(row: Mapping[str, Any], field: str, outcome: str = "") -> str 
     return str(row.get(INTERACTIVE_TEXT_COLUMNS[field]) or "")
 
 
-def fragment_text_problem(row: Mapping[str, Any], field: str, outcome: str, text: str, rules: AppReads) -> str:
+# Where a condition that would not run sends the model. Conditions are fragment tools, so read_skill offers this skill
+# whenever a fragment tool can refuse one.
+_CONDITION_SKILL = 'read_skill "conditions" explains the condition language.'
+
+
+def fragment_text_problem(
+    row: Mapping[str, Any], field: str, outcome: str, text: str, rules: AppReads, *, to_model: bool = False
+) -> str:
     """Why *text* cannot become *field* of interactive fragment *row*; empty when it can.
 
-    A decision is checked whole, as its route checks it, for the problems this text would add.
+    A decision is checked whole, as its route checks it, for the problems this text would add. *to_model* adds, to a condition
+    that would not run, where the model reads the condition language; the user's own revision is told only what is wrong.
     """
     if len(text) > TEXT_CAPS[field]:
         return f"That {field} is {len(text):,} characters; it may be at most {TEXT_CAPS[field]:,}."
@@ -152,7 +160,9 @@ def fragment_text_problem(row: Mapping[str, Any], field: str, outcome: str, text
         return f"A fragment's {field} cannot be left empty."
     if field == "condition":
         problem = validate_condition(text)
-        return f"That condition would not run: {problem}" if problem else ""
+        if not problem:
+            return ""
+        return f"That condition would not run: {problem}" + (f" {_CONDITION_SKILL}" if to_model else "")
     if row.get("field_type") != DECISION_FIELD_TYPE or field in ("label", "injection_label"):
         return ""
     part = OUTCOME_PARTS.get(field)
@@ -350,7 +360,8 @@ class _InteractiveCreate(ToolArguments):
     condition: str = _text(
         MAX_SOURCE_CHARS,
         "recast, rewrite, feedback: an expression over the reply's text that must hold for it to run, such as "
-        'words > 240 or count("just") > 3; checked before any gate_question.',
+        'words > 240 or count("just") > 3; checked before any gate_question. For anything beyond those, read_skill '
+        '"conditions" first.',
     )
     gate_question: str = _text(4000, "recast, rewrite: a yes/no question for the Judge; the edit runs only on yes.")
     gate_replies: int = Field(default=0, ge=0, le=10, description="With a gate: earlier replies the Judge sees.")
@@ -393,7 +404,9 @@ class _DecisionCreate(ToolArguments):
         default="", description="Which passes get the guidance. Empty: both."
     )
     situation: str = _text(
-        _ARG_TEXT_CHARS, "What the Judge reads, with macros like {{last_message}}. Empty: the last reply and request."
+        _ARG_TEXT_CHARS,
+        'What the Judge reads, with macros like {{last_message}} (read_skill "macros" lists them). Empty: the last reply and '
+        "request.",
     )
     injection_label: str = _text(_LABEL_CHARS, "The heading its guidance goes under; empty uses the label.")
     cooldown_turns: int = _cooldown()
@@ -575,7 +588,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         if condition and field_type not in EDITOR_FIELD_TYPES:
             raise ToolFailure("condition is for a recast, rewrite or feedback fragment only. Nothing was created.")
         if problem := validate_condition(condition):
-            raise ToolFailure(f"That condition would not run: {problem} Nothing was created.")
+            raise ToolFailure(f"That condition would not run: {problem} {_CONDITION_SKILL} Nothing was created.")
         payload: dict[str, Any] = {
             "label": args.label.strip(),
             "description": args.description.strip(),

@@ -1,12 +1,18 @@
 # Assistant Options
 
 Open **Options** (the gear) in the panel's header. The gear is marked while
-Think is on or a tool group is off. Every option applies from the next request.
+Think is on, Skills is off, or a tool group is off. Every option applies from the next request.
 
 ## Think
 
 Lets the model reason before each step: slower, but steadier on harder,
 multi-step requests. Off by default.
+
+## Skills
+
+Lets the assistant read reference text when a request needs it, such as how to
+write a fragment's condition or a macro. It reads each one at most once per
+conversation, so it costs a step only the first time. On by default.
 
 ## Tool groups
 

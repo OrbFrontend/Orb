@@ -483,8 +483,9 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         "confirm",
         _InteractiveFragmentEdit,
         "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite or "
-        "feedback fragment's condition; a recast or rewrite fragment's gate_question; a decision's question, situation, or "
-        "one outcome's meaning (what it means, for the Judge) or guidance (what the story does on it).",
+        "feedback fragment's condition (its language: read_skill \"conditions\"); a recast or rewrite fragment's "
+        "gate_question; a decision's question, situation, or one outcome's meaning (what it means, for the Judge) or "
+        "guidance (what the story does on it).",
     )
     async def edit_interactive_fragment(args: Any) -> ToolOutput:
         fragment = await interactive_fragment_of(args.fragment_id)
@@ -500,7 +501,7 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         stored = fragment_text(fragment, args.field, args.outcome) or ""
 
         def check(text: str) -> str:
-            return fragment_text_problem(fragment, args.field, args.outcome, text, host)
+            return fragment_text_problem(fragment, args.field, args.outcome, text, host, to_model=True)
 
         return propose(target, label, args.field, stored, args, reread, check=check)
 
