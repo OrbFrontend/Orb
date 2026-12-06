@@ -28,7 +28,8 @@ fragment patches the rewritten reply. The status line shows *Rewriting the
 reply…* while a rewrite fragment runs.
 
 See [Recast Fragments](recast-fragments.md#pipeline-placement) for which turns
-this applies to.
+this applies to, and how a **Cooldown** rests the fragment after it changed the
+draft.
 
 ## The rewrite
 

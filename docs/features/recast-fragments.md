@@ -30,6 +30,11 @@ visible reply afterward.
 A fragment's gate, when it has one, is asked just before that fragment runs;
 see [Gating](#gating).
 
+A fragment with a **Cooldown** rests for that many turns after it changed the
+draft; a turn where its edits changed nothing does not start it. In a group
+chat the cooldown counts exchanges: every reply in an exchange reads the
+cooldowns the exchange started with, so the fragment may run once per speaker.
+
 This placement applies to the shared conversation pipeline: send, continue,
 regenerate, fork-edit, Magic Rewrite, and every generated group-chat reply.
 Document Mode is unchanged.

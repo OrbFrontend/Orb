@@ -219,6 +219,11 @@ async def run_pipeline(
     # Feedback and reply-edit fragments are handled after the Writer, and
     # state fragments by their own routing; scene fragments shape the Writer prompt.
     _, feedback_fragments, state_fragments, reply_edit_fragments = split_interactive_fragments(interactive_fragments)
+    # A resting Editor fragment does not run. The resting set is the exchange's baseline, as for the Director and after-reply
+    # state, so every speaker of a group exchange reads the same one (a fragment may fire once per speaker).
+    resting = cooldown.blocked(director.get("fragment_cooldowns") or {})
+    feedback_fragments = [fragment for fragment in feedback_fragments if fragment["id"] not in resting]
+    reply_edit_fragments = [fragment for fragment in reply_edit_fragments if fragment["id"] not in resting]
     # Captured once for the turn: tool construction, routing, validation and
     # commit all read this contract, never the live fragment settings.
     contract = state_contract or StateContract.capture(settings, state_fragments)
@@ -297,6 +302,12 @@ async def run_pipeline(
         ),
     ):
         yield ev
+
+    # A group speaker's Editor fires go back into the shared Director result, so every later speaker's message carries them and
+    # the next exchange's baseline (its last reply) keeps them. The speaker started from that result, and only the Editor has
+    # changed its cooldowns since.
+    if director_seed is not None:
+        director_seed.fragment_cooldowns = dict(state.fragment_cooldowns)
 
     if (relabeled := _restrip_speaker_label(state, speaker)) is not None:
         yield relabeled

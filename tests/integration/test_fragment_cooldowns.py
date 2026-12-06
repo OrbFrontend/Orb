@@ -230,3 +230,78 @@ async def test_regeneration_drops_a_mood_disabled_since_the_baseline(client, db,
     prompts = "\n".join(str(message["content"]) for call in llm_mock.captured[capture_start:] for message in call["messages"])
     assert "stormy" not in prompts.lower()
     assert data["active_moods"] == []
+
+
+_TRIM = {
+    "id": "trim",
+    "label": "Trim",
+    "injection_label": "Trim",
+    "description": "Cut the reply down.",
+    "field_type": "rewrite",
+    "enabled": True,
+    "cooldown_turns": 2,
+}
+
+
+def _rewrite(text: str) -> dict:
+    call = {"id": "rw", "type": "function", "function": {"name": "editor_rewrite", "arguments": {"rewritten_text": text}}}
+    return {"role": "assistant", "content": "", "tool_calls": [call]}
+
+
+def _editor_calls(llm_mock, start: int = 0) -> list[dict]:
+    return [call for call in llm_mock.captured[start:] if call["pass"] == "editor"]
+
+
+async def test_a_rewrite_that_changed_the_draft_rests_for_its_cooldown(client, db, llm_mock):
+    cid = "conv-rewrite-cooldown"
+    await dbmod.create_conversation(cid, "cooldown", "Bot", "a scenario")
+    await client.put_checked("/api/settings", json={"enable_agent": True})
+    await client.post_checked("/api/interactive-fragments", json=_TRIM)
+
+    llm_mock.enqueue_writer("A long reply.")
+    llm_mock.enqueue_editor(_rewrite("Short."))
+    await _drain(handle_turn(cid, "one"))
+    assert len(_editor_calls(llm_mock)) == 1
+    assert (await _last_assistant(cid))["fragment_cooldowns"] == {"trim": 2}
+
+    for message, remaining in (("two", {"trim": 1}), ("three", {})):
+        start = len(llm_mock.captured)
+        llm_mock.enqueue_writer("Another long reply.")
+        events = await _drain(handle_turn(cid, message))
+        assert _editor_calls(llm_mock, start) == []
+        # An all-resting set does not open the Editor.
+        assert next(e for e in events if e.get("event") == "writer_done")["data"]["editor_will_run"] is False
+        assert (await _last_assistant(cid))["fragment_cooldowns"] == remaining
+
+    start = len(llm_mock.captured)
+    llm_mock.enqueue_writer("A long reply again.")
+    # Kept the draft: a step that changed nothing does not fire.
+    llm_mock.enqueue_editor({"role": "assistant", "content": "", "tool_calls": []})
+    await _drain(handle_turn(cid, "four"))
+    assert len(_editor_calls(llm_mock, start)) == 1
+    assert (await _last_assistant(cid))["fragment_cooldowns"] == {}
+
+
+async def test_a_group_speakers_rewrite_cooldown_rides_every_later_reply(client, db, llm_mock):
+    cards = [await client.create("/api/characters", json={"name": name}) for name in ("Aria", "Kael")]
+    conv = await client.post_json(
+        "/api/conversations",
+        json={"kind": "group", "title": "Camp", "members": [{"character_card_id": card} for card in cards]},
+    )
+    await client.put_checked("/api/settings", json={"enable_agent": True})
+    await client.post_checked("/api/interactive-fragments", json=_TRIM)
+    llm_mock.enqueue_director(
+        _direct_scene({"moods": [], "speaking_plan": ["aria — Notice", "kael — Answer"]}),
+    )
+    llm_mock.enqueue_writer("I found tracks, many tracks.")
+    llm_mock.enqueue_editor(_rewrite("I found tracks."))
+    llm_mock.enqueue_writer("The ward is broken.")
+    llm_mock.enqueue_editor({"role": "assistant", "content": "", "tool_calls": []})
+
+    await client.post_checked(f"/api/conversations/{conv['id']}/send", json={"content": "What happened?"})
+
+    # Both speakers read the exchange's baseline, so the second one's rewrite still ran.
+    assert len(_editor_calls(llm_mock)) == 2
+    first, second = [m for m in await dbmod.get_messages(conv["id"]) if m["role"] == "assistant"]
+    assert first["content"] == "I found tracks."
+    assert first["fragment_cooldowns"] == second["fragment_cooldowns"] == {"trim": 2}

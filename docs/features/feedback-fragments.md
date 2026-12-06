@@ -16,5 +16,8 @@ comments, or other information that would not belong in the scene.
 Orb runs all enabled feedback fragments after the Writer and Editor finish. The
 notes appear in the **Inspector**. Each fragment becomes a separate note.
 
+A fragment with a **Cooldown** rests for that many turns after it returned a
+note, the same rule as a Director field.
+
 The global **Agent** toggle must be on. Feedback uses the existing prompt context
 and adds a separate model step.

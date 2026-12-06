@@ -19,6 +19,7 @@ from ...events import CoreTurnEvent
 from ...failures import STAGE_EDITOR, step_failure_warning
 from ...subject_tags import TaggedReply, branch_tags, subjects_enabled
 from ...timing import latency_event, timed_events
+from ..director import cooldown
 from ..judge import JudgeConfig
 from .feedback import FeedbackResult, feedback_step
 from .reply_edits import ReplyEditResult, reply_edit_step, reply_edits_active, subject_fixation_step
@@ -305,6 +306,9 @@ async def editor_pass(
             if ev["type"] == "done":
                 fb: FeedbackResult = ev["result"]
                 done["feedback"] = fb.values
+                # A feedback fragment fires when it returned a value, as a Director field does.
+                for fragment_id in fb.values:
+                    yield {"type": "fired", "fragment_id": fragment_id}
             else:
                 yield ev
 
@@ -319,7 +323,7 @@ async def _editor_events(events: AsyncIterator[Mapping[str, Any]]) -> AsyncItera
     async for ev in events:
         if ev["type"] == "reasoning":
             yield {**reasoning_delta_event(ev), "pass": "editor"}
-        elif ev["type"] in ("step", "draft_update", "failure", "done"):
+        elif ev["type"] in ("step", "draft_update", "fired", "failure", "done"):
             yield ev
 
 
@@ -361,6 +365,11 @@ async def editor_stage(
     # feedback-type fragment, so the extra LLM call is fully opt-in. Because feedback is folded in here, we still enter the
     # editor pass (with audit/guard editing disabled) when only fragment work is wanted.
     feedback_needed = feedback_active(feedback_fragments, agent_on=cfg.agent_on)
+    # Cooldowns of the fragments that fire here; the caller has already dropped the resting ones.
+    cooldowns = {
+        str(fragment["id"]): int(fragment.get("cooldown_turns") or 0)
+        for fragment in (*feedback_fragments, *reply_edit_fragments)
+    }
     reply_edits_needed = reply_edits_active(reply_edit_fragments, agent_on=cfg.agent_on)
     editor_will_run = bool(state.resp_text and (cfg.do_edit or reply_edits_needed or feedback_needed))
 
@@ -433,6 +442,9 @@ async def editor_stage(
                 # the Editor's result.
                 state.resp_text = event["draft"]
                 yield {"event": "draft_update", "data": {"draft": event["draft"]}}
+            elif event["type"] == "fired":
+                # Applied as it happens, like a draft update, so a stopped turn still saves the cooldown its edit started.
+                state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, [event["fragment_id"]], cooldowns)
             elif event["type"] == "done":
                 refined_draft = event["draft"]
                 state.resp_text = announced if refined_draft is None else refined_draft

@@ -177,6 +177,8 @@ async def reply_edit_step(
 
     A fragment whose call fails is reported as a ``failure`` event and skipped; the draft keeps the earlier fragments' edits and
     the later ones still run.
+
+    A fragment that changed the draft yields a ``fired`` event after its ``draft_update``.
     """
     current = draft
     all_calls: list[ParsedToolCall] = []
@@ -260,6 +262,8 @@ async def reply_edit_step(
                 current = _apply_find_replace_calls(current, parsed, label=label)
             if current != before:
                 yield {"type": "draft_update", "draft": current}
+                # A draft step fires when it changed the draft, which starts its cooldown.
+                yield {"type": "fired", "fragment_id": fragment["id"]}
 
             logger.info(
                 "%s fragment %r completed (changed=%s): %s",
