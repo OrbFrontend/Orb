@@ -48,6 +48,9 @@ REWRITE_RULES = (
     "- Output only the reply itself, with no notes or commentary about the rewrite.\n"
 )
 
+# In a fragment's description: its condition's script and the values it read this turn.
+CONDITION_MACRO = re.compile(r"\{\{condition\}\}", re.IGNORECASE)
+
 _EXCERPT_CHARS = 48
 _EXCERPT_WORDS = 5
 _EXCERPT = re.compile(rf"\S+(?:\s+\S+){{0,{_EXCERPT_WORDS - 1}}}")
@@ -78,24 +81,16 @@ PATCH_CATEGORY_RULES: dict[str, str] = {
     "negated_narration": "For negated narration: remove descriptions of what does not happen. Only write actions that register and matter.",
 }
 
-# Categories whose rule also applies when a length or structural check chooses a full rewrite.
+# Categories whose rule also applies when the structural check chooses a full rewrite.
 REWRITE_RULE_CATEGORIES = frozenset({"negated_narration"})
 
-# {task} and {flow} depend on whether the Length Guard asked for the rewrite; a structural rewrite alone has no limits.
 EDITOR_REWRITE_INSTRUCTIONS = (
-    "Use `editor_rewrite` to {task}.\n\n"
+    "Use `editor_rewrite` to rewrite the whole draft.\n\n"
     "REWRITING RULES:\n"
     "- Preserve the author's vocabulary and creative word choices and all key story beats. Sentence starters should be varied.\n"
     "- First priority is to get rid of repetitiveness and condense comma-separated adjectives into stronger, more precise words (e.g. old, ruined building -> decrepit building).\n"
-    "- {flow}"
+    "- Maintain coherence and narrative flow."
 )
-_REWRITE_LIMITED = {
-    "task": "produce a rewrite within the specified limits",
-    "flow": "Be more concise but maintain coherence and narrative flow.",
-}
-_REWRITE_UNLIMITED = {"task": "rewrite the whole draft", "flow": "Maintain coherence and narrative flow."}
-
-EDITOR_BOTH_INSTRUCTIONS = "Call `editor_rewrite` to address both concerns in a single rewrite. Address all audit issues while also respecting length constraints."
 
 EDITOR_RENUMBER_NOTICE = (
     "The draft has changed and the issues below have been renumbered. Ignore the ids from your previous "
@@ -132,6 +127,17 @@ def draft_bounds(draft: str) -> str:
     return f"`{head[0]}...{text[-tail.end() :]}`"
 
 
+def with_condition(fragment: Mapping[str, Any], condition: str) -> Mapping[str, Any]:
+    """*fragment* with ``{{condition}}`` in its description replaced by *condition*, its script and the values it read.
+
+    Filled before the lane resolves macros; a fragment without a condition gets ``""``, so the macro never reaches the model.
+    """
+    description = str(fragment.get("description") or "")
+    if not CONDITION_MACRO.search(description):
+        return fragment
+    return {**fragment, "description": CONDITION_MACRO.sub(lambda _match: condition, description)}
+
+
 def _fragment_prompt(preamble: str, rules: str, task: Mapping[str, Any], *, draft: str) -> str:
     """One fragment-defined Editor request over *draft*.
 
@@ -143,14 +149,14 @@ def _fragment_prompt(preamble: str, rules: str, task: Mapping[str, Any], *, draf
     return "\n\n".join([preamble, rules.format(bounds=draft_bounds(draft)), f"## {heading}", instruction]) + "]"
 
 
-def build_recast_prompt(task: Mapping[str, Any], *, draft: str) -> str:
+def build_recast_prompt(task: Mapping[str, Any], *, draft: str, condition: str = "") -> str:
     """Build an exact-patch request over *draft* for a recast fragment or another find/replace task."""
-    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, task, draft=draft)
+    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, with_condition(task, condition), draft=draft)
 
 
-def build_rewrite_prompt(task: Mapping[str, Any], *, draft: str) -> str:
+def build_rewrite_prompt(task: Mapping[str, Any], *, draft: str, condition: str = "") -> str:
     """Build a whole-draft rewrite request over *draft* for a rewrite fragment."""
-    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, task, draft=draft)
+    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, with_condition(task, condition), draft=draft)
 
 
 def build_subject_fixation_prompt(streaks: Sequence[SubjectStreak], *, draft: str) -> str:
@@ -181,16 +187,14 @@ def patch_instructions(categories: Collection[str], *, shown: Collection[str] | 
     return EDITOR_PATCH_INSTRUCTIONS + ("\n" + rules if rules else "")
 
 
-def editor_patches(has_audit_issues: bool, length_guard_triggered: bool, structural_rewrite: bool, patchable: bool) -> bool:
+def editor_patches(has_audit_issues: bool, structural_rewrite: bool, patchable: bool) -> bool:
     """Whether the Editor request asks for patches rather than a rewrite."""
-    return has_audit_issues and patchable and not (length_guard_triggered or structural_rewrite)
+    return has_audit_issues and patchable and not structural_rewrite
 
 
 def build_editor_prompt(
     has_audit_issues: bool,
     report_text: str,
-    length_guard_triggered: bool,
-    length_guard_instruction: str,
     structural_rewrite: bool = False,
     patchable: bool = True,
     patch_categories: Collection[str] = (),
@@ -202,19 +206,14 @@ def build_editor_prompt(
     """
     parts = [EDITOR_PREAMBLE]
 
-    if editor_patches(has_audit_issues, length_guard_triggered, structural_rewrite, patchable):
+    if editor_patches(has_audit_issues, structural_rewrite, patchable):
         parts.append(patch_instructions(patch_categories))
         parts.append(report_text)
-    elif length_guard_triggered or structural_rewrite:
-        parts.append(EDITOR_REWRITE_INSTRUCTIONS.format(**(_REWRITE_LIMITED if length_guard_triggered else _REWRITE_UNLIMITED)))
+    elif structural_rewrite:
+        parts.append(EDITOR_REWRITE_INSTRUCTIONS)
         if has_audit_issues:
             parts.append(report_text)
             if rules := _category_rules(REWRITE_RULE_CATEGORIES.intersection(patch_categories)):
                 parts.append(rules)
-        if structural_rewrite:
-            parts.append(STRUCTURAL_REWRITE_INSTRUCTIONS)
-        if length_guard_triggered:
-            parts.append(length_guard_instruction)
-        if has_audit_issues and length_guard_triggered:
-            parts.append(EDITOR_BOTH_INSTRUCTIONS)
+        parts.append(STRUCTURAL_REWRITE_INSTRUCTIONS)
     return "\n\n".join(parts) + "]"

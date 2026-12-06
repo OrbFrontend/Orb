@@ -6,7 +6,7 @@ import { closeModal, confirmDelete, setModalDismiss, showModal, showSubConfirmMo
 import { closeUtilityPanel, isUtilityPanelOpen, openUtilityPanel } from "./panels.js";
 import { loadAgentModelConfigs, loadEndpoints, loadJudgeConfig, renderEndpoints } from "./settings_models.js";
 import { loadPersonas, updateUserBtn } from "./settings_personas.js";
-import { applySettings, loadSettingsRow, persistSettings, saveSettings } from "./settings_store.js";
+import { applySettings, loadSettingsRow, persistSettings } from "./settings_store.js";
 import { effectiveWorkflowEnabled, localMlReady, notify, S } from "./state.js";
 import { $, bumpThumbnails, esc, escAttr, formatBytes, toast } from "./utils.js";
 import { validate } from "./validate.js";
@@ -444,27 +444,6 @@ function toggleToolsPanel() {
   }
 }
 
-async function saveLengthGuardConfig() {
-  const words = parseInt($("lg-max-words").value, 10);
-  const paras = parseInt($("lg-max-paragraphs").value, 10);
-  const wordsValidation = validate.validateSetting("length_guard_max_words", words);
-  if (!wordsValidation.valid) {
-    toast(wordsValidation.error, true);
-    return;
-  }
-  const parasValidation = validate.validateSetting("length_guard_max_paragraphs", paras);
-  if (!parasValidation.valid) {
-    toast(parasValidation.error, true);
-    return;
-  }
-  try {
-    await saveSettings({ length_guard_max_words: words, length_guard_max_paragraphs: paras });
-    toast("Length guard saved");
-  } catch (_e) {
-    toast("Failed to save length guard config", true);
-  }
-}
-
 async function toggleWorkflowEnabled(wid, on) {
   try {
     const res = await api.post(`/workflows/${wid}/enabled`, { enabled: on });
@@ -562,43 +541,9 @@ export function renderToolsPanel() {
     );
   }
 
-  const lgOn = S.lengthGuardEnabled;
-  const lgEnforce = S.lengthGuardEnforce;
-  const lgConfig = lgOn
-    ? `
-    <div class="lg-config">
-      <div class="lg-config-row">
-        <div class="lg-field">
-          <label>Max words</label>
-          <input id="lg-max-words" type="number" min="50" step="50" value="${S.lengthGuardMaxWords}" data-wf-action="settings:lengthGuardConfig" data-wf-on="change">
-        </div>
-        <div class="lg-field">
-          <label>Max paragraphs</label>
-          <input id="lg-max-paragraphs" type="number" min="1" step="1" value="${S.lengthGuardMaxParagraphs}" data-wf-action="settings:lengthGuardConfig" data-wf-on="change">
-        </div>
-      </div>
-      <label class="lg-enforce-label" title="Always suggest max length and paragraphs to the writer.">
-        <input type="checkbox" ${lgEnforce ? "checked" : ""} data-wf-action="settings:lengthGuardEnforce" data-wf-on="change">
-        Enforce
-      </label>
-    </div>`
-    : "";
-
-  const lengthGuardCard = toggleCard(
-    lgOn,
-    "Length Guard",
-    'data-wf-action="settings:lengthGuard" data-wf-on="change"',
-    `<div class="tool-card-desc">Reigns the final response length by word count. MAX PARAGRAPHS is suggested to the Writer in rewrite pass.</div>${lgConfig}`,
-  );
-
   $("tools-list").classList.toggle("workflows-off", !S.agentEnabled);
   $("tools-list").innerHTML =
-    divider("Director") +
-    cardById.direct_scene +
-    agenticLorebookCard +
-    divider("Editor") +
-    cardById.editor_apply_patch +
-    lengthGuardCard;
+    divider("Director") + cardById.direct_scene + agenticLorebookCard + divider("Editor") + cardById.editor_apply_patch;
 
   const secEl = $("tools-list-secondary");
   if (secEl) {
@@ -1085,9 +1030,6 @@ registerActions("settings", {
   editorDiff: (el) => persistSettings({ show_editor_diff: el.checked }, renderToolsPanel),
   individualFragments: (el) => persistSettings({ director_individual_fragments: el.checked }, renderToolsPanel),
   agenticLorebook: (el) => persistSettings({ agentic_lorebook_enabled: el.checked }, renderToolsPanel),
-  lengthGuard: (el) => persistSettings({ length_guard_enabled: el.checked }, renderToolsPanel),
-  lengthGuardEnforce: (el) => persistSettings({ length_guard_enforce: el.checked }, renderToolsPanel),
-  lengthGuardConfig: () => saveLengthGuardConfig(),
   workflowsGlobal: (el) => persistSettings({ workflows_globally_enabled: el.checked }, renderToolsPanel),
   workflowEnabled: (el) => toggleWorkflowEnabled(el.dataset.workflowId, el.checked),
   phraseBank: () => showPhraseBankModal(),

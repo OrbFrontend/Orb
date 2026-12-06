@@ -168,7 +168,7 @@ async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, l
     assert [tool["function"]["name"] for tool in calls[0]["tools"]][0] == "assistant_step"
     # Every tool and reply, the three media tools last.
     enum = calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"]
-    assert len(enum) == 66 and enum[-6:] == [
+    assert len(enum) == 65 and enum[-6:] == [
         "illustrate_reply",
         "generate_speech",
         "list_image_styles",
@@ -341,11 +341,11 @@ async def test_character_and_settings_projections_leave_out_everything_not_allow
     assert listed["rows"] == [["Mara"]]
     assert "AVATARBYTES" not in encoded and "display_scripts" not in encoded
 
-    await client.put_checked("/api/settings", json={"enable_agent": False, "length_guard_enabled": True})
+    await client.put_checked("/api/settings", json={"enable_agent": False, "agentic_lorebook_enabled": True})
     summary, encoded = await _use(await _tools(mode="library"), "read_settings")
     assert SECRET not in encoded and "endpoint" not in encoded and "model" not in encoded
     assert summary["switches"]["agent"] is False
-    assert summary["switches"]["length_guard"] == {"stored": True, "effective": False}
+    assert summary["switches"]["agentic_lorebook"] == {"stored": True, "effective": False}
     assert summary["switches"]["director"] == {"stored": True, "effective": False}
     assert set(summary["samplers"]) == {"writer", "agent"} and "temperature" in summary["samplers"]["writer"]
     # The SQL views are allowlists too: no credential column, and nothing from the endpoints table.
@@ -583,11 +583,7 @@ async def test_stop_during_a_lore_commit_waits_for_it_and_still_reports_its_id(c
 async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_switches(client, monkeypatch):
     await client.put_checked(
         "/api/settings",
-        json={
-            "enable_agent": True,
-            "length_guard_enabled": True,
-            "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
-        },
+        json={"enable_agent": True, "enabled_tools": {"direct_scene": True, "editor_apply_patch": True}},
     )
     tools = {
         tool.name: tool for tool in build_tools(await get_settings(), await resolve_view(AssistantViewContext(mode="library")))
@@ -596,14 +592,14 @@ async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_s
     # Another tab changes a different switch after this request read its settings.
     await client.put_checked("/api/settings", json={"enabled_tools": {"direct_scene": False, "editor_apply_patch": True}})
 
-    output = await toggle.run(toggle.arguments.model_validate({"toggle": "editor", "enabled": False}))
+    output = await toggle.run(toggle.arguments.model_validate({"toggle": "output_auditor", "enabled": False}))
     settings = await get_settings()
-    assert settings["enabled_tools"]["editor_apply_patch"] is False and settings["length_guard_enabled"] == 0
+    assert settings["enabled_tools"]["editor_apply_patch"] is False
     assert settings["enabled_tools"]["direct_scene"] is False, "the other tab's change survives"
-    assert output.data["switches"] == {"output_auditor": False, "length_guard": False}
-    assert set(output.data["changed"]) == {"output_auditor", "length_guard"}
-    assert output.committed == ({"kind": "settings", "keys": ["enabled_tools", "length_guard_enabled"]},)
-    again = await toggle.run(toggle.arguments.model_validate({"toggle": "editor", "enabled": False}))
+    assert output.data["switches"] == {"output_auditor": False}
+    assert output.data["changed"] == ["output_auditor"]
+    assert output.committed == ({"kind": "settings", "keys": ["enabled_tools"]},)
+    again = await toggle.run(toggle.arguments.model_validate({"toggle": "output_auditor", "enabled": False}))
     assert again.committed == () and "already off" in again.summary
 
     # On under a master switch that is off: stored on, reported as having no effect, and the master left alone.
@@ -613,10 +609,10 @@ async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_s
     assert "Agent" in output.data["note_gates"] and "no effect" in output.summary
     assert (await get_settings())["enable_agent"] == 0
 
-    for bad in ({"toggle": "editor"}, {"toggle": "editor", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):
+    for bad in ({"toggle": "director"}, {"toggle": "director", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):
         with pytest.raises(ValidationError):
             toggle.arguments.model_validate(bad)
-    assert "flip" not in json.dumps(toggle.parameters) and "editor" in toggle.parameters["properties"]["toggle"]["enum"]
+    assert "flip" not in json.dumps(toggle.parameters) and "output_auditor" in toggle.parameters["properties"]["toggle"]["enum"]
 
     summary = (await tools["read_settings"].run(tools["read_settings"].arguments())).data["switches"]
     assert summary["editor_audit_checks"]["banned_phrases"] is True and summary["editor_audit_checks_in_effect"] is False
@@ -861,10 +857,8 @@ async def test_a_tools_panel_save_after_the_assistants_toggle_keeps_it(client):
         "/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": False, "editor_apply_patch": True}}
     )
     toggle = {tool.name: tool for tool in await _tools_for_library()}["set_pipeline_toggle"]
-    output = await toggle.run(toggle.arguments.model_validate({"toggle": "editor", "enabled": True}))
-    # On names the Length Guard too, and says it stays off.
-    assert output.data["switches"]["length_guard"] is False
-    assert "Length Guard stays off" in output.summary
+    output = await toggle.run(toggle.arguments.model_validate({"toggle": "output_auditor", "enabled": True}))
+    assert output.data["switches"] == {"output_auditor": True}
     await toggle.run(toggle.arguments.model_validate({"toggle": "output_auditor", "enabled": False}))
     # The Tools panel, unaware of that, saves the one flag its checkbox changed.
     await client.put_checked("/api/settings", json={"enabled_tools": {"direct_scene": True}})

@@ -65,7 +65,6 @@ class WriterInputs:
     current_state: str = ""
     # Lead the User message.
     tool_notice: str = ""
-    length_nudge: str = ""
     cue: str = ""
     user_message: str = ""
     depth_lore: str = ""
@@ -311,7 +310,7 @@ def render_writer_request(blocks: Sequence[LayoutBlock], inputs: WriterInputs, m
         pieces.append((role, f"{text}\n\n"))
 
     cue = f"## Your cue\n{inputs.cue}" if inputs.cue else ""
-    engine_lines = [line for line in (inputs.tool_notice, inputs.length_nudge, cue) if line]
+    engine_lines = [line for line in (inputs.tool_notice, cue) if line]
     writer_blocks = writer_block_texts(blocks, inputs, macros)
     for block, text in writer_blocks:
         if block.kind == "user_message":

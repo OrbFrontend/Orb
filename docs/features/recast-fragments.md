@@ -9,15 +9,14 @@ reply)** as its Field Type. The **Injection Label** becomes the Editor task
 heading, and **Description** is the instruction the Editor follows.
 
 The feature is active whenever the Agent and at least one recast or rewrite
-fragment are enabled. It does not depend on the Output Auditor or Length Guard.
+fragment are enabled. It does not depend on the Output Auditor.
 Card-embedded fragments use the same fields and behavior.
 
 ## Pipeline placement
 
 For each conversation reply, Orb runs recast fragments:
 
-1. after the Writer, any Output Auditor or Length Guard edits, and the subject
-   fixation edit;
+1. after the Writer, any Output Auditor edits, and the subject fixation edit;
 2. once per enabled fragment, in `sort_order`, interleaved with any
    [rewrite fragments](rewrite-fragments.md);
 3. before Feedback and all secondary workflows.
@@ -27,8 +26,8 @@ edits therefore compose with earlier fragments. The recast text is the
 retained `writer_draft`; a selected secondary workflow can still change the
 visible reply afterward.
 
-A fragment's gate, when it has one, is asked just before that fragment runs;
-see [Gating](#gating).
+A fragment's condition and gate, when it has them, are checked just before that
+fragment runs; see [Gating](#gating).
 
 A fragment with a **Cooldown** rests for that many turns after it changed the
 draft; a turn where its edits changed nothing does not start it. In a group
@@ -67,7 +66,13 @@ Writer/Agent cache lanes.
 
 ## Gating
 
-A fragment can have a **Run only when** question, such as *"Do more than two
+A fragment can have two checks. Its **Condition** is checked first: an exact
+expression over the reply's text, such as `words > 240`, that costs no model
+call; see [Fragment Conditions](fragment-conditions.md). When it does not hold
+the fragment is skipped and the Judge is not asked. A condition that cannot run
+skips the fragment too.
+
+A fragment can also have a **Run only when** question, such as *"Do more than two
 distinct actions happen in the reply?"*. Before the fragment runs, Orb asks the
 **Judge** that question about the current draft. A yes runs the fragment; a no
 skips it without an Editor call, so the draft and the cached prefix are
@@ -99,9 +104,9 @@ depends on what came before, such as whether a character could know something.
 Start at 1 and go higher if the gate misses things that happened further back.
 Earlier user messages are not included.
 
-The draft is the evolving one: after Output Auditor, Length Guard, and subject
-fixation edits and after every earlier recast fragment. Each gate is
-judged on its own draft, one at a time. In a group chat, every generated reply
+The draft is the evolving one: after Output Auditor and subject fixation edits
+and after every earlier recast fragment. Each gate is judged on its own draft,
+one at a time. In a group chat, every generated reply
 has its own gates.
 
 The question is sent as a yes/no (`noul`) question with fixed criteria: *"The

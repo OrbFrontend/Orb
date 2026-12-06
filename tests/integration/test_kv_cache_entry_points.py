@@ -25,7 +25,7 @@ def _wire_tools(tools) -> str:
 
 
 async def _configure_all_features(client) -> None:
-    """Enable agent + every cache-relevant tool, with a tight length guard so
+    """Enable agent + every cache-relevant tool, with a tight Length Guard so
     director, writer, and editor all fire and ship a non-empty tools blob."""
     await client.put_checked(
         "/api/settings",
@@ -33,10 +33,10 @@ async def _configure_all_features(client) -> None:
             "model_name": "writer-model",
             "enable_agent": True,
             "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
-            "length_guard_enabled": True,
-            "length_guard_max_words": 5,  # _LONG_DRAFT (60 words) always trips it
         },
     )
+    # The Length Guard with a tight limit: _LONG_DRAFT (60 words) always trips it.
+    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
 
 
 async def _make_conversation(client) -> str:

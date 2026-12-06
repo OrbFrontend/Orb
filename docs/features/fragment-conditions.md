@@ -1,0 +1,158 @@
+# Fragment Conditions
+
+A **Condition** decides whether a recast, rewrite or feedback fragment runs on a
+reply. It is a short expression over the reply's text, such as
+`words > 240` or `count("just") > 3`. The fragment runs only when the expression
+is true; an empty Condition means it runs every turn.
+
+A condition is exact and costs no model call, unlike the Judge's
+[Run only when](recast-fragments.md#gating) question. Use it for checks with a
+yes-or-no answer in the text itself. A recast or rewrite fragment can have
+both: the condition is checked first, and the Judge is asked only when it
+holds.
+
+The [Length Guard](length-guard.md) is a rewrite fragment with the condition
+`words > 240`.
+
+## Use cases
+
+**Length and shape**
+
+| Condition | Runs when |
+|---|---|
+| `words > 240` | The reply is too long (the Length Guard) |
+| `words < 80` | The reply is too short |
+| `longest_paragraph > 150` | One paragraph is a wall of text |
+| `paragraphs > 4` | There are too many paragraphs |
+| `words > 1.5 * prev.words` | Replies keep getting longer |
+| `words > 4 * user.words` | A short message got a long reply |
+| `dialogue_ratio < 0.15` | There is too little dialogue |
+
+**Lexical tics**
+
+| Condition | Runs when |
+|---|---|
+| `count("just") > 3` | One word is overused |
+| `count("very", "really", "quite") > 5` | A word family is overused |
+| `count("—") > 2` | There are too many em dashes |
+| `count("{{char}}") > 6` | The character's name is repeated |
+| `matches(r"\b\w+ly\b") > 8` | There are too many adverbs |
+| `max_repeat > 4` | Any content word is overused; the value names it |
+
+**Leaks and format**
+
+| Condition | Runs when |
+|---|---|
+| `matches(r"\p{Han}") > 0` | Chinese characters leak into the reply |
+| `matches(r"(?m)^[#-]+ ") > 0` | The reply has Markdown headings or bullets |
+| `ends_with("?")` | The reply ends on a question |
+| `narration.count("{{user}}") > 0` | The narration names the user's character |
+
+**Cheaper Judge use.** Set the condition `contains("{{user}}")` and the Judge
+question *"Does the reply control {{user}}?"*. The Judge is asked only about
+replies that name the user's character.
+
+**Skip on OOC.** `not user.contains("OOC")` skips the fragment when the user's
+message is out of character.
+
+## The language
+
+A condition is written in Python expression syntax, but it is not Python: Orb
+reads it with its own evaluator, and only the parts below are allowed.
+
+- Numbers, `+ - * /`, comparisons `< <= > >= == !=` (they chain, as in
+  `0 < words < 100`), `and`, `or`, `not` and parentheses.
+- Dividing by zero gives 0, so `words / prev.words > 1.5` does not run the
+  fragment before there is a previous reply.
+- Text in quotes is allowed only as a function's argument. Text with a
+  backslash goes in `r"..."`, as in `matches(r"\bjust\b")`.
+
+### Texts
+
+A bare name reads the reply as it stands when the fragment's turn comes: after
+the Output Auditor, the subject fixation edit and every earlier recast or
+rewrite fragment. A prefix reads another text:
+
+| Prefix | Text |
+|---|---|
+| (none) | The reply |
+| `prev.` | The previous reply, or empty before the first. In a group chat it is the previous reply, whoever spoke it |
+| `user.` | The user's message for this turn |
+| `dialogue.` | The quoted parts of the reply |
+| `narration.` | The rest of the reply |
+
+### Metrics
+
+Every text has these:
+
+| Metric | Value |
+|---|---|
+| `words` | Words, counted as the Compress History preview counts them: each Han or kana character is one word |
+| `chars` | Characters, without leading or trailing whitespace |
+| `paragraphs` | Paragraphs, split on blank lines |
+| `sentences` | Sentences |
+| `longest_paragraph` | The longest paragraph's words |
+| `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count) |
+
+The reply alone also has `dialogue_words`, `narration_words` and
+`dialogue_ratio` (dialogue words over all words).
+
+### Functions
+
+A function reads the reply, or the text its prefix names, as in
+`user.contains("OOC")`.
+
+| Function | Value |
+|---|---|
+| `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash |
+| `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
+| `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
+| `starts_with("a")`, `ends_with("a")` | Whether the text, without surrounding whitespace, starts or ends with it, ignoring case |
+
+`’` and `'` count as the same character in `count` and `contains`.
+
+### Macros
+
+Macros such as `{{char}}` and `{{user}}` are filled in quoted text after the
+condition is read, so a name with quotes in it cannot change the condition.
+Inside a pattern a macro matches its text literally.
+
+## `{{condition}}` in a Description
+
+In a fragment's Description, `{{condition}}` becomes the condition and the
+values it read this turn:
+
+```text
+The reply fails a length check: words > 240 (words = 312).
+```
+
+The limit then lives only in the Condition: changing it changes what the Editor
+is told. In a fragment without a condition, `{{condition}}` is empty.
+
+## Limits and errors
+
+A condition is at most 500 characters and reads at most 32 metrics and
+functions. All its patterns share 50 ms of matching per check.
+
+The form refuses a condition that cannot run, with the reason. A condition
+from a character card is stored as written; if it cannot run, or a pattern runs
+out of time, the fragment is skipped for that turn and the Inspector record
+says why. A broken condition never runs the fragment.
+
+## In the Inspector
+
+Each condition adds a `fragment_condition` entry under **Tool Calls**, before
+any `fragment_gate` entry of the same fragment:
+
+```json
+{"fragment_id":"length_guard","label":"Length Guard","condition":"words > 240",
+ "values":{"words":"312"},"passed":1}
+```
+
+`values` lists what the condition read, in the order it read them; `and` and
+`or` stop reading once the answer is known. A condition that could not run
+adds `error`.
+
+Feedback fragments are checked together before the feedback step, on the
+final reply. Fragments whose conditions fail are left out of the step, and the
+step is skipped when none is left.

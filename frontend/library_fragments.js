@@ -162,6 +162,8 @@ async function toggleMoodFragmentEnabled(id, newEnabled) {
 const EDITOR_LANE_FIELD_TYPES = new Set(["feedback", "recast", "rewrite"]);
 // Editor edits of the reply, which a Judge question can gate.
 const GATED_FIELD_TYPES = new Set(["recast", "rewrite"]);
+// The Editor's fragments, which a condition can gate.
+const CONDITION_FIELD_TYPES = new Set(["feedback", ...GATED_FIELD_TYPES]);
 
 const INTERACTIVE_LANES = [
   {
@@ -427,6 +429,23 @@ document.addEventListener("input", (e) => {
   if (e.target.closest?.("[data-gate-question]")) _syncGateHistory();
 });
 
+function _conditionRowHtml(d) {
+  return `<div class="field" id="interactive-frag-condition-row" style="${CONDITION_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+      <label for="interactive-frag-condition">Condition</label>
+      <input id="interactive-frag-condition" type="text" maxlength="500" spellcheck="false" placeholder="words > 240" value="${escAttr(d.gate_script || "")}">
+      <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
+    </div>`;
+}
+
+/** Show a refused condition under its field; false when *detail* is about something else. */
+function _showConditionProblem(detail) {
+  const el = document.getElementById("interactive-frag-condition-error");
+  if (!el || !String(detail).startsWith("Condition:")) return false;
+  el.textContent = detail;
+  el.style.display = "";
+  return true;
+}
+
 function _gateRowHtml(d) {
   const hidden = (d.gate_question || "").trim() ? "" : "display:none";
   return `<div id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
@@ -465,6 +484,8 @@ function updateInteractiveFragmentExample(fieldType) {
   if (descRow) descRow.style.display = isDecision ? "none" : "";
   const gateRow = document.getElementById("interactive-frag-gate-row");
   if (gateRow) gateRow.style.display = GATED_FIELD_TYPES.has(fieldType) ? "" : "none";
+  const conditionRow = document.getElementById("interactive-frag-condition-row");
+  if (conditionRow) conditionRow.style.display = CONDITION_FIELD_TYPES.has(fieldType) ? "" : "none";
   _repaintGateNote();
   _syncStateControls();
   const decisionSection = document.getElementById("decision-section");
@@ -603,6 +624,7 @@ function _interactiveFragFormHtml(d, lockId) {
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
       <label>Description <span id="interactive-frag-desc-hint" style="font-size:11px;color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
       <textarea id="interactive-frag-desc" rows="4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
+    ${_conditionRowHtml(d)}
     ${_gateRowHtml(d)}
     <div class="field-row" id="interactive-frag-required-row" style="${_requiredApplies(d.field_type, d.state_mode, d.state_update) ? "" : "display:none"}">
       <div class="field" style="align-self:flex-end;padding-bottom:4px">
@@ -621,6 +643,9 @@ function _interactiveFragFormHtml(d, lockId) {
 function _readInteractiveFragForm() {
   const fieldType = document.getElementById("interactive-frag-type").value;
   const gate = GATED_FIELD_TYPES.has(fieldType) ? document.getElementById("interactive-frag-gate").value.trim() : "";
+  const condition = CONDITION_FIELD_TYPES.has(fieldType)
+    ? document.getElementById("interactive-frag-condition").value.trim()
+    : "";
   const base = {
     id: document.getElementById("interactive-frag-id").value.trim(),
     label: document.getElementById("interactive-frag-label").value.trim(),
@@ -634,6 +659,7 @@ function _readInteractiveFragForm() {
     // Always sent, so a type change also clears a card fragment's stale gate.
     gate_question: gate,
     gate_replies: gate ? parseInt(document.getElementById("interactive-frag-gate-replies").value, 10) || 0 : 0,
+    gate_script: condition,
   };
   if (fieldType === "state") {
     base.state_mode = _stateSelectValue("mode");
@@ -692,6 +718,7 @@ async function saveInteractiveFragment(editId) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
     if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
+    if (e.status === 422) _showConditionProblem(e.message);
     toast(e.message, true);
   }
 }

@@ -11,7 +11,6 @@ from ..core.llm_types import ParsedToolCall
 from ..database.models import DirectorStateRow, GenerationTimingRow
 from ..inference import CachedBase, LLMClient, TextCallRecord
 from ..prompting.lorebook import compute_agentic_lorebook_block
-from .passes.editor.length_guard import LengthGuard
 
 
 class BranchBaseline(DirectorStateRow, total=False):
@@ -62,8 +61,6 @@ class PipelineConfig:
     writer_reasoning_prefill: str
     editor_reasoning_prefill: str
     audit_enabled: bool
-    length_guard: LengthGuard | None
-    do_edit: bool
     # The two call surfaces for the turn. ``writer_lane`` runs the writer pass; ``agent_lane`` runs director + editor. In
     # single-model mode they are the same object by construction (see :class:`ModelLane`).
     writer_lane: ModelLane

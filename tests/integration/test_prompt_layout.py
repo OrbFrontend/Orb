@@ -62,12 +62,15 @@ async def _card_conversation(client) -> str:
     return await client.create("/api/conversations", json={"character_card_id": card["id"]})
 
 
+async def _guard(client) -> None:
+    """Make every reply run the Editor: the seeded Length Guard, on with a tiny limit."""
+    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
+
+
 async def test_writer_blocks_leave_the_prefix_alone_and_the_editor_replays_them(client, llm_mock):
-    await client.put_checked(
-        "/api/settings",
-        json={"enable_agent": True, "length_guard_enabled": True, "length_guard_max_words": 5},
-    )
+    await client.put_checked("/api/settings", json={"enable_agent": True})
     await _active_layout(client)
+    await _guard(client)
     await _add_block(client, content="Rule {{random::a::b::c::d::e::f}}", region="prefix")
     note = await _add_block(client, content="Note {{random::1::2::3::4::5::6::7::8}}", region="writer")
     other = await _add_block(client, content="Second note", region="writer")
@@ -95,11 +98,9 @@ async def test_writer_blocks_leave_the_prefix_alone_and_the_editor_replays_them(
 
 
 async def test_writer_blocks_send_their_roles_as_laid_out_and_the_editor_replays_them(client, llm_mock):
-    await client.put_checked(
-        "/api/settings",
-        json={"enable_agent": True, "length_guard_enabled": True, "length_guard_max_words": 5},
-    )
+    await client.put_checked("/api/settings", json={"enable_agent": True})
     _, seeded = await _active_layout(client)
+    await _guard(client)
     system = await _add_block(client, content="Injected sysprompt", role="system")
     ack = await _add_block(client, content="Injected acknowledgement", role="assistant")
     praise = await _add_block(client, content="Injected praise", role="user")
@@ -477,15 +478,10 @@ async def test_scene_guidance_and_user_message_render_from_their_own_text(client
 async def test_the_engine_lines_lead_the_user_message_wherever_it_sits(client, llm_mock):
     await client.put_checked(
         "/api/settings",
-        json={
-            "enable_agent": True,
-            "enabled_tools": {"direct_scene": True},
-            "length_guard_enabled": True,
-            "length_guard_enforce": True,
-        },
+        json={"enable_agent": True, "enabled_tools": {"direct_scene": True}},
     )
     _, seeded = await _active_layout(client)
-    assert {"current_state", "length_nudge", "cue", "tool_notice"}.isdisjoint(seeded)
+    assert {"current_state", "cue", "tool_notice"}.isdisjoint(seeded)
     order = await client.get_json("/api/prompt-blocks")
     message = seeded["user_message"]["id"]
     await client.put_checked(
@@ -502,19 +498,14 @@ async def test_the_engine_lines_lead_the_user_message_wherever_it_sits(client, l
     _ = (await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "Knock.", "attachments": []})).text
     writer = [call for call in llm_mock.captured if call["pass"] == "writer"][-1]["messages"][-1]["content"]
 
-    assert writer.startswith("**Do not use tool or function calls this turn.**\n\n**Keep your response under ")
+    assert writer.startswith("**Do not use tool or function calls this turn.**\n\n___\n\nKnock.")
     assert writer.index("Knock.") < writer.index("**Scene Guidance**")
 
 
 async def test_switched_off_markers_leave_the_prompt_but_the_engine_lines_and_the_inspector_stay(client, llm_mock):
     await client.put_checked(
         "/api/settings",
-        json={
-            "enable_agent": True,
-            "enabled_tools": {"direct_scene": True},
-            "length_guard_enabled": True,
-            "length_guard_enforce": True,
-        },
+        json={"enable_agent": True, "enabled_tools": {"direct_scene": True}},
     )
     _, seeded = await _active_layout(client)
     await client.expect("patch", f"/api/prompt-blocks/{seeded['main_prompt']['id']}", json={"content": "Main text"})
@@ -534,7 +525,7 @@ async def test_switched_off_markers_leave_the_prompt_but_the_engine_lines_and_th
 
     assert "Main text" not in wire and "Card rules." not in wire
     assert "Knock." not in wire and "Write with tension" not in wire
-    assert messages[-1]["content"].startswith("**Do not use tool or function calls this turn.**\n\n**Keep your response under ")
+    assert messages[-1]["content"].startswith("**Do not use tool or function calls this turn.**")
     log = await client.get_json(f"/api/conversations/{cid}/messages/{(await get_messages(cid))[-1]['id']}/director-log")
     assert log["injection_block"].startswith("**Scene Guidance**\n\nWrite with tension")
     breakdown = (await client.get_json(f"/api/conversations/{cid}/context-size"))["breakdown"]
@@ -587,11 +578,9 @@ async def test_the_main_prompt_resolves_macros_and_keeps_its_bytes_without_them(
 
 
 async def test_the_summary_extends_the_turn_prefix(client, llm_mock):
-    await client.put_checked(
-        "/api/settings",
-        json={"enable_agent": True, "length_guard_enabled": True, "length_guard_max_words": 5},
-    )
+    await client.put_checked("/api/settings", json={"enable_agent": True})
     _, seeded = await _active_layout(client)
+    await _guard(client)
     await _add_block(client, content="House rules.", region="prefix", role="user")
     await client.expect("patch", f"/api/prompt-blocks/{seeded['Scenario']['id']}", json={"enabled": False})
     cid = await _card_conversation(client)

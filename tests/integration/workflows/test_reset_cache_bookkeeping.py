@@ -70,7 +70,7 @@ async def test_reset_keeps_counter_above_retained_recent_accesses(client, db):
 async def test_reset_retains_attachment_rows_and_clears_settings(client, db):
     att_id = await _seed_attachment(client)
     # Mutate a setting that reset is supposed to restore.
-    await db.execute("UPDATE settings SET length_guard_max_words = 999 WHERE id = 1")
+    await db.execute("UPDATE settings SET agentic_lorebook_enabled = 1 WHERE id = 1")
     await db.commit()
 
     await reset_to_defaults()
@@ -78,5 +78,5 @@ async def test_reset_retains_attachment_rows_and_clears_settings(client, db):
     # The attachment row survives.
     assert len(list(await db.execute_fetchall("SELECT id FROM workflow_attachments WHERE id = ?", (att_id,)))) == 1
     # The tuned setting is back to its default.
-    words = list(await db.execute_fetchall("SELECT length_guard_max_words FROM settings WHERE id = 1"))[0]
-    assert words["length_guard_max_words"] == DEFAULT_SETTINGS["length_guard_max_words"]
+    row = list(await db.execute_fetchall("SELECT agentic_lorebook_enabled FROM settings WHERE id = 1"))[0]
+    assert row["agentic_lorebook_enabled"] == DEFAULT_SETTINGS["agentic_lorebook_enabled"]

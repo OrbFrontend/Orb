@@ -28,6 +28,7 @@ _BASE_WRITE_COLUMNS = (
     "cooldown_turns",
     "gate_question",
     "gate_replies",
+    "gate_script",
     *STATE_COLUMNS,
 )
 
@@ -99,6 +100,7 @@ async def create_interactive_fragment(data: dict, profile_id: str | None = None)
         # An explicit NULL would bypass the column default and violate NOT NULL.
         payload.get("gate_question") or "",
         payload.get("gate_replies") or 0,
+        payload.get("gate_script") or "",
         *(payload.get(column) for column in STATE_COLUMNS),
         *(payload.get(column) for column in DECISION_COLUMNS),
     )

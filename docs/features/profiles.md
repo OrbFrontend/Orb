@@ -3,8 +3,8 @@
 A **profile** is a named setup you switch between from the picker under the Orb
 title. Each profile owns:
 
-- the pipeline switches: Agent, tools, Length Guard, agentic lorebook, individual
-  Director fragments, Prevent prompt overrides, reasoning, and the Editor's audit
+- the pipeline switches: Agent, tools, agentic lorebook, individual Director
+  fragments, Prevent prompt overrides, reasoning, and the Editor's audit
   checks
 - whether a reply streams or appears when it is done
 - the model each lane uses: the Writer's and the Agent's endpoint and model, and

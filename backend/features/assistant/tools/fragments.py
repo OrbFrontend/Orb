@@ -9,12 +9,15 @@ from typing import Annotated, Any, Literal
 
 from pydantic import Field, StringConstraints, field_validator
 
+from ....analysis import validate_condition
+from ....analysis.conditions import MAX_SOURCE_CHARS
 from ....core import (
     DECISION_FIELD_TYPE,
     DECISION_RESOLUTIONS_BY_TYPE,
     DEFAULT_DECISION_INJECT,
     DEFAULT_STATE_MODE,
     DEFAULT_STATE_TEMPLATE,
+    EDITOR_FIELD_TYPES,
     FRAGMENT_STAGES,
     MAX_SCORE_LEVELS,
     MIN_SCORE_LEVELS,
@@ -65,6 +68,7 @@ INTERACTIVE_TEXT_COLUMNS = {
     "description": "description",
     "injection_label": "injection_label",
     "gate_question": "gate_question",
+    "condition": "gate_script",
     "question": "decision_instructions",
     "situation": "decision_state_template",
 }
@@ -78,6 +82,7 @@ TEXT_CAPS = {
     "prompt_text": 50_000,
     "negative_prompt": 50_000,
     "gate_question": 4000,
+    "condition": MAX_SOURCE_CHARS,
     "question": 8000,
     "situation": 16_000,
     "outcome_meaning": 4000,
@@ -89,6 +94,7 @@ REQUIRED_TEXT = frozenset(("label", "prompt_text", "injection_label", "question"
 _FIELD_TYPES_OF = {
     "description": frozenset(set(FIELD_TYPE_NAMES) - {DECISION_FIELD_TYPE}),
     "gate_question": REPLY_EDIT_FIELD_TYPES,
+    "condition": EDITOR_FIELD_TYPES,
     "question": frozenset({DECISION_FIELD_TYPE}),
     "situation": frozenset({DECISION_FIELD_TYPE}),
     "outcome_meaning": frozenset({DECISION_FIELD_TYPE}),
@@ -144,6 +150,9 @@ def fragment_text_problem(row: Mapping[str, Any], field: str, outcome: str, text
         return f"That {field} is {len(text):,} characters; it may be at most {TEXT_CAPS[field]:,}."
     if field in REQUIRED_TEXT and not text.strip():
         return f"A fragment's {field} cannot be left empty."
+    if field == "condition":
+        problem = validate_condition(text)
+        return f"That condition would not run: {problem}" if problem else ""
     if row.get("field_type") != DECISION_FIELD_TYPE or field in ("label", "injection_label"):
         return ""
     part = OUTCOME_PARTS.get(field)
@@ -235,6 +244,8 @@ def interactive_projection(
         if row["state_mode"] == "entries":
             state["max_entries"] = row["state_max_entries"] or 0
         data["state"] = state
+    if field_type in EDITOR_FIELD_TYPES:
+        data["condition"] = row["gate_script"]
     if field_type in REPLY_EDIT_FIELD_TYPES:
         data["gate_question"] = clip(row["gate_question"], cap)
         data["gate_replies"] = row["gate_replies"]
@@ -335,6 +346,11 @@ class _InteractiveCreate(ToolArguments):
     )
     state_max_entries: int = Field(
         default=0, ge=0, le=STATE_MAX_ENTRIES_CEILING, description="state entries: the most it keeps; 0 is no limit."
+    )
+    condition: str = _text(
+        MAX_SOURCE_CHARS,
+        "recast, rewrite, feedback: an expression over the reply's text that must hold for it to run, such as "
+        'words > 240 or count("just") > 3; checked before any gate_question.',
     )
     gate_question: str = _text(4000, "recast, rewrite: a yes/no question for the Judge; the edit runs only on yes.")
     gate_replies: int = Field(default=0, ge=0, le=10, description="With a gate: earlier replies the Judge sees.")
@@ -555,6 +571,11 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             raise ToolFailure("gate_question and gate_replies are for a recast or rewrite fragment only. Nothing was created.")
         if args.gate_replies and not gate:
             raise ToolFailure("gate_replies needs a gate_question. Nothing was created.")
+        condition = args.condition.strip()
+        if condition and field_type not in EDITOR_FIELD_TYPES:
+            raise ToolFailure("condition is for a recast, rewrite or feedback fragment only. Nothing was created.")
+        if problem := validate_condition(condition):
+            raise ToolFailure(f"That condition would not run: {problem} Nothing was created.")
         payload: dict[str, Any] = {
             "label": args.label.strip(),
             "description": args.description.strip(),
@@ -565,6 +586,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             "cooldown_turns": args.cooldown_turns,
             "gate_question": gate,
             "gate_replies": args.gate_replies,
+            "gate_script": condition,
             **{key: value or None for key, value in state.items()},
         }
         return await create_interactive(payload, args.label)
@@ -710,7 +732,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             "fragment": {
                 key: value
                 for key, value in settings.items()
-                if key not in ("kind", "id", "description", "decision", "gate_question")
+                if key not in ("kind", "id", "description", "decision", "gate_question", "condition")
             },
             "changed": sorted([*changes, *(["position"] if moved else [])]),
         }

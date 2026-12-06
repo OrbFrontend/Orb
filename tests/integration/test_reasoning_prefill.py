@@ -29,13 +29,12 @@ async def _setup(client) -> None:
         json={
             "enable_agent": True,
             "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
-            "length_guard_enabled": True,
-            "length_guard_max_words": 5,
             "reasoning_enabled_passes": {"director": True, "writer": True, "editor": True},
             "reasoning_prefill_passes": _PREFILLS,
         },
     )
     await client.put("/api/interactive-fragments/suggested_actions", json={"enabled": True})
+    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
     await dbmod.create_interactive_fragment(
         {
             "id": "trajectory",

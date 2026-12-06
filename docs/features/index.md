@@ -39,9 +39,10 @@ out requests across the whole app.
 |---|---|
 | [Anti-slop](anti-slop.md) | Rewrite phrases and patterns you do not want in replies. |
 | [Anti-repetition](anti-repetition.md) | Detect repeated structures, openers, and phrases. |
-| [Length Guard](length-guard.md) | Limit reply length or rewrite replies that exceed the limit. |
+| [Length Guard](length-guard.md) | Rewrite replies that run over a word limit. |
 | [Recast Fragments](recast-fragments.md) | Apply ordered, exact Editor changes to replies. |
 | [Rewrite Fragments](rewrite-fragments.md) | Have the Editor rewrite each whole reply. |
+| [Fragment Conditions](fragment-conditions.md) | Run an Editor fragment only when an exact check on the reply's text holds. |
 | [Prose Rewriter](prose-rewriter.md) | Use a local model to revise the texture of each paragraph. |
 
 ## Writing tools

@@ -11,13 +11,14 @@ FragmentStage = Literal["director", "state", "editor"]
 FRAGMENT_STAGES: tuple[FragmentStage, ...] = ("director", "state", "editor")
 # The Editor applies these to the reply in one ordered, gated step: recast patches it, rewrite replaces it whole.
 REPLY_EDIT_FIELD_TYPES = frozenset(("recast", "rewrite"))
-_EDITOR_FIELD_TYPES = frozenset(("feedback", *REPLY_EDIT_FIELD_TYPES))
+# The Editor's fragments; each may carry a condition, which decides whether it runs.
+EDITOR_FIELD_TYPES = frozenset(("feedback", *REPLY_EDIT_FIELD_TYPES))
 
 
 def fragment_stage(field_type: str) -> FragmentStage:
     if field_type == STATE_FIELD_TYPE:
         return "state"
-    return "editor" if field_type in _EDITOR_FIELD_TYPES else "director"
+    return "editor" if field_type in EDITOR_FIELD_TYPES else "director"
 
 
 def is_director_fragment(field_type: str) -> bool:

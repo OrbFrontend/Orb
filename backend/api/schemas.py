@@ -40,12 +40,8 @@ class SettingsUpdate(_PartialUpdate):
     user_description: str | None = None
     enabled_tools: dict[str, bool] | None = None
     enable_agent: bool | None = None
-    length_guard_enabled: bool | None = None
-    length_guard_enforce: bool | None = None
     agentic_lorebook_enabled: bool | None = None
     lorebook_recursive_scan: bool | None = None
-    length_guard_max_words: int | None = None
-    length_guard_max_paragraphs: int | None = None
     reasoning_enabled_passes: dict | None = None
     reasoning_prefill_passes: dict | None = None
     active_persona_id: int | None = None
@@ -337,6 +333,7 @@ class InteractiveFragmentCreate(_DecisionFields, _StateFields):
     cooldown_turns: int = Field(0, ge=0)
     gate_question: str = ""
     gate_replies: int = Field(0, ge=0, le=10)
+    gate_script: str = ""
 
 
 class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
@@ -351,6 +348,7 @@ class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
     cooldown_turns: int | None = Field(None, ge=0)
     gate_question: str | None = None
     gate_replies: int | None = Field(None, ge=0, le=10)
+    gate_script: str | None = None
 
 
 class InteractiveFragmentReorder(BaseModel):

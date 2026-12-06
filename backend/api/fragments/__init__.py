@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
+from ...analysis import validate_condition
 from ...core import (
     DECISION_COLUMNS,
     DECISION_FIELD_TYPE,
@@ -13,6 +14,7 @@ from ...core import (
     DEFAULT_STATE_MAX_ENTRIES,
     DEFAULT_STATE_MODE,
     DEFAULT_STATE_UPDATE,
+    EDITOR_FIELD_TYPES,
     REPLY_EDIT_FIELD_TYPES,
     STATE_COLUMNS,
     STATE_FIELD_TYPE,
@@ -30,7 +32,7 @@ _STATE_DEFAULTS = {
 
 
 class DecisionProblems(ValueError):
-    """A decision definition that would not run, with every problem found."""
+    """A decision definition, or a fragment's condition, that would not run, with every problem found."""
 
     def __init__(self, problems: list[str]):
         self.problems = problems
@@ -77,9 +79,10 @@ def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> d
 
 
 def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep a Judge gate on recast and rewrite fragments only.
+    """Keep a Judge gate on recast and rewrite fragments only, and a condition on those and feedback fragments.
 
-    A type change away from them clears it, and a partial write to another type discards an incoming one.
+    A type change away from them clears it, and a partial write to another type discards an incoming one. A condition that
+    would not run is refused with the reason.
     """
     field_type = payload.get("field_type", (existing or {}).get("field_type"))
     if field_type not in REPLY_EDIT_FIELD_TYPES:
@@ -89,6 +92,15 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
         else:
             payload.pop("gate_question", None)
             payload.pop("gate_replies", None)
+    if field_type not in EDITOR_FIELD_TYPES:
+        if "field_type" in payload:
+            payload["gate_script"] = ""
+        else:
+            payload.pop("gate_script", None)
+    elif isinstance(payload.get("gate_script"), str):
+        payload["gate_script"] = payload["gate_script"].strip()
+        if problem := validate_condition(payload["gate_script"]):
+            raise DecisionProblems([f"Condition: {problem}"])
     return payload
 
 

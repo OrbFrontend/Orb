@@ -9,7 +9,6 @@
     "reasoning_enabled_passes": {"director": false, "writer": false, "editor": false},
     "reasoning_prefill_passes": {"director": "", "writer": "", "editor": ""},
     "workflows_globally_enabled": 0,
-    "length_guard_enabled": 0,
     "agentic_lorebook_enabled": 0,
     "editor_audit_toggles": {
       "banned_phrases": true,

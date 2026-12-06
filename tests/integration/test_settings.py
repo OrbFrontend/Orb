@@ -144,16 +144,6 @@ async def test_enabled_tools_sanitized_to_registered_tools(client, db):
     assert json.loads(row["enabled_tools"]) == resp["enabled_tools"]
 
 
-async def test_length_guard_flags_roundtrip(client, db):
-    data = await client.put_json("/api/settings", json={"length_guard_enabled": True, "length_guard_enforce": True})
-    assert data["length_guard_enabled"] == 1
-    assert data["length_guard_enforce"] == 1
-
-    row = await db.one("SELECT length_guard_enabled, length_guard_enforce FROM settings WHERE id = 1")
-    assert row["length_guard_enabled"] == 1
-    assert row["length_guard_enforce"] == 1
-
-
 async def test_show_editor_diff_default_and_roundtrip(client, db):
     resp = await client.get_json("/api/settings")
     assert resp["show_editor_diff"] == 1

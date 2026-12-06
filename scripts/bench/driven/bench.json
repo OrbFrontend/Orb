@@ -21,7 +21,6 @@
       "editor": ""
     },
     "workflows_globally_enabled": 0,
-    "length_guard_enabled": 0,
     "agentic_lorebook_enabled": 1,
     "editor_audit_toggles": {
       "banned_phrases": true,

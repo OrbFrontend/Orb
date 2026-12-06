@@ -21,7 +21,7 @@ browser stores and refreshes what changed.
 | `backend/features/assistant/tools/categories.py` | The groups the tools are offered in, and the filter a request's choice of groups applies |
 | `backend/features/assistant/tools/reads.py` | The sixteen read tools, their projections and paging |
 | `backend/features/assistant/tools/toggles.py` | The switch table, `set_pipeline_toggle`, and the switch summary |
-| `backend/features/assistant/tools/setters.py` | A lore entry's switches and keywords, a world's name and flags, the Length Guard's limits, the active persona, the phrase bank |
+| `backend/features/assistant/tools/setters.py` | A lore entry's switches and keywords, a world's name and flags, the active persona, the phrase bank |
 | `backend/features/assistant/tools/fragments.py` | The fragment creates and setters, the stage each fragment type runs in and where Required applies, and the names, projections and checks the fragment reads, edits and deletes share |
 | `backend/features/assistant/tools/layout.py` | The prompt layout's reads, create and setter, and the block rules its edit and delete share |
 | `backend/features/assistant/tools/edits.py`, `deletes.py`, `proposals.py` | The eight edit tools; the seven delete tools; the proposal store, Apply, Undo and Revise |
@@ -299,7 +299,7 @@ throughout.
 | Class | Tools | Behaviour |
 |---|---|---|
 | read | `read_context`, `read_character`, `query_library`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
-| write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_length_guard`, `set_active_persona`, `add_banned_phrase`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
+| write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_active_persona`, `add_banned_phrase`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
 | confirm | `edit_character`, `edit_lore_entry`, `edit_persona`, `edit_message`, `edit_document`, `edit_mood_fragment`, `edit_interactive_fragment`, `edit_prompt_block`, `delete_character`, `delete_chat`, `delete_message`, `delete_world`, `delete_lore_entry`, `delete_banned_phrase`, `delete_prompt_block` | Stores a proposal and carries on; the user's Apply commits it after the run. |
 | handoff | `regenerate_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
 
@@ -316,7 +316,7 @@ switching one off removes a whole subject:
 | Worlds and lore (`lore`) | `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
 | Fragments (`fragments`) | The fragment reads, creates, setters and edits |
 | Prompt layout (`layout`) | `list_prompt_blocks`, `read_prompt_block`, `create_prompt_block`, `set_prompt_block`, `edit_prompt_block`, `delete_prompt_block` |
-| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `set_length_guard`, `add_banned_phrase`, `delete_banned_phrase` |
+| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `add_banned_phrase`, `delete_banned_phrase` |
 | Documents (`documents`) | `read_document`, `create_document`, `edit_document` |
 | Images and speech (`media`) | `list_image_styles`, `view_image`, `create_image`, `illustrate_reply`, `generate_speech` |
 | Web (`web`) | `search_web`, `read_web_page` |
@@ -448,9 +448,7 @@ the conversation route's own solo-chat writer, greeting and alternate greetings
 included, and opens nothing. A setter's flag is `true` or `false`, and one left
 out keeps what is stored, so it can never flip a state it did not read. An
 optional flag's schema is a plain `boolean` that is not required; a strict-schema
-`null` for it means left out. `set_length_guard` keeps the Length
-Guard's own bounds (50 to 4,000 words, 1 to 20 paragraphs) in its argument model
-and never switches the guard; `set_lore_entry` sets secondary keywords together
+`null` for it means left out. `set_lore_entry` sets secondary keywords together
 with the entry's Selective flag, as the drawer does, so they always count or are
 cleared together; `add_banned_phrase` adds a literal group and does
 not add a phrase the bank already holds, and both results say when the switch
@@ -464,7 +462,9 @@ outcome's meaning and guidance, with guidance copied from the meanings when
 left out, as the editor does. Interactive fragment writes go through
 `checked_interactive_write` in `backend/api/fragments/`, as the routes do, so a
 decision that would not run is refused with its problems, and state and gate
-settings stay on their own types. `set_interactive_fragment` changes a type, but
+settings stay on their own types. A condition (`condition`, stored as
+`gate_script`) is checked by `analysis.conditions.validate` when it is created or
+proposed, and refused with the reason. `set_interactive_fragment` changes a type, but
 never to or from a decision, whose definition another type would drop; it
 clears Required where the new settings make it mean nothing, and refuses
 Required on where it means nothing. `position` moves a fragment within its
@@ -478,8 +478,8 @@ switched, since the chat then reads differently.
 
 Pipeline toggles name a stored switch and the state wanted, never a flip. Each
 writes only its own key, and workflow toggles go through `set_workflow_toggle`,
-the route's own path with its runtime callbacks. `editor` maps to the Output
-Auditor (on) or the Output Auditor and Length Guard (off). The result reports
+the route's own path with its runtime callbacks. The Length Guard is a rewrite
+fragment, set through the fragment tools. The result reports
 each switch it set as it now stands, with the effective value beside one a
 master overrides, and a master switch that blocks it is named, not changed. `read_settings` reports every switch under the name
 `set_pipeline_toggle` takes for it.

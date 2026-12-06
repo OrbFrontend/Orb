@@ -2,9 +2,8 @@
 whole-list card edits."""
 
 import pytest
-from pydantic import ValidationError
 
-from backend.database import add_message, get_settings
+from backend.database import add_message
 from backend.features.assistant import ToolFailure
 from tests.integration.test_assistant import MAX_MESSAGES, _apply, _propose, _tools, _use, build_library
 
@@ -66,25 +65,13 @@ async def test_entry_switches_set_a_state_and_active_lore_follows_what_the_chat_
         await setter.run(setter.arguments(world_id=library["elsewhere"], entry_id=entry_id, enabled=True))
 
 
-async def test_world_length_guard_and_phrase_bank_setters_write_only_what_differs(client, library):
+async def test_world_and_phrase_bank_setters_write_only_what_differs(client, library):
     tools = await _tools(mode="library")
     world = tools["set_world"]
     made = await world.run(world.arguments(world_id=library["world"], is_global=True, name="Harbour"))
     assert made.data["changed"] == ["is_global"], "the name was already Harbour"
     assert (await client.get_json("/api/worlds"))[0]["is_global"] in (1, True)
     assert (await world.run(world.arguments(world_id=library["world"], is_global=True))).committed == ()
-
-    guard = tools["set_length_guard"]
-    for bad in ({"max_words": 10}, {"max_words": 5000}, {"max_paragraphs": 21}, {"max_words": -1}):
-        with pytest.raises(ValidationError):
-            guard.arguments.model_validate(bad)
-    before = await get_settings()
-    set_words = await guard.run(guard.arguments(max_words=300))
-    after = await get_settings()
-    assert after["length_guard_max_words"] == 300
-    assert after["length_guard_max_paragraphs"] == before["length_guard_max_paragraphs"]
-    assert set_words.committed == ({"kind": "settings", "keys": ["length_guard_max_words"]},)
-    assert after["length_guard_enabled"] == before["length_guard_enabled"], "the limits never switch the guard"
 
     phrase = tools["add_banned_phrase"]
     added = await phrase.run(phrase.arguments(phrase="a shiver ran down", variants=["shivers ran down"]))

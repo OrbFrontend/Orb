@@ -228,7 +228,6 @@ _STEP_HEADLINES = {
     "lorebook": "The lorebook selection didn't finish.",
     "state": "The state update didn't finish.",
     "output_auditor": "The draft audit didn't finish.",
-    "length_guard": "The length check didn't finish.",
     "subject_fixation": "The subject fixation edit didn't finish.",
     "recast": "Recast “{label}” didn't finish.",
     "rewrite": "Rewrite “{label}” didn't finish.",

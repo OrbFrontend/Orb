@@ -465,18 +465,20 @@ async def test_a_rebuilt_continue_under_private_reads_only_the_speakers_card(cli
     assert "ARIA PRIVATE" in system and "KAEL PRIVATE" not in system and "### Kael" in system
 
 
-_GUARDED = {
-    "enable_agent": True,
-    "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
-    "length_guard_enabled": True,
-    "length_guard_max_words": 5,
-}
+# The audit stays off, so each reply makes exactly one Editor call: the Length Guard's.
+_GUARDED = {"enable_agent": True, "enabled_tools": {"direct_scene": True, "editor_apply_patch": False}}
+
+
+async def _guard(client) -> None:
+    """Make every reply run the Editor: the seeded Length Guard, on with a tiny limit."""
+    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
 
 
 @pytest.mark.parametrize("mode", ["private", "shared", "swap"])
 async def test_the_editor_replays_the_exact_writer_input_in_every_mode(client, llm_mock, mode):
     """The Editor must extend the Writer's stack, never rebuild its own view of the cast."""
     await client.put("/api/settings", json=_GUARDED)
+    await _guard(client)
     conv, _ = await _two_card_group(client, context_mode=mode)
     llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Look around"]))
     llm_mock.enqueue_writer("word " * 60)
@@ -493,6 +495,7 @@ async def _dual_model_exchange(client, llm_mock, mode: str) -> None:
     """Put director/editor on their own endpoint, writer on the active one, and run a two-speaker exchange."""
     ep = await client.post_json("/api/endpoints", json={"url": "http://agent.local", "api_key": "k"})
     await client.put_checked("/api/settings", json={"agent_same_as_writer": False, "agent_endpoint_id": ep["id"], **_GUARDED})
+    await _guard(client)
     conv, _ = await _two_card_group(client, context_mode=mode)
     llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Notice the trail", "kael — Explain the ward"]))
     for _ in range(2):

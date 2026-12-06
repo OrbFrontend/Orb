@@ -135,6 +135,12 @@ TRIM_DESCRIPTION = (
     "Preserve plot facts, characterization, the meaning of every line of dialogue, and markup; do not add new events."
 )
 
+# The Length Guard rewrite fragment's text; its limit lives in its condition, which {{condition}} quotes.
+LENGTH_GUARD_DESCRIPTION = (
+    "The reply fails a length check: {{{{condition}}}}. Rewrite it so the check passes, in at most {max_paragraphs} "
+    "paragraphs, keeping its story beats, the meaning of every line of dialogue, its voice and markup. Do not cut it off."
+)
+
 SEED_INTERACTIVE_FRAGMENTS = [
     {
         "id": "outcome",
@@ -284,6 +290,18 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "enabled": False,
     },
     {
+        "id": "length_guard",
+        "label": "Length Guard",
+        "description": LENGTH_GUARD_DESCRIPTION.format(max_paragraphs=4),
+        "field_type": "rewrite",
+        "required": False,
+        "injection_label": "Length Guard",
+        "gate_script": "words > 240",
+        # Ahead of the other recast and rewrite fragments, as the old Length Guard ran first; sort orders stay unique.
+        "sort_order": 0,
+        "enabled": False,
+    },
+    {
         "id": "trim_prose",
         "label": "Trim",
         "description": TRIM_DESCRIPTION,
@@ -321,10 +339,6 @@ DEFAULT_SETTINGS: Settings = {
     "user_name": "User",
     "user_description": "",
     "enable_agent": True,
-    "length_guard_max_words": 240,
-    "length_guard_max_paragraphs": 4,
-    "length_guard_enabled": 0,
-    "length_guard_enforce": 0,
     "agentic_lorebook_enabled": 0,
     "lorebook_recursive_scan": 1,
     "character_library_view": "grid",

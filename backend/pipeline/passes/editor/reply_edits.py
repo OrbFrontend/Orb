@@ -22,7 +22,7 @@ from ....prompting.tool_schemas import EDITOR_FIND_REPLACE_CHOICE, EDITOR_REWRIT
 from ...subject_tags import TaggedReply, tag_text
 from ...timing import measure_step
 from ..judge import JudgeConfig
-from .gate import GATE_BUDGET_SECONDS, gate_question, judge_gate
+from .gate import GATE_BUDGET_SECONDS, condition_gate, gate_question, gate_script, judge_gate
 from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt
 from .rewrite import rewritten_text
 from .subject_repeats import repeat_scores
@@ -172,9 +172,10 @@ async def reply_edit_step(
     rewrite fragment. Each fragment edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
     kind changes.
 
-    A fragment with a gate question first asks the Judge about the draft as the earlier fragments left it, and is skipped on a
-    no. The gate may also show the Judge some of *recent_replies* (newest first). Every gate in the step shares one
-    ``GATE_BUDGET_SECONDS`` of Judge waiting.
+    A fragment with a condition first evaluates it on the draft as the earlier fragments left it, and is skipped when it does
+    not hold (or fails); ``{{condition}}`` in its description then stands for the script and the values it read. A fragment
+    with a gate question next asks the Judge about that draft, and is skipped on a no. The gate may also show the Judge some
+    of *recent_replies* (newest first). Every gate in the step shares one ``GATE_BUDGET_SECONDS`` of Judge waiting.
 
     A fragment whose call fails is reported as a ``failure`` event and skipped; the draft keeps the earlier fragments' edits and
     the later ones still run.
@@ -204,6 +205,20 @@ async def reply_edit_step(
             fragment_id=fragment["id"],
             stopped=lambda: client.is_aborted,
         ) as timing:
+            condition = ""
+            if gate_script(fragment):
+                record, condition = condition_gate(
+                    fragment,
+                    draft=current,
+                    previous=recent_replies[0] if recent_replies else "",
+                    user=effective_msg,
+                    macros=macros,
+                )
+                all_calls.append(record)
+                if not record["arguments"]["passed"]:
+                    timing["status"] = "skipped"
+                    logger.info("%s fragment %r skipped by its condition", kind.title(), fragment.get("id", ""))
+                    continue
             if gate_question(fragment):
                 started = time.monotonic()
                 try:
@@ -236,7 +251,7 @@ async def reply_edit_step(
                     base,
                     resp,
                     current,
-                    build_prompt(fragment, draft=current),
+                    build_prompt(fragment, draft=current, condition=condition),
                     settings,
                     writer_request=writer_request,
                     tool_choice=tool_choice,

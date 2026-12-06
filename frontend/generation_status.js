@@ -6,7 +6,6 @@ const STEP_LABELS = {
   state: "Updating state…",
   writer: "Writing the reply…",
   output_auditor: "Auditing the draft…",
-  length_guard: "Checking the length…",
   subject_fixation: "Cutting repeated descriptions…",
   recast: "Recasting the reply…",
   rewrite: "Rewriting the reply…",

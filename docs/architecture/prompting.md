@@ -111,8 +111,8 @@ that produces it still runs, and the Inspector still shows its output.
 
 The engine places its remaining Writer lines itself rather than as blocks.
 State follows the rendered `scene_guidance` template with each fragment’s own heading. It leaves
-with it when `scene_guidance` is switched off. The tool notice, the Length Guard
-nudge and the group speaker's cue, in that order, lead `user_message`; with
+with it when `scene_guidance` is switched off. The tool notice and the group
+speaker's cue, in that order, lead `user_message`; with
 `user_message` switched off they close the request as user text. On a group
 turn the engine's closing line (`pipeline.passes.writer.speaker_closing`) ends
 it after them, "Write the next reply as X only…". Both go ahead of a trailing
@@ -123,7 +123,8 @@ Writer ships the shared schemas under `tool_choice="none"` to keep the cached
 prefix, but auto-only routes rewrite that to `auto` and some templates ignore
 it; the notice is what keeps the Writer writing prose there. It says "this
 turn" because the Editor and later passes replay the request before asking for
-their own tool call. The nudge renders only while Length Guard enforces.
+their own tool call. The old Length Guard nudge is a custom user block now (see
+[Length Guard](../features/length-guard.md#enforce)).
 
 The Director stage hands the Writer `scene_guidance` and the state block.
 `scene_guidance` (`prompting.scene_direction`) is the mood prompts, then the

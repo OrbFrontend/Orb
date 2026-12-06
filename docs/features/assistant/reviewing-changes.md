@@ -11,10 +11,9 @@ The assistant changes some things straight away and asks you before others.
 **Takes effect at once:**
 
 - new characters, personas, worlds, lore entries, documents, fragments, and chats;
-- switches: the Director, Output Auditor, Length Guard, Agentic Lorebook, and
-  workflows;
-- Length Guard limits, a lore entry's switches and keywords, a world's name and
-  flags, a fragment's settings and order;
+- switches: the Director, Output Auditor, Agentic Lorebook, and workflows;
+- a lore entry's switches and keywords, a world's name and flags, a fragment's
+  settings and order;
 - the active persona, and a chat's title, locked persona, and worlds;
 - which lorebook a character is linked to;
 - copying a chat, showing another branch, adding a banned phrase;
