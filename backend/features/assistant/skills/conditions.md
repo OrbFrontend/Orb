@@ -8,7 +8,7 @@ Syntax: Python expression syntax, but only numbers, + - * /, < <= > >= == != (th
 What it reads: without a prefix, a metric or function (both below) reads the reply as it stands at the fragment's turn, after the Editor's earlier edits; a feedback fragment reads the final reply. A prefix reads another text:
 - prev. the previous reply; empty before the first; in a group chat, whoever spoke it
 - user. the user's message this turn
-- dialogue. the quoted parts of the reply
+- dialogue. the quoted parts of the reply; in a reply that does not quote its speech, the parts outside its *action* blocks
 - narration. the rest of the reply
 A prefix takes a metric or function: user.words, user.contains("OOC").
 
@@ -19,9 +19,9 @@ Functions:
 - contains("a", ...): whether any appears, by the same rule.
 - matches(r"pattern"): how often a regular expression matches. Case counts unless the pattern begins with (?i). \p{Han} works.
 - starts_with("a"), ends_with("a"): whether the trimmed text starts or ends with it, ignoring case.
-count and contains treat ’ and ' as the same; matches does not.
+count, contains, starts_with and ends_with treat ’ and ' as the same; matches does not.
 
-Quoting: plain quotes take \n (line break), \t, \\ and \". A pattern with any other backslash goes in r"...": matches(r"\bjust\b"). count, contains, starts_with and ends_with look for text, not a pattern, and refuse r"..." with a backslash: write contains("\n{{user}}"), not contains(r"\n{{user}}").
+Quoting: plain quotes take \n (line break), \t, \\, \" and \'. A pattern with any other backslash goes in r"...": matches(r"\bjust\b"). count, contains, starts_with and ends_with look for text, not a pattern, and refuse r"..." with a backslash: write contains("\n{{user}}"), not contains(r"\n{{user}}").
 
 Macros: {{char}}, {{user}} and others in quoted text are filled after the condition is read, so a name with quotes cannot break it. In a pattern a macro matches its text literally.
 

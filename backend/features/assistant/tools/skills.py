@@ -50,10 +50,13 @@ class Skill:
 
 def _load() -> tuple[Skill, ...]:
     """Every skill file, by name. A file without its about and when lines and the blank line after them, with no group or one
-    that does not exist, or with a text over the result limit is a declaration error."""
+    that does not exist, or with a text over the result limit, and groups named for no file, are declaration errors."""
     groups = {category.id for category in CATEGORIES}
+    paths = sorted(_DIRECTORY.glob("*.md"))
+    if stray := set(_GROUPS) - {path.stem for path in paths}:
+        raise LookupError(f"Assistant skill groups name no skill file: {', '.join(sorted(stray))}")
     skills: list[Skill] = []
-    for path in sorted(_DIRECTORY.glob("*.md")):
+    for path in paths:
         about, when, blank, text = [*path.read_text(encoding="utf-8").split("\n", 3), "", "", ""][:4]
         named = _GROUPS.get(path.stem, frozenset())
         if not named or not named <= groups:
@@ -88,8 +91,8 @@ def build_skill_tools(switches: Mapping[str, bool]) -> list[AssistantTool]:
     )
     listed = " ".join(skill.entry for skill in available.values())
     description = (
-        "Read a skill, reference text on one subject, into the conversation. Read each skill once: its text stays in the "
-        f"conversation. {listed}"
+        "Read a skill, reference text on one subject, into the conversation. Its text stays there, so read a skill only "
+        f"when its text is not already in the conversation. {listed}"
     )
 
     @tools.add("read", _SkillArgs, description)

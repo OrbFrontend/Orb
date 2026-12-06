@@ -1,7 +1,7 @@
 # Assistant Options
 
-Open **Options** (the gear) in the panel's header. The gear is marked while
-Think is on, Skills is off, or a tool group is off. Every option applies from the next request.
+Open **Options** (the gear) in the panel's header. Every option applies from
+the next request.
 
 ## Think
 
@@ -11,8 +11,9 @@ multi-step requests. Off by default.
 ## Skills
 
 Lets the assistant read reference text when a request needs it, such as how to
-write a fragment's condition or a macro. It reads each one at most once per
-conversation, so it costs a step only the first time. On by default.
+write a fragment's condition or a macro. A skill it has read stays in the
+conversation, so it costs a step only the first time. It is offered only while
+a tool group it explains is on. On by default.
 
 ## Tool groups
 

@@ -359,9 +359,11 @@ that reads it. Its text arrives as a tool result, appended to the conversation,
 so the system prompt and the cached prefix are unchanged, and it stays in the
 conversation for the requests that follow.
 
-`read_skill`'s description says to read each skill once, then lists every
-skill in one shape, `<name>: <about>. Read <when>.`: what it covers, then the
-occasions to read it, including explaining something as well as writing it.
+`read_skill`'s description says to read a skill only when its text is not
+already in the conversation, since a budget trim or a rewound request can drop
+an earlier read, then lists every skill in one shape,
+`<name>: <about>. Read <when>.`: what it covers, then the occasions to read it,
+including explaining something as well as writing it.
 These lines go out on every step, so each is short and uses only terms the
 model already has from its prompt and tool descriptions.
 
@@ -382,8 +384,8 @@ when line, a blank line, then its text, which defines any term it uses that the
 model's prompt and tools do not. Its groups go in `_GROUPS` in
 `tools/skills.py`. Loading refuses a file without both lines and the blank line,
 with no group or an unknown one, or whose encoded result is over the
-6,000-character limit. A test holds `conditions` to the names
-`condition_vocabulary()` reports and `macros` to the macros `core/macros.py`
+6,000-character limit, and a `_GROUPS` entry with no file. A test holds
+`conditions` to the names `condition_vocabulary()` reports and `macros` to the macros `core/macros.py`
 fills and the situation values (`STATE_MACROS`).
 
 ### Results

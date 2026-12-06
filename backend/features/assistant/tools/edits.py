@@ -484,8 +484,8 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         _InteractiveFragmentEdit,
         "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite or "
         "feedback fragment's condition (its language: read_skill \"conditions\"); a recast or rewrite fragment's "
-        "gate_question; a decision's question, situation, or one outcome's meaning (what it means, for the Judge) or "
-        "guidance (what the story does on it).",
+        "gate_question; a decision's question, situation (its macros: read_skill \"macros\"), or one outcome's meaning "
+        "(what it means, for the Judge) or guidance (what the story does on it).",
     )
     async def edit_interactive_fragment(args: Any) -> ToolOutput:
         fragment = await interactive_fragment_of(args.fragment_id)

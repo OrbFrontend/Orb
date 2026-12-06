@@ -8,8 +8,7 @@ import pytest
 from backend.analysis import condition_vocabulary
 from backend.core import parse_decision_definition
 from backend.database import get_interactive_fragment, get_mood_fragment
-from backend.features.assistant import MAX_RESULT_CHARS, ToolFailure
-from backend.features.assistant.contracts import encode_result
+from backend.features.assistant import ToolFailure
 from backend.features.assistant.tools import CATEGORIES
 from backend.features.assistant.tools.skills import SKILLS
 from backend.pipeline.passes.judge.render import STATE_MACROS
@@ -185,8 +184,6 @@ async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_c
 
 
 async def test_skills_name_their_whole_language_and_are_offered_while_any_of_their_groups_is_on(client):
-    for skill in SKILLS:
-        assert len(encode_result(skill.result())) <= MAX_RESULT_CHARS, f"{skill.name} does not fit one result"
     text = {skill.name: skill.text for skill in SKILLS}
     # Drift: a scope, metric or function the evaluator gains must reach the text the model reads.
     vocabulary = condition_vocabulary()
