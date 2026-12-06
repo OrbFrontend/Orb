@@ -7,6 +7,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
+from ...analysis import condition_vocabulary, validate_condition
 from ...core import DECISION_COLUMNS, RESERVED_FRAGMENT_IDS
 from ...database import (
     FragmentIdTaken,
@@ -29,6 +30,7 @@ from ...features.assistant.tools import retarget_fragment
 from ..deps import profile_change_fence
 from ..fragments import DecisionProblems, checked_interactive_write
 from ..schemas import (
+    FragmentConditionCheck,
     InteractiveFragmentCreate,
     InteractiveFragmentReorder,
     InteractiveFragmentUpdate,
@@ -116,6 +118,17 @@ async def api_create_interactive_fragment(data: InteractiveFragmentCreate):
     if not result:
         raise HTTPException(status_code=500, detail="Failed to create interactive fragment")
     return result
+
+
+@router.get("/api/interactive-fragments/condition-vocabulary")
+async def api_condition_vocabulary():
+    return condition_vocabulary()
+
+
+@router.post("/api/interactive-fragments/condition-check")
+async def api_check_fragment_condition(data: FragmentConditionCheck):
+    """Why a fragment condition would not run, for the form's live check; ``""`` when it would."""
+    return {"problem": validate_condition(data.script)}
 
 
 @router.put("/api/interactive-fragments/reorder")

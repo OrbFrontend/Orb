@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from .audit import AUDIT_TYPES, AuditReport, format_report, report_to_dict, run_audit
-from .conditions import ConditionInputs, ConditionResult, condition_report
+from .conditions import ConditionInputs, ConditionResult, condition_report, condition_vocabulary
 from .conditions import evaluate as evaluate_condition
 from .conditions import validate as validate_condition
 from .detectors.anti_echo import EchoResult

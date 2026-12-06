@@ -35,6 +35,7 @@ __all__ = [
     "ConditionInputs",
     "ConditionResult",
     "condition_report",
+    "condition_vocabulary",
     "evaluate",
     "validate",
 ]
@@ -210,6 +211,16 @@ def _parsed(src: str) -> ast.Expression:
     if len(reads) > MAX_READS:
         raise ConditionError(f"A condition reads at most {MAX_READS} metrics and functions; this one reads {len(reads)}.")
     return tree
+
+
+def condition_vocabulary() -> dict[str, list[str]]:
+    """The names a condition may use, for an editor's autocomplete."""
+    return {
+        "scopes": list(_SCOPES),
+        "metrics": list(_METRICS),
+        "draft_metrics": list(_DRAFT_METRICS),
+        "functions": list(_FUNCTIONS),
+    }
 
 
 def validate(src: str) -> str:

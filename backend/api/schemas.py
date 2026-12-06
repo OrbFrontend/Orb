@@ -351,6 +351,10 @@ class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
     gate_script: str | None = None
 
 
+class FragmentConditionCheck(BaseModel):
+    script: str = ""
+
+
 class InteractiveFragmentReorder(BaseModel):
     ids: list[str] = Field(min_length=1)
 

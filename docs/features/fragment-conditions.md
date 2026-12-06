@@ -134,7 +134,9 @@ is told. In a fragment without a condition, `{{condition}}` is empty.
 A condition is at most 500 characters and reads at most 32 metrics and
 functions. All its patterns share 50 ms of matching per check.
 
-The form refuses a condition that cannot run, with the reason. A condition
+The form checks a condition as you type and shows why it cannot run, and it
+refuses to save one that cannot. Typing a name suggests the metrics,
+functions and texts that fit there; Tab or Enter takes one. A condition
 from a character card is stored as written; if it cannot run, or a pattern runs
 out of time, the fragment is skipped for that turn and the Inspector record
 says why. A broken condition never runs the fragment.
