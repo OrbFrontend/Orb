@@ -47,6 +47,7 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 | `matches(r"(?m)^[#-]+ ") > 0` | The reply has Markdown headings or bullets |
 | `ends_with("?")` | The reply ends on a question |
 | `narration.count("{{user}}") > 0` | The narration names the user's character |
+| `contains("\n{{user}}")` | A line starts with the user's character's name |
 
 **Cheaper Judge use.** Set the condition `contains("{{user}}")` and the Judge
 question *"Does the reply control {{user}}?"*. The Judge is asked only about
@@ -64,8 +65,12 @@ reads it with its own evaluator, and only the parts below are allowed.
   `0 < words < 100`), `and`, `or`, `not` and parentheses.
 - Dividing by zero gives 0, so `words / prev.words > 1.5` does not run the
   fragment before there is a previous reply.
-- Text in quotes is allowed only as a function's argument. Text with a
-  backslash goes in `r"..."`, as in `matches(r"\bjust\b")`.
+- Text in quotes is allowed only as a function's argument. In plain quotes,
+  `\n` is a line break and `\t` a tab; `\\` and `\"` write a backslash and a
+  quote. A pattern with any other backslash goes in `r"..."`, as in
+  `matches(r"\bjust\b")`. `count`, `contains`, `starts_with` and `ends_with`
+  look for text, not a pattern, so they refuse `r"..."` with a backslash in
+  it: write `contains("\n{{user}}")`, not `contains(r"\n{{user}}")`.
 
 ### Texts
 

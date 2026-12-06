@@ -45,6 +45,9 @@ def test_macros_fill_text_arguments_after_parsing():
     # Inside a pattern a macro stands for its text, escaped.
     assert _run('matches("{{char}}.") == 0', draft="Mara waits.").passed is False
     assert _run(r'matches(r"\p{Han}") == 2', draft="漢字 here").passed
+    # "\n" in plain quotes is a line break, so a text can say where a name stands.
+    assert _run(r'contains("\n{{char}}") and count("\n{{char}}") == 1', draft="She waits.\nMara nods. Mara.").passed
+    assert not _run(r'contains("\n{{char}}")', draft="Mara waits.").passed
     quoted = evaluate('count("{{char}}")', ConditionInputs('Mara") or ("x'), expand=lambda text: 'Mara") or ("x')
     assert quoted.passed and not quoted.error
 
@@ -74,6 +77,8 @@ def test_scoped_text_preserves_separators_without_padding():
         ("count(words)", "takes text in quotes"),
         ('matches("(")', "Bad pattern"),
         (r'matches("\bjust\b")', 'goes in r"..."'),
+        (r'count("\bjust")', "as escapes"),
+        (r'contains(r"\nMara")', "looks for text, not a pattern"),
         ("words > " + "1" * 500, "at most 500 characters"),
         (" + ".join(["words"] * 33), "at most 32"),
         ("words >", "Syntax error"),

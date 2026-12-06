@@ -86,6 +86,8 @@ _UNARY: Mapping[type[ast.unaryop], Callable[[Any], Any]] = {
     ast.USub: operator.neg,
     ast.UAdd: operator.pos,
 }
+# Escapes plain quotes may use: each means what it looks like.
+_TEXT_ESCAPES = frozenset("nt\\\"'")
 _MACRO = re.compile(r"\{\{(?:(?!\}\}).)*\}\}", re.DOTALL)
 
 Expand = Callable[[str], str]
@@ -174,14 +176,31 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
                 raise ConditionError(f'{name}() takes text in quotes, as in {name}("...").')
             if not arg.value:
                 raise ConditionError(f"{name}() needs non-empty text.")
-            # A backslash in plain quotes is a Python escape ("\b" is a backspace), never what a pattern meant.
-            if "\\" in _segment(src, arg) and _segment(src, arg)[:1] not in ("r", "R"):
-                raise ConditionError(f'Text with a backslash goes in r"...", as in {name}(r"\\bword\\b").')
+            _check_escapes(name, _segment(src, arg))
             if name == "matches":
                 _compile_check(arg.value)
         reads.append(node)
         return None
     raise ConditionError(f"Unsupported syntax: {_segment(src, node)}.")
+
+
+def _check_escapes(name: str, literal: str) -> None:
+    """Refuse a backslash that would not mean what it looks like in *literal*, the argument as written.
+
+    Plain quotes take ``\\n`` (a line break), ``\\t``, ``\\\\`` and escaped quotes; any other escape is a Python one ("\\b" is
+    a backspace) that a pattern never meant. In ``r"..."`` a backslash is literal, which only a pattern can use: in a text
+    function ``r"\\n"`` would look for a backslash and an "n".
+    """
+    if "\\" not in literal:
+        return
+    if literal[:1] in ("r", "R"):
+        if name != "matches":
+            raise ConditionError(f'{name}() looks for text, not a pattern: write a line break as {name}("\\n...").')
+        return
+    if any(escape not in _TEXT_ESCAPES for escape in re.findall(r"\\(.)", literal, re.DOTALL)):
+        if name == "matches":
+            raise ConditionError('A pattern with a backslash goes in r"...", as in matches(r"\\bword\\b").')
+        raise ConditionError(f'{name}() takes \\n, \\t, \\\\ and \\" as escapes; for a pattern, use matches(r"...").')
 
 
 def _function_name(node: ast.Call, src: str) -> str:
