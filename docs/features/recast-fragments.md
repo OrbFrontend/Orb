@@ -76,10 +76,13 @@ untouched. An empty question means the fragment runs every turn.
 Gating needs a Judge endpoint in **Endpoints → Judge**, the same one decision
 fragments use.
 
-**What the Judge sees.** The user's message, the draft, and as many earlier
-replies as the fragment's **History** asks for (0 to 10, default 0):
+**What the Judge sees.** Who the user plays, the user's message, the draft, and
+as many earlier replies as the fragment's **History** asks for (0 to 10,
+default 0):
 
 ```text
+The user plays <persona name>.
+
 Previous reply:
 <an earlier assistant reply, one block per History reply>
 
@@ -103,7 +106,12 @@ has its own gates.
 
 The question is sent as a yes/no (`noul`) question with fixed criteria: *"The
 answer to the question is yes based on the reply."* and its no counterpart. The
-gate text gets no macro expansion, the same as the Description.
+gate text gets the same macros as the Description: `{{user}}`, `{{char}}`,
+`{{cast}}`, `{{description}}` and `{{personality}}` are filled in, and inline
+macros such as `{{roll}}` are not. The persona line is left out while the
+persona is still named "User". It lets a question that names the user, such as
+*"Does the reply speak for {{user}}?"*, recognize them in a reply that calls
+them "you".
 
 **Cutoff.** A probability of 0.5 or more is yes, so exactly 0.5 runs the
 fragment. The cutoff is not configurable.

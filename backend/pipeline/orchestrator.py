@@ -297,6 +297,7 @@ async def run_pipeline(
             editor_audit_history=editor_audit_history,
             kv_tracker=kv_tracker,
             judge_config=judge_config,
+            macros=macros,
             history=history,
             speaker_member_id=speaker.member_id if speaker is not None else None,
         ),

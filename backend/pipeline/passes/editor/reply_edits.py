@@ -12,7 +12,7 @@ from typing import Any
 from ....analysis.detectors.subject_fixation import confirm, nominate, presence_streaks
 from ....analysis.healing import heal_deletion
 from ....analysis.text.markup import narration_mask
-from ....core import ChatMessage, extract_hyperparams
+from ....core import ChatMessage, Macros, extract_hyperparams
 from ....core.llm_types import CompletionMessage, ParsedToolCall
 from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
@@ -162,6 +162,7 @@ async def reply_edit_step(
     effective_msg: str,
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
+    macros: Macros | None = None,
     kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
@@ -213,6 +214,7 @@ async def reply_edit_step(
                         draft=current,
                         timeout_seconds=judge_allowance,
                         recent_replies=recent_replies,
+                        macros=macros,
                         abort=client.abort_token,
                     )
                 except DecisionCancelled:

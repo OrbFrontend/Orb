@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from ....core import Macros
 from ....core.llm_types import ParsedToolCall
 from ....inference import (
     MAX_QUESTION_BYTES,
@@ -53,10 +54,15 @@ def gate_replies(fragment: Mapping[str, Any]) -> int:
     return value if isinstance(value, int) and value > 0 else 0
 
 
-def _gate_state(effective_msg: str, draft: str, previous_replies: Sequence[str] = ()) -> str:
-    """The Judge's view: *previous_replies* (oldest first), the request, the draft."""
+def _gate_state(effective_msg: str, draft: str, previous_replies: Sequence[str] = (), user_name: str = "") -> str:
+    """The Judge's view: who the user plays, *previous_replies* (oldest first), the request, the draft.
+
+    Naming the user lets a question that names them (``{{user}}``) be tied to a draft that calls them "you". The placeholder
+    name "User" says nothing, so it is left out.
+    """
+    persona = f"The user plays {user_name}.\n\n" if user_name.strip() and user_name.strip().casefold() != "user" else ""
     context = "".join(f"Previous reply:\n{reply}\n\n" for reply in previous_replies)
-    return f"{context}Current request:\n{effective_msg}\n\nReply:\n{draft}"
+    return f"{persona}{context}Current request:\n{effective_msg}\n\nReply:\n{draft}"
 
 
 def _record(
@@ -83,21 +89,25 @@ async def judge_gate(
     draft: str,
     timeout_seconds: float,
     recent_replies: Sequence[str] = (),
+    macros: Macros | None = None,
     abort: AbortToken | None = None,
 ) -> ParsedToolCall:
     """Evaluate *fragment*'s gate on *draft* and return its Inspector record.
 
     *recent_replies* is the conversation's assistant replies, newest first; the gate shows the Judge as many as the fragment
-    asks for. Anything that keeps the Judge from answering fails open (``fired: 1``) and records why. A Stop raises
+    asks for. *macros* fills ``{{user}}``, ``{{char}}`` and the other prompt macros in the question, as the Editor's prompts
+    are filled, and names the user for the Judge. Anything that keeps the Judge from answering fails open (``fired: 1``) and records why. A Stop raises
     ``DecisionCancelled`` instead.
     """
     question = gate_question(fragment)
+    if macros is not None:
+        question = macros.resolve_prompt(question)
     previous = list(reversed(recent_replies[: gate_replies(fragment)]))
     record = partial(_record, fragment, question, previous_replies=len(previous))
     if config is None or not config.configured:
         return record(fired=True, reason=SkipReason.NOT_CONFIGURED)
 
-    state = _gate_state(effective_msg, draft, previous)
+    state = _gate_state(effective_msg, draft, previous, macros.user if macros is not None else "")
     state_bytes = len(state.encode())
     question_bytes = len(question.encode()) + sum(len(text.encode()) for text in _GATE_CRITERIA.values())
     if state_bytes > MAX_STATE_BYTES or question_bytes > MAX_QUESTION_BYTES:

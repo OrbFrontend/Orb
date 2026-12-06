@@ -30,7 +30,7 @@ if TYPE_CHECKING:
 # Pure filter/patch helpers live in the analysis layer (analysis/patching.py) so non-pipeline consumers (Document mode) can
 # share them; re-imported here under their original names so this module's surface is unchanged.
 from ....analysis.patching import PatchError, PatchErrorKind, apply_id_patches, filter_audit_report_to_text
-from ....core import AssistantToolMessage, ChatMessage, WireMessage, extract_hyperparams, reasoning_delta_event
+from ....core import AssistantToolMessage, ChatMessage, Macros, WireMessage, extract_hyperparams, reasoning_delta_event
 from ....core.llm_types import CompletionMessage, ParsedToolCall
 from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg, replay_reasoning
 from ....prompting.layout import replay_reply
@@ -161,6 +161,7 @@ async def editor_pass(
     feedback_fragments: Sequence[Mapping[str, Any]] | None = None,
     reply_edit_fragments: Sequence[Mapping[str, Any]] | None = None,
     judge_config: JudgeConfig | None = None,
+    macros: Macros | None = None,
     subject_history: Sequence[TaggedReply] | None = None,
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
@@ -263,6 +264,7 @@ async def editor_pass(
                 effective_msg=effective_msg,
                 judge_config=judge_config,
                 recent_replies=_baseline_window(base, audit_context_msgs),
+                macros=macros,
                 timing_entries=timing_entries,
                 kv_tracker=kv_tracker,
                 reasoning_on=reasoning_on,
@@ -351,6 +353,7 @@ async def editor_stage(
     editor_audit_history: Sequence[Mapping[str, Any]] | None,
     kv_tracker: KVCacheTracker,
     judge_config: JudgeConfig | None = None,
+    macros: Macros | None = None,
     history: Sequence[Mapping[str, Any]] | None = None,
     speaker_member_id: str | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
@@ -422,6 +425,7 @@ async def editor_stage(
                 reply_edit_fragments=reply_edit_fragments if reply_edits_needed else None,
                 feedback_fragments=feedback_fragments if feedback_needed else None,
                 judge_config=judge_config,
+                macros=macros,
                 subject_history=subject_history,
                 timing_entries=state.latency_breakdown,
             ),

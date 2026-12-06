@@ -431,8 +431,8 @@ function _gateRowHtml(d) {
   const hidden = (d.gate_question || "").trim() ? "" : "display:none";
   return `<div id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="field-row ifrag-gate-row">
-        <div class="field"><label for="interactive-frag-gate">Run only when (asks the Judge)</label>
-          <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Is this reply stagnant?">${esc(d.gate_question || "")}</textarea></div>
+        <div class="field"><label for="interactive-frag-gate">Run only when (asks the Judge, the last 2 messages are context)</label>
+          <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea></div>
         <div class="field field-narrow" id="interactive-frag-gate-history" style="${hidden}"><label for="interactive-frag-gate-replies">History</label>
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}" title="Previous replies to send to the Judge"></div>
       </div>

@@ -388,6 +388,25 @@ async def test_a_gate_answering_yes_runs_its_fragment(client, llm_mock, monkeypa
     assert assistant["content"] == "Mara ran."
 
 
+async def test_a_gate_question_gets_its_macros_and_the_judge_learns_who_the_user_plays(client, llm_mock, monkeypatch):
+    cid = "conv-recast-gate-macros"
+    await dbmod.create_conversation(cid, "gate macros", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True})
+    for persona in await client.get_json("/api/user-personas"):
+        await client.put_json(f"/api/user-personas/{persona['id']}", json={"name": "Jonah"})
+    await _configure_judge(client)
+    await _create_fragment(client, "no_godmod", "Remove what Jonah does.", 8, gate="Does the reply speak for {{user}}?")
+    judge = _Judge(monkeypatch, 0.1)
+    llm_mock.enqueue_writer("You nod.")
+
+    events = await _drain(handle_turn(cid, "go"))
+
+    assert judge.states == ["The user plays Jonah.\n\nCurrent request:\ngo\n\nReply:\nYou nod."]
+    [editor_done] = [event for event in events if event.get("event") == "editor_done"]
+    [record] = _gate_records(editor_done["data"]["tool_calls"])
+    assert record["question"] == "Does the reply speak for Jonah?"
+
+
 async def test_agent_off_turns_ask_no_gates(client, llm_mock, monkeypatch):
     cid = "conv-recast-gate-off"
     await dbmod.create_conversation(cid, "gate off", "Bot", "a scenario")
