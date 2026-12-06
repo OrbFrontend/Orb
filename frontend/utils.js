@@ -377,7 +377,10 @@ export function sentenceDiff(oldText, newText, { ignoreMarkup = false } = {}) {
   return ignoreMarkup ? _mergeOps(_equateMarkupOnlyRuns(ops)) : ops;
 }
 
-const INLINE_QUOTE_RE = /"[^"]+"|“[^”]+”|‘[^’]+’|«[^»]+»|‹[^›]+›|「[^」]+」|『[^』]+』|„[^“]+“|‚[^‘]+‘/g;
+// A quote stays on its line, so one stray mark cannot flip the pairing of every quote after it, and a straight quote
+// right after a digit is an inch mark (5'4"), not an opener.
+const INLINE_QUOTE_RE =
+  /(?<!\d)"[^"\n]+"|“[^”\n]+”|‘[^’\n]+’|«[^»\n]+»|‹[^›\n]+›|「[^」\n]+」|『[^』\n]+』|„[^“\n]+“|‚[^‘\n]+‘/g;
 
 // Protect tags from the inline formatting passes; their attributes are not prose.
 const TAG_SLOT_OPEN = "\uFFFC";
