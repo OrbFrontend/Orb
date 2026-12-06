@@ -434,10 +434,10 @@ function _conditionRowHtml(d) {
   const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
   const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
   return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
-      <label for="interactive-frag-condition">Condition <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
+      <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
-      <div class="field-hint">Run only when this is true — empty = always run.</div>
+      <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
 }
@@ -646,12 +646,12 @@ function _gateRowHtml(d) {
   const hidden = (d.gate_question || "").trim() ? "" : "display:none";
   return `<div id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="field-row ifrag-gate-row">
-        <div class="field"><label for="interactive-frag-gate">Run only when (asks the Judge, the last 2 messages are context)</label>
+        <div class="field"><label for="interactive-frag-gate">Judge gate (yes/no question)</label>
           <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea></div>
         <div class="field field-narrow" id="interactive-frag-gate-history" style="${hidden}"><label for="interactive-frag-gate-replies">History</label>
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}" title="Previous replies to send to the Judge"></div>
       </div>
-      <div class="field-hint">Yes/no question for the Judge — empty = always run, even if the Judge is unavailable.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History = how many previous replies to send to the Judge.</span></div>
+      <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft — empty = always run.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History = how many earlier replies it also sees.</span></div>
       <div class="field-warning ifrag-gate-note" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
         No Judge endpoint is configured, so this fragment runs every turn.
       </div>

@@ -66,13 +66,13 @@ Writer/Agent cache lanes.
 
 ## Gating
 
-A fragment can have two checks. Its **Condition** is checked first: an exact
+A fragment can have two checks. Its **Condition gate** is checked first: an exact
 expression over the reply's text, such as `words > 240`, that costs no model
 call; see [Fragment Conditions](fragment-conditions.md). When it does not hold
 the fragment is skipped and the Judge is not asked. A condition that cannot run
 skips the fragment too.
 
-A fragment can also have a **Run only when** question, such as *"Do more than two
+A fragment can also have a **Judge gate** question, such as *"Do more than two
 distinct actions happen in the reply?"*. Before the fragment runs, Orb asks the
 **Judge** that question about the current draft. A yes runs the fragment; a no
 skips it without an Editor call, so the draft and the cached prefix are

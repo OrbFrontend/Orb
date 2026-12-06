@@ -53,8 +53,8 @@ changes the cached tools.
 
 ## Gating
 
-A rewrite fragment takes the same **Condition**, checked first, and the same
-**Run only when** question and **History** as a recast fragment, asked of the
+A rewrite fragment takes the same **Condition gate**, checked first, and the same
+**Judge gate** question and **History** as a recast fragment, asked of the
 Judge about the current draft, sharing the step's Judge budget. See
 [Recast Fragments: Gating](recast-fragments.md#gating) and
 [Fragment Conditions](fragment-conditions.md). Its Inspector entries are the

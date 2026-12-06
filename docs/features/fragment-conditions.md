@@ -1,12 +1,12 @@
 # Fragment Conditions
 
-A **Condition** decides whether a recast, rewrite or feedback fragment runs on a
+A **Condition gate** decides whether a recast, rewrite or feedback fragment runs on a
 reply. It is a short expression over the reply's text, such as
 `words > 240` or `count("just") > 3`. The fragment runs only when the expression
-is true; an empty Condition means it runs every turn.
+is true; an empty condition means it runs every turn.
 
 A condition is exact and costs no model call, unlike the Judge's
-[Run only when](recast-fragments.md#gating) question. Use it for checks with a
+[Judge gate](recast-fragments.md#gating) question. Use it for checks with a
 yes-or-no answer in the text itself. A recast or rewrite fragment can have
 both: the condition is checked first, and the Judge is asked only when it
 holds.
