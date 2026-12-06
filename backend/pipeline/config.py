@@ -15,7 +15,6 @@ from ..prompting.tool_schemas import build_state_tool
 from ..workflows.enablement import disabled_workflow_tool_names
 from .passes.director import build_direct_scene_override
 from .passes.editor import build_feedback_override, feedback_active
-from .passes.editor.length_guard import LengthGuard, resolve_length_guard
 from .passes.state import StateContract
 from .passes.state.contract import NON_SCENE_FIELD_TYPES
 from .predicates import agent_enabled, is_dual_model
@@ -37,7 +36,7 @@ def resolve_pipeline_config(
 ) -> PipelineConfig:
     """Build the immutable per-turn config.
 
-    Resolves feature flags (audit, length guard, per-pass reasoning), builds the writer and agent lanes, and returns a
+    Resolves feature flags (audit, per-pass reasoning), builds the writer and agent lanes, and returns a
     :class:`PipelineConfig`. Called once per turn by ``run_pipeline``.
     """
     # Drop a disabled workflow's tools from the per-turn blob at the single chokepoint that builds it, covering both the
@@ -50,10 +49,9 @@ def resolve_pipeline_config(
     writer = pass_reasoning(settings, "writer", macros)
     editor = pass_reasoning(settings, "editor", macros)
     audit_enabled = agent_on and bool(enabled_tools.get("editor_apply_patch", False)) and phrase_bank is not None
-    length_guard: LengthGuard | None = resolve_length_guard(settings, agent_on)
 
-    # The toggles gate the passes; the blob offers the Agent's own tools whenever the Agent is on, so switching the Director,
-    # the auditor or the length guard never rewrites the cached tools region.
+    # The toggles gate the passes; the blob offers the Agent's own tools whenever the Agent is on, so switching the Director
+    # or the auditor never rewrites the cached tools region.
     active_tools = enabled_tools
     if agent_on:
         enabled_tools = {**enabled_tools, **dict.fromkeys(AGENT_PASS_TOOLS, True)}
@@ -101,8 +99,6 @@ def resolve_pipeline_config(
         writer_reasoning_prefill=writer.prefill,
         editor_reasoning_prefill=editor.prefill,
         audit_enabled=audit_enabled,
-        length_guard=length_guard,
-        do_edit=audit_enabled or length_guard is not None,
         writer_lane=writer_lane,
         agent_lane=agent_lane,
     )

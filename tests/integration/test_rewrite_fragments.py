@@ -95,11 +95,8 @@ async def test_rewrite_runs_between_recasts_in_sort_order_and_replaces_the_draft
 async def test_structural_repetition_rewrites_without_the_length_guard(client, llm_mock):
     cid = "conv-structural"
     await dbmod.create_conversation(cid, "structural", "Bot", "a scenario")
-    # The audit runs with its patch tool on and a phrase bank present; the Length Guard stays off.
-    await client.put(
-        "/api/settings",
-        json={"enable_agent": True, "length_guard_enabled": False, "enabled_tools": {"editor_apply_patch": True}},
-    )
+    # The audit runs with its patch tool on and a phrase bank present; the seeded Length Guard fragment stays off.
+    await client.put("/api/settings", json={"enable_agent": True, "enabled_tools": {"editor_apply_patch": True}})
     await dbmod.add_phrase_group(["a sharp intake of breath"])
     # Different words, same layout: a narration paragraph, then a line of dialogue.
     earlier = 'Mara crossed the yard and counted the lamps.\n\n"Who left the gate open?" she asked.'
@@ -120,3 +117,53 @@ async def test_structural_repetition_rewrites_without_the_length_guard(client, l
     assert "limits" not in prompt
     assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
     assert assistant["content"] == "Lamps lit the yard one by one as she walked it, and the gate stopped her."
+
+
+def _records(events: list[dict], name: str) -> list[dict]:
+    calls = [call for event in events if event.get("event") == "editor_done" for call in event["data"]["tool_calls"]]
+    return [call["arguments"] for call in calls if call["name"] == name]
+
+
+async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(client, llm_mock):
+    cid = "conv-feedback-condition"
+    await dbmod.create_conversation(cid, "feedback", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True})
+    await client.put_checked(
+        "/api/interactive-fragments/suggested_actions", json={"enabled": True, "gate_script": "words > 100"}
+    )
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "weather_note",
+            "label": "Weather",
+            "injection_label": "Weather",
+            "description": "Name the weather; it matched {{condition}}.",
+            "field_type": "feedback",
+            "gate_script": 'contains("rain")',
+        },
+    )
+    llm_mock.enqueue_writer("Rain hammered the roof.")
+    llm_mock.enqueue_feedback(
+        [{"type": "function", "function": {"name": "give_feedback", "arguments": {"weather_note": "Wet."}}}]
+    )
+
+    events = await _drain(handle_turn(cid, "hello"))
+
+    [feedback_call] = [call for call in llm_mock.captured if call["pass"] == "feedback"]
+    prompt = feedback_call["messages"][-1]["content"]
+    assert 'it matched contains("rain") (contains("rain") = true).' in prompt
+    assert "suggested_actions" not in prompt
+    # The shared tools blob still offers every defined feedback fragment, so the cached prefix is unchanged.
+    feedback_tool = next(tool for tool in feedback_call["tools"] if tool["function"]["name"] == "give_feedback")
+    assert "suggested_actions" in feedback_tool["function"]["parameters"]["properties"]
+    assert [(record["fragment_id"], record["passed"]) for record in _records(events, "fragment_condition")] == [
+        ("suggested_actions", 0),
+        ("weather_note", 1),
+    ]
+
+
+async def test_an_invalid_condition_is_refused_with_its_reason(client):
+    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": 'matches("(")'})
+    assert response.status_code == 422 and response.json()["detail"].startswith("Condition: Bad pattern")
+    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": "__import__('os')"})
+    assert response.status_code == 422 and "Unknown function" in response.json()["detail"]

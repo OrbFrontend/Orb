@@ -32,7 +32,6 @@ from ...prompting.layout import (
 )
 from ..events import CoreTurnEvent
 from ..timing import latency_event, timed_events
-from .editor.length_guard import writer_nudge
 
 if TYPE_CHECKING:
     from ..state import PipelineConfig, TurnState
@@ -196,7 +195,6 @@ async def writer_stage(
         scene_guidance=state.scene_guidance,
         current_state=state.writer_state_block,
         tool_notice=TOOL_NOTICE if tools_sent else "",
-        length_nudge=writer_nudge(cfg.length_guard).strip(),
         cue=speaker_cue,
         user_message=state.effective_msg,
         depth_lore=depth_block,

@@ -89,6 +89,7 @@ FIELD_LABELS = {
     "negative_prompt": "Negative prompt",
     "injection_label": "Injection label",
     "gate_question": "Gate question",
+    "condition": "Condition",
     "question": "Question",
     "situation": "Situation",
     "outcome_meaning": "Outcome meaning",

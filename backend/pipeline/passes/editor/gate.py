@@ -1,4 +1,4 @@
-"""Ask the Judge whether a reply-edit (recast or rewrite) fragment applies to the draft."""
+"""Decide whether an Editor fragment applies to the draft: its condition first, then (recast and rewrite) the Judge."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from typing import Any
 
 import httpx
 
+from ....analysis import ConditionInputs, ConditionResult, condition_report, evaluate_condition
 from ....core import Macros
 from ....core.llm_types import ParsedToolCall
 from ....inference import (
@@ -30,6 +31,7 @@ GATE_THRESHOLD = 0.5
 # Shared by every gate in one reply-edit step; Editor calls do not spend it.
 GATE_BUDGET_SECONDS = REQUEST_TIMEOUT_SECONDS
 GATE_RECORD_NAME = "fragment_gate"
+CONDITION_RECORD_NAME = "fragment_condition"
 
 # Validated against the configured Judge on fixed drafts: bare "Yes."/"No." put
 # a borderline two-action reply exactly on the cutoff, where it fires.
@@ -46,6 +48,31 @@ def gate_question(fragment: Mapping[str, Any]) -> str:
     """The fragment's gate text, or ``""`` when it runs every turn."""
     value = fragment.get("gate_question")
     return value.strip() if isinstance(value, str) else ""
+
+
+def condition_gate(
+    fragment: Mapping[str, Any], inputs: ConditionInputs, *, macros: Macros | None = None
+) -> tuple[ConditionResult, ParsedToolCall, str] | None:
+    """Evaluate a defined condition and return the result, Inspector record and ``{{condition}}`` text."""
+    value = fragment.get("gate_script", "")
+    script = value.strip() if isinstance(value, str) else ""
+    if script:
+        result = evaluate_condition(script, inputs, expand=macros.resolve_prompt if macros is not None else None)
+    elif isinstance(value, str):
+        return None
+    else:
+        result = ConditionResult(passed=False, error="Condition must be text.")
+    arguments: dict[str, Any] = {
+        "fragment_id": fragment.get("id", ""),
+        "label": fragment.get("label") or fragment.get("id", ""),
+        "condition": script,
+        "values": dict(result.values),
+        "passed": int(result.passed),
+    }
+    if result.error:
+        arguments["error"] = result.error
+        logger.warning("Condition of fragment %r failed (%s); skipping it", fragment.get("id", ""), result.error)
+    return result, {"name": CONDITION_RECORD_NAME, "arguments": arguments}, condition_report(script, result)
 
 
 def gate_replies(fragment: Mapping[str, Any]) -> int:

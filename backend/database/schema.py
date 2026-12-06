@@ -9,6 +9,8 @@ CREATE TABLE IF NOT EXISTS settings (
     user_description TEXT NOT NULL DEFAULT '',
     enabled_tools TEXT NOT NULL DEFAULT '{}',
     enable_agent INTEGER NOT NULL DEFAULT 1,
+    -- Retired: the Length Guard is a rewrite fragment (0105), and nothing reads these. They stay because 0066 rebuilds this
+    -- table from this DDL and 0101 and 0105 read them later in the chain.
     length_guard_max_words INTEGER NOT NULL DEFAULT 240,
     length_guard_max_paragraphs INTEGER NOT NULL DEFAULT 4,
     length_guard_enabled INTEGER NOT NULL DEFAULT 0,
@@ -243,6 +245,9 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     gate_question TEXT NOT NULL DEFAULT '',
     -- Recast and rewrite only: how many previous replies the gate shows the Judge before the draft.
     gate_replies INTEGER NOT NULL DEFAULT 0,
+    -- Recast, rewrite and feedback only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
+    -- always runs. Checked before the Judge gate.
+    gate_script TEXT NOT NULL DEFAULT '',
     PRIMARY KEY (profile_id, id)
 );
 

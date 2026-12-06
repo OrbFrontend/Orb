@@ -427,16 +427,222 @@ document.addEventListener("input", (e) => {
   if (e.target.closest?.("[data-gate-question]")) _syncGateHistory();
 });
 
+const CONDITION_GUIDE = "https://orbfrontend.github.io/Orb/features/fragment-conditions/";
+const CONDITION_TYPE_PROBLEM = "Condition must be text.";
+
+function _conditionRowHtml(d) {
+  const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
+  const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
+  return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+      <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="words > 240" value="${escAttr(script)}">
+        <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
+      <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
+      <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
+    </div>`;
+}
+
+function _setConditionProblem(problem) {
+  const el = document.getElementById("interactive-frag-condition-error");
+  if (!el) return;
+  el.textContent = problem;
+  el.style.display = problem ? "" : "none";
+}
+
+// Live check: the server's own validator, so the form and the save agree. A newer keystroke drops an older answer.
+let _conditionCheckTimer = null;
+let _conditionCheckSeq = 0;
+
+async function _conditionProblem(input, script) {
+  if (input.hasAttribute("data-malformed-condition")) return CONDITION_TYPE_PROBLEM;
+  if (!script) return "";
+  const { problem } = await api.post("/interactive-fragments/condition-check", { script });
+  return problem || "";
+}
+
+function _checkConditionSoon(input) {
+  clearTimeout(_conditionCheckTimer);
+  const seq = ++_conditionCheckSeq;
+  const script = input.value.trim();
+  if (!script || input.hasAttribute("data-malformed-condition")) {
+    _setConditionProblem(input.hasAttribute("data-malformed-condition") ? CONDITION_TYPE_PROBLEM : "");
+    return;
+  }
+  _conditionCheckTimer = setTimeout(async () => {
+    try {
+      const problem = await _conditionProblem(input, script);
+      if (seq === _conditionCheckSeq && input.isConnected) _setConditionProblem(problem);
+    } catch (_e) {
+      // Unreachable server: the save still checks it.
+    }
+  }, 300);
+}
+
+// Autocomplete over the names the server's parser accepts, fetched once.
+let _conditionVocab = null;
+let _conditionSuggest = { items: [], active: 0, start: 0, end: 0 };
+
+function _loadConditionVocab() {
+  _conditionVocab ||= api.get("/interactive-fragments/condition-vocabulary").catch(() => {
+    _conditionVocab = null;
+    return null;
+  });
+  return _conditionVocab;
+}
+
+function _insideQuotes(text) {
+  let open = "";
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (open) {
+      if (c === "\\") i++;
+      else if (c === open) open = "";
+    } else if (c === '"' || c === "'") open = c;
+  }
+  return !!open;
+}
+
+/** What the word at the caret could become, or null inside quotes or away from a name. */
+function _conditionCompletions(vocab, value, caret) {
+  const before = value.slice(0, caret);
+  if (_insideQuotes(before)) return null;
+  const m = /(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)?$/.exec(before);
+  if (!m || /[\w.]/.test(before[m.index - 1] || "")) return null;
+  const [, scope, partial = ""] = m;
+  let pool;
+  if (scope) {
+    if (!vocab.scopes.includes(scope)) return null;
+    pool = [...vocab.metrics.map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
+  } else {
+    if (!partial) return null;
+    pool = [
+      ...vocab.metrics.map((n) => [n, "metric"]),
+      ...vocab.functions.map((n) => [n, "function"]),
+      ...vocab.scopes.map((n) => [n, "text"]),
+      ...["and", "or", "not"].map((n) => [n, "keyword"]),
+    ];
+  }
+  const lower = partial.toLowerCase();
+  const items = pool.filter(([n]) => n.startsWith(lower)).map(([name, kind]) => ({ name, kind }));
+  const suffix = /^\w*/.exec(value.slice(caret))[0];
+  // A finished name needs no list, unless typing on would add to it.
+  if (
+    items.length === 1 &&
+    items[0].name === partial + suffix &&
+    items[0].kind !== "function" &&
+    items[0].kind !== "text"
+  )
+    return null;
+  return items.length ? { start: caret - partial.length, end: caret + suffix.length, items } : null;
+}
+
+function _hideConditionSuggest() {
+  const box = document.getElementById("interactive-frag-condition-suggest");
+  if (box) box.hidden = true;
+  _conditionSuggest.items = [];
+}
+
+function _renderConditionSuggest() {
+  const box = document.getElementById("interactive-frag-condition-suggest");
+  if (!box) return;
+  const { items, active } = _conditionSuggest;
+  box.querySelector(".cb-list").innerHTML = items
+    .map(
+      (it, i) =>
+        `<div class="cb-option${i === active ? " active" : ""}" data-condition-pick="${i}"><span class="cb-option-text">${esc(it.name)}</span><span style="color:var(--text-muted);font-size:11px">${esc(it.kind)}</span></div>`,
+    )
+    .join("");
+  box.hidden = !items.length;
+  box.querySelector(".cb-option.active")?.scrollIntoView({ block: "nearest" });
+}
+
+async function _suggestCondition(input) {
+  const vocab = await _loadConditionVocab();
+  if (!vocab || document.activeElement !== input) return _hideConditionSuggest();
+  const found = _conditionCompletions(vocab, input.value, input.selectionStart ?? input.value.length);
+  if (!found) return _hideConditionSuggest();
+  _conditionSuggest = { ...found, active: 0 };
+  _renderConditionSuggest();
+}
+
+function _acceptConditionSuggest(input, index) {
+  const it = _conditionSuggest.items[index];
+  if (!it) return;
+  const { start, end } = _conditionSuggest;
+  const rest = input.value.slice(end);
+  let insert = it.name;
+  let pos = start + insert.length;
+  if (it.kind === "function") {
+    const call = /^\s*\(/.exec(rest);
+    if (call) pos += call[0].length;
+    else {
+      insert += '("")';
+      pos += 2;
+    }
+  } else if (it.kind === "text") {
+    if (!rest.startsWith(".")) insert += ".";
+    pos++;
+  }
+  input.value = input.value.slice(0, start) + insert + rest;
+  input.removeAttribute("data-malformed-condition");
+  input.setSelectionRange(pos, pos);
+  _hideConditionSuggest();
+  _checkConditionSoon(input);
+  if (it.kind === "text") _suggestCondition(input);
+}
+
+document.addEventListener("input", (e) => {
+  if (!e.target.matches?.("[data-condition-script]")) return;
+  e.target.removeAttribute("data-malformed-condition");
+  _checkConditionSoon(e.target);
+  _suggestCondition(e.target);
+});
+
+document.addEventListener("focusout", (e) => {
+  if (e.target.matches?.("[data-condition-script]")) _hideConditionSuggest();
+});
+
+// Capture phase, so an open list takes Enter, Tab and Escape before the modal does.
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (!e.target.matches?.("[data-condition-script]") || !_conditionSuggest.items.length) return;
+    const n = _conditionSuggest.items.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      _conditionSuggest.active = (_conditionSuggest.active + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      _renderConditionSuggest();
+    } else if (e.key === "Enter" || e.key === "Tab") {
+      _acceptConditionSuggest(e.target, _conditionSuggest.active);
+    } else if (e.key === "Escape") {
+      _hideConditionSuggest();
+    } else {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+  },
+  true,
+);
+
+// mousedown, not click: the input keeps focus, so the list is still there to pick from.
+document.addEventListener("mousedown", (e) => {
+  const opt = e.target.closest?.("[data-condition-pick]");
+  if (!opt) return;
+  e.preventDefault();
+  const input = document.getElementById("interactive-frag-condition");
+  if (input) _acceptConditionSuggest(input, Number(opt.dataset.conditionPick));
+});
+
 function _gateRowHtml(d) {
   const hidden = (d.gate_question || "").trim() ? "" : "display:none";
   return `<div id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="field-row ifrag-gate-row">
-        <div class="field"><label for="interactive-frag-gate">Run only when (asks the Judge, the last 2 messages are context)</label>
+        <div class="field"><label for="interactive-frag-gate">Judge gate (yes/no question)</label>
           <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea></div>
         <div class="field field-narrow" id="interactive-frag-gate-history" style="${hidden}"><label for="interactive-frag-gate-replies">History</label>
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}" title="Previous replies to send to the Judge"></div>
       </div>
-      <div class="field-hint">Yes/no question for the Judge — empty = always run, even if the Judge is unavailable.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History = how many previous replies to send to the Judge.</span></div>
+      <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft — empty = always run.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History = how many earlier replies it also sees.</span></div>
       <div class="field-warning ifrag-gate-note" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
         No Judge endpoint is configured, so this fragment runs every turn.
       </div>
@@ -465,6 +671,8 @@ function updateInteractiveFragmentExample(fieldType) {
   if (descRow) descRow.style.display = isDecision ? "none" : "";
   const gateRow = document.getElementById("interactive-frag-gate-row");
   if (gateRow) gateRow.style.display = GATED_FIELD_TYPES.has(fieldType) ? "" : "none";
+  const conditionRow = document.getElementById("interactive-frag-condition-row");
+  if (conditionRow) conditionRow.style.display = EDITOR_LANE_FIELD_TYPES.has(fieldType) ? "" : "none";
   _repaintGateNote();
   _syncStateControls();
   const decisionSection = document.getElementById("decision-section");
@@ -603,6 +811,7 @@ function _interactiveFragFormHtml(d, lockId) {
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
       <label>Description <span id="interactive-frag-desc-hint" style="font-size:11px;color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
       <textarea id="interactive-frag-desc" rows="4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
+    ${_conditionRowHtml(d)}
     ${_gateRowHtml(d)}
     <div class="field-row" id="interactive-frag-required-row" style="${_requiredApplies(d.field_type, d.state_mode, d.state_update) ? "" : "display:none"}">
       <div class="field" style="align-self:flex-end;padding-bottom:4px">
@@ -621,6 +830,9 @@ function _interactiveFragFormHtml(d, lockId) {
 function _readInteractiveFragForm() {
   const fieldType = document.getElementById("interactive-frag-type").value;
   const gate = GATED_FIELD_TYPES.has(fieldType) ? document.getElementById("interactive-frag-gate").value.trim() : "";
+  const condition = EDITOR_LANE_FIELD_TYPES.has(fieldType)
+    ? document.getElementById("interactive-frag-condition").value.trim()
+    : "";
   const base = {
     id: document.getElementById("interactive-frag-id").value.trim(),
     label: document.getElementById("interactive-frag-label").value.trim(),
@@ -634,6 +846,7 @@ function _readInteractiveFragForm() {
     // Always sent, so a type change also clears a card fragment's stale gate.
     gate_question: gate,
     gate_replies: gate ? parseInt(document.getElementById("interactive-frag-gate-replies").value, 10) || 0 : 0,
+    gate_script: condition,
   };
   if (fieldType === "state") {
     base.state_mode = _stateSelectValue("mode");
@@ -670,6 +883,7 @@ function showInteractiveFragmentModal(fragId = null) {
     </div>`,
     { size: "wide" },
   );
+  if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
 }
 
 async function saveInteractiveFragment(editId) {
@@ -692,6 +906,7 @@ async function saveInteractiveFragment(editId) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
     if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
+    if (e.status === 422 && e.message.startsWith("Condition:")) _setConditionProblem(e.message.slice(10).trim());
     toast(e.message, true);
   }
 }
@@ -899,6 +1114,12 @@ function _wireCardFragModal(type, isEdit, fragId) {
       toast(validation.error, true);
       return;
     }
+    // Card fragments bypass the fragment routes, so the condition is checked here.
+    if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) {
+      const problem = await _conditionProblem($("interactive-frag-condition"), d.gate_script).catch((e) => e.message);
+      _setConditionProblem(problem);
+      if (problem) return;
+    }
     // Card decisions bypass fragment routes, so validate them before saving.
     if (d.field_type === "decision") {
       if (_showDecisionProblems(decisionDraftProblems())) return;
@@ -945,6 +1166,8 @@ function _showCardFragModal(type, kind, fragId, blank, formHtml) {
     { size: type === "interactive" ? "wide" : "" },
   );
   _wireCardFragModal(type, isEdit, fragId);
+  if (type === "interactive" && EDITOR_LANE_FIELD_TYPES.has(f?.field_type))
+    _checkConditionSoon($("interactive-frag-condition"));
 }
 
 export function showCardMoodFragmentModal(fragId = null) {

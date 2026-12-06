@@ -465,18 +465,20 @@ async def test_a_rebuilt_continue_under_private_reads_only_the_speakers_card(cli
     assert "ARIA PRIVATE" in system and "KAEL PRIVATE" not in system and "### Kael" in system
 
 
-_GUARDED = {
-    "enable_agent": True,
-    "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
-    "length_guard_enabled": True,
-    "length_guard_max_words": 5,
-}
+# The audit stays off, so each reply makes exactly one Editor call: the Length Guard's.
+_GUARDED = {"enable_agent": True, "enabled_tools": {"direct_scene": True, "editor_apply_patch": False}}
+
+
+async def _guard(client) -> None:
+    """Make every reply run the Editor: the seeded Length Guard, on with a tiny limit."""
+    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
 
 
 @pytest.mark.parametrize("mode", ["private", "shared", "swap"])
 async def test_the_editor_replays_the_exact_writer_input_in_every_mode(client, llm_mock, mode):
     """The Editor must extend the Writer's stack, never rebuild its own view of the cast."""
     await client.put("/api/settings", json=_GUARDED)
+    await _guard(client)
     conv, _ = await _two_card_group(client, context_mode=mode)
     llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Look around"]))
     llm_mock.enqueue_writer("word " * 60)
@@ -493,6 +495,7 @@ async def _dual_model_exchange(client, llm_mock, mode: str) -> None:
     """Put director/editor on their own endpoint, writer on the active one, and run a two-speaker exchange."""
     ep = await client.post_json("/api/endpoints", json={"url": "http://agent.local", "api_key": "k"})
     await client.put_checked("/api/settings", json={"agent_same_as_writer": False, "agent_endpoint_id": ep["id"], **_GUARDED})
+    await _guard(client)
     conv, _ = await _two_card_group(client, context_mode=mode)
     llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Notice the trail", "kael — Explain the ward"]))
     for _ in range(2):
@@ -919,6 +922,59 @@ async def test_group_regenerate_and_magic_rewrite_keep_target_speaker_and_parent
     assert rewritten["id"] not in (target_id, replacement["id"])
     assert rewritten["speaker_member_id"] == members[1]["id"]
     assert rewritten["content"] == "Rewritten"
+
+
+async def test_fragment_conditions_read_the_exchange_request_and_individual_branch_reply(client, llm_mock):
+    await update_settings({"enable_agent": 1})
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "branch_note",
+            "label": "Branch note",
+            "injection_label": "Branch note",
+            "description": "Add a note.",
+            "field_type": "feedback",
+            "gate_script": 'user.count("Question", "quietly") == 1 and prev.words == 1 and prev.starts_with("Second")',
+        },
+    )
+    conv, _ = await _group(client, "Aria", "Kael", "Mira", group_max_speakers=3)
+    cid = conv["id"]
+
+    def enqueue_feedback():
+        llm_mock.enqueue_feedback(
+            [{"type": "function", "function": {"name": "give_feedback", "arguments": {"branch_note": "Done."}}}]
+        )
+
+    def records(response):
+        return [
+            call["arguments"]
+            for event, data in _sse_events(response.text)
+            if event == "editor_done" and isinstance(data, dict)
+            for call in data["tool_calls"]
+            if call["name"] == "fragment_condition" and call["arguments"]["fragment_id"] == "branch_note"
+        ]
+
+    llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria", "kael", "mira"]))
+    llm_mock.enqueue_writer("First reply.")
+    llm_mock.enqueue_writer("Second.")
+    llm_mock.enqueue_writer("Third and final.")
+    enqueue_feedback()
+    response = await _send(client, cid, "Question")
+
+    assert [record["passed"] for record in records(response)] == [0, 0, 1]
+    target = (await get_messages(cid))[-1]["id"]
+    for action, payload in (("regenerate", {}), ("magic_rewrite", {"direction": "Speak quietly"})):
+        llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=[]))
+        llm_mock.enqueue_writer("Changed.")
+        enqueue_feedback()
+        response = await client.post_checked(f"/api/conversations/{cid}/messages/{target}/{action}", json=payload)
+        [record] = records(response)
+        assert record["passed"] == 1
+        assert record["values"] == {
+            'user.count("Question", "quietly")': "1",
+            "prev.words": "1",
+            'prev.starts_with("Second")': "true",
+        }
 
 
 async def test_pinned_speaker_still_gets_the_directors_cue(client, db, llm_mock):

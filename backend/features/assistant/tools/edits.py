@@ -207,6 +207,7 @@ _InteractiveFragmentEdit = _edit_args(
             "description",
             "injection_label",
             "gate_question",
+            "condition",
             "question",
             "situation",
             "outcome_meaning",
@@ -481,9 +482,9 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
     @tools.add(
         "confirm",
         _InteractiveFragmentEdit,
-        "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast "
-        "or rewrite fragment's gate_question; a decision's question, situation, or one outcome's meaning (what it means, for the "
-        "Judge) or guidance (what the story does on it).",
+        "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite or "
+        "feedback fragment's condition; a recast or rewrite fragment's gate_question; a decision's question, situation, or "
+        "one outcome's meaning (what it means, for the Judge) or guidance (what the story does on it).",
     )
     async def edit_interactive_fragment(args: Any) -> ToolOutput:
         fragment = await interactive_fragment_of(args.fragment_id)

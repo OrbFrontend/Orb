@@ -25,7 +25,14 @@ from .decisions import (
     with_outcome_text,
 )
 from .domain_types import CastMember, GroupContextMode, TurnCast
-from .fragment_stages import FRAGMENT_STAGES, REPLY_EDIT_FIELD_TYPES, FragmentStage, fragment_stage, is_director_fragment
+from .fragment_stages import (
+    EDITOR_FIELD_TYPES,
+    FRAGMENT_STAGES,
+    REPLY_EDIT_FIELD_TYPES,
+    FragmentStage,
+    fragment_stage,
+    is_director_fragment,
+)
 from .fragment_state import (
     DEFAULT_STATE_INJECT,
     DEFAULT_STATE_MAX_ENTRIES,

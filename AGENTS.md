@@ -57,10 +57,3 @@ Use the repository scripts from the project root:
 ./scripts/lint.sh
 ./scripts/tests.sh all
 ```
-
-## Change checklist
-
-1. Find the nearest architecture note, contract, or test before changing behavior.
-2. Keep imports within the layer rules and keep responsibilities separated.
-3. Update related contracts, schema files, migrations, and tests together. Save high-impact tests only.
-4. Format, lint, test, and inspect the diff before handing off.

@@ -1,4 +1,4 @@
-// Mirror analysis/text/lexical.py so summary edits use the same count as Length Guard.
+// Mirror analysis/text/lexical.py so summary edits use the same word count as fragment conditions.
 const CJK_UNITS = /[ぁ-ゖァ-ヺー-ヿ㐀-䶿一-鿿豈-﫿\u{20000}-\u{3134f}]/gu;
 // biome-ignore lint/suspicious/noControlCharactersInRegex: Python str.split() also treats U+001C through U+001F as whitespace.
 const WORD_RUNS = /[^\p{White_Space}\u001c-\u001f]+/gu;

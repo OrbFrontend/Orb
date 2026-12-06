@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
+from ....analysis import ConditionInputs
 from ....analysis.detectors.subject_fixation import confirm, nominate, presence_streaks
 from ....analysis.healing import heal_deletion
 from ....analysis.text.markup import narration_mask
@@ -22,8 +23,8 @@ from ....prompting.tool_schemas import EDITOR_FIND_REPLACE_CHOICE, EDITOR_REWRIT
 from ...subject_tags import TaggedReply, tag_text
 from ...timing import measure_step
 from ..judge import JudgeConfig
-from .gate import GATE_BUDGET_SECONDS, gate_question, judge_gate
-from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt
+from .gate import GATE_BUDGET_SECONDS, condition_gate, gate_question, judge_gate
+from .prompts import build_recast_prompt, build_rewrite_prompt, build_subject_fixation_prompt, with_condition
 from .rewrite import rewritten_text
 from .subject_repeats import repeat_scores
 
@@ -160,6 +161,8 @@ async def reply_edit_step(
     *,
     writer_request: Sequence[ChatMessage],
     effective_msg: str,
+    condition_user: str,
+    previous_reply: str,
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
     macros: Macros | None = None,
@@ -172,9 +175,10 @@ async def reply_edit_step(
     rewrite fragment. Each fragment edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
     kind changes.
 
-    A fragment with a gate question first asks the Judge about the draft as the earlier fragments left it, and is skipped on a
-    no. The gate may also show the Judge some of *recent_replies* (newest first). Every gate in the step shares one
-    ``GATE_BUDGET_SECONDS`` of Judge waiting.
+    A fragment with a condition first evaluates it on the draft as the earlier fragments left it, and is skipped when it does
+    not hold (or fails); ``{{condition}}`` in its description then stands for the script and the values it read. A fragment
+    with a gate question next asks the Judge about that draft, and is skipped on a no. The gate may also show the Judge some
+    of *recent_replies* (newest first). Every gate in the step shares one ``GATE_BUDGET_SECONDS`` of Judge waiting.
 
     A fragment whose call fails is reported as a ``failure`` event and skipped; the draft keeps the earlier fragments' edits and
     the later ones still run.
@@ -204,6 +208,15 @@ async def reply_edit_step(
             fragment_id=fragment["id"],
             stopped=lambda: client.is_aborted,
         ) as timing:
+            condition = ""
+            inputs = ConditionInputs(current, previous=previous_reply, user=condition_user)
+            if checked := condition_gate(fragment, inputs, macros=macros):
+                result, record, condition = checked
+                all_calls.append(record)
+                if not result.passed:
+                    timing["status"] = "skipped"
+                    logger.info("%s fragment %r skipped by its condition", kind.title(), fragment.get("id", ""))
+                    continue
             if gate_question(fragment):
                 started = time.monotonic()
                 try:
@@ -236,7 +249,7 @@ async def reply_edit_step(
                     base,
                     resp,
                     current,
-                    build_prompt(fragment, draft=current),
+                    build_prompt(with_condition(fragment, condition), draft=current),
                     settings,
                     writer_request=writer_request,
                     tool_choice=tool_choice,

@@ -36,11 +36,6 @@ def switch_summary(settings: Settings, host: WorkflowSwitches) -> dict[str, Any]
             name: _gated(switch.read(settings), switch.gate is None or _effective(switch.gate, table, settings))
             for name, switch in table.items()
         },
-        "length_guard_limits": {
-            "enforce": bool(settings.get("length_guard_enforce")),
-            "max_words": settings.get("length_guard_max_words"),
-            "max_paragraphs": settings.get("length_guard_max_paragraphs"),
-        },
         "prevent_prompt_overrides": bool(settings.get("prevent_prompt_overrides")),
         # The audit checks run only inside the Output Auditor, which runs only with the Agent on.
         "editor_audit_checks": checks,
@@ -87,7 +82,6 @@ def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
         "director": _Switch("Director", "enabled_tools", "agent", item="direct_scene"),
         "director_individual_fragments": _Switch("Individual fragment processing", "director_individual_fragments", "agent"),
         "output_auditor": _Switch("Output Auditor", "enabled_tools", "agent", item="editor_apply_patch"),
-        "length_guard": _Switch("Length Guard", "length_guard_enabled", "agent"),
         "agentic_lorebook": _Switch("Agentic Lorebook", "agentic_lorebook_enabled", "agent"),
         "workflows": _Switch("Secondary workflows", "workflows_globally_enabled", default=True),
     }
@@ -95,11 +89,6 @@ def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
         name = f"{workflow.display_name} workflow"
         table[f"workflow:{workflow.id}"] = _Switch(name, "workflow_enabled", "workflows", item=workflow.id, default=True)
     return table
-
-
-# "Editor" names the Editor pass, which the Output Auditor and the Length Guard each start. Turning it off turns both off;
-# turning it on turns on the Output Auditor alone, since the Length Guard is an optional limit the user sets separately.
-_EDITOR = ("output_auditor", "length_guard")
 
 
 def _effective(name: str, table: Mapping[str, _Switch], settings: Settings) -> bool:
@@ -112,7 +101,7 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
     tools = ToolSet()
 
     table = _switch_table(host)
-    toggle_names = ("editor", *table)
+    toggle_names = tuple(table)
     _ToggleArgs = create_model(
         "_ToggleArgs",
         __base__=ToolArguments,
@@ -120,50 +109,37 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
         enabled=(bool, Field(description="true to turn it on, false to turn it off.")),
     )
 
-    def state(name: str, settings: Settings) -> dict[str, bool] | bool:
-        return _gated(table[name].read(settings), _effective(name, table, settings))
-
     description = (
         "Turn one pipeline switch on or off, only when the user asks for it to change; read_settings shows whether one is "
         "on. "
-        "editor is the Editor pass: off turns off output_auditor and length_guard, on turns on output_auditor only. "
-        "agent is the master of the Director, Output Auditor, Length Guard, Agentic Lorebook, state updates, feedback, "
-        "recast and rewrite; workflows (secondary workflows) is the master of each workflow:<id>. A master that is off keeps "
-        "the switches under it from taking effect; it is reported, not changed. director_individual_fragments: the Director "
-        "fills each fragment in its own call. agentic_lorebook: the agent picks the lore entries to use."
+        "agent is the master of the Director, Output Auditor, Agentic Lorebook, state updates, feedback, recast and rewrite "
+        "(the Length Guard is a rewrite fragment); workflows (secondary workflows) is the master of each workflow:<id>. A "
+        "master that is off keeps the switches under it from taking effect; it is reported, not changed. "
+        "director_individual_fragments: the Director fills each fragment in its own call. agentic_lorebook: the agent picks "
+        "the lore entries to use."
     )
 
     @tools.add("write", _ToggleArgs, description, idempotent=True)
     async def set_pipeline_toggle(args: Any) -> ToolOutput:
-        editor, on = args.toggle == "editor", args.enabled
-        names = _EDITOR[: 1 if on else 2] if editor else (args.toggle,)
+        name, on = args.toggle, args.enabled
+        switch = table[name]
         before = await get_settings()
-        changed = [name for name in names if table[name].read(before) != on]
-        for name in changed:
-            await table[name].write(on, host)
-        after = await get_settings()
-        # The Editor reports both of its switches whichever way it was set, so turning it on cannot hide the Length Guard.
-        switches = {name: state(name, after) for name in (_EDITOR if editor else names)}
-        gates = [gate for gate in dict.fromkeys(table[name].gate for name in names) if gate is not None]
-        effective = any(_effective(name, table, after) for name in names)
-        blocked = [table[gate].label for gate in gates if on and not _effective(gate, table, after)]
-        label, wanted = "Editor" if editor else table[args.toggle].label, "on" if on else "off"
-        summary = f"Turned {label} {wanted}." if changed else f"{label} was already {wanted}."
-        if editor and on:
-            # On sets the Output Auditor alone; the Length Guard is a limit the user sets separately.
-            guard = "on" if table["length_guard"].read(after) else "off; it is set separately"
-            summary += f" The Output Auditor is on; the Length Guard stays {guard}."
-        if blocked and not effective:
-            summary += f" It has no effect while {', '.join(blocked)} is off."
-        data: dict[str, Any] = {"changed": changed, "switches": switches}
-        if editor and not on:
+        changed = switch.read(before) != on
+        if changed:
+            await switch.write(on, host)
+        after = await get_settings() if changed else before
+        master_on = switch.gate is None or _effective(switch.gate, table, after)
+        wanted = "on" if on else "off"
+        summary = f"Turned {switch.label} {wanted}." if changed else f"{switch.label} was already {wanted}."
+        data: dict[str, Any] = {"changed": [name] if changed else [], "switches": {name: _gated(switch.read(after), master_on)}}
+        if name == "output_auditor" and not on:
             data["note"] = "Recast, rewrite and feedback fragments can still run an Editor pass; they are set per fragment."
-        if blocked:
-            data["note_gates"] = (
-                f"{', '.join(blocked)} is off, so this has no effect yet. Tell the user; turn it on only if they ask."
-            )
-        keys = list(dict.fromkeys(table[name].key for name in changed))
+        if on and switch.gate and not master_on:
+            master = table[switch.gate].label
+            summary += f" It has no effect while {master} is off."
+            data["note_gates"] = f"{master} is off, so this has no effect yet. Tell the user; turn it on only if they ask."
+        keys = [switch.key] if changed else []
         committed = ({"kind": "settings", "keys": keys},) if keys else ()
-        return ToolOutput(data, summary, {"toggle": args.toggle, "keys": keys}, committed=committed)
+        return ToolOutput(data, summary, {"toggle": name, "keys": keys}, committed=committed)
 
     return tools

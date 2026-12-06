@@ -24,20 +24,19 @@ We essentially break the RP task into smaller, more focused tasks before the fin
 4. **Anti-slop**: Get rid of overused words, phrases, and patterns often seen in LLM outputs
 5. **Anti-repetition**: Detect various types of repetition from outputs and surgically fix them
 6. **Recast & Rewrite**: User-defined modifications or full rewrites after the Writer draft has been written
-7. **Length Guard**: Actively or passively protect from length degradation as context grows
-8. **Super-regenerate**: Normal regens may give samey outputs, ask for a different take (mileage varies)
-9. **Magic Rewrite**: Rewrite the target message in a user-defined direction
-10. **Compress History**: Summarize chat context and move it to a new conversation
-11. **Mobile-compatibility**: UI for mobile devices
-12. **TTS**: Easy Text-to-speech with a high quality built-in voice cloner
-13. **Library Tools**: Internet card downloader, auto-tagger, dupe finder, tailored card-generator that reads your chats
-14. **AI Feedback**: Give suggestions and commentary on what to do next, solving writer's block
-15. **Text Completion**: Advanced harness optimizations when an endpoint supports raw text completion
-16. **Assisted Document Mode**: A version of Mikupad where you don't need to worry about special tokens
-17. **Image Generation**: One-click image-gen workflow that's compatible with ComfyUI and several Cloud Providers, 
+7. **Super-regenerate**: Normal regens may give samey outputs, ask for a different take (mileage varies)
+8. **Magic Rewrite**: Rewrite the target message in a user-defined direction
+9. **Compress History**: Summarize chat context and move it to a new conversation
+10. **Mobile-compatibility**: UI for mobile devices
+11. **TTS**: Easy Text-to-speech with a high quality built-in voice cloner
+12. **Library Tools**: Internet card downloader, auto-tagger, dupe finder, tailored card-generator that reads your chats
+13. **AI Feedback**: Give suggestions and commentary on what to do next, solving writer's block
+14. **Text Completion**: Advanced harness optimizations when an endpoint supports raw text completion
+15. **Assisted Document Mode**: A version of Mikupad where you don't need to worry about special tokens
+16. **Image Generation**: One-click image-gen workflow that's compatible with ComfyUI and several Cloud Providers, 
 support reference images so you don't generate a different character every time
-18. **Dynamic Lorebooks**: Lorebook entries can be managed by agents, either write or read
-19. **Local ML Integration**: Prose humanizer and various classifiers that run entirely in CPU
+17. **Dynamic Lorebooks**: Lorebook entries can be managed by agents, either write or read
+18. **Local ML Integration**: Prose humanizer and various classifiers that run entirely in CPU
 
 ## Architecture
 

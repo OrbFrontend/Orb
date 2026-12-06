@@ -675,6 +675,8 @@ async def _generate_group_exchange(
             kv_tracker=setup.kv_tracker,
             schema_overrides=setup.schema_overrides,
             history=turn.history,
+            # Later speakers read the exchange request in history. A regenerated later speaker recovers its original request.
+            condition_user_message=user_message or decision_request,
             world_proposal=setup.world_proposal,
             sheet_update=turn.sheet_update,
             speaker=speaker,

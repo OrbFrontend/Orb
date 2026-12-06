@@ -117,7 +117,6 @@ CATEGORIES: tuple[ToolCategory, ...] = (
             {
                 "read_settings",
                 "set_pipeline_toggle",
-                "set_length_guard",
                 "add_banned_phrase",
                 "delete_banned_phrase",
             }

@@ -194,6 +194,7 @@ class _FragmentArgs(ToolArguments):
         "prompt_text",
         "negative_prompt",
         "gate_question",
+        "condition",
         "question",
         "situation",
         "outcome_meaning",

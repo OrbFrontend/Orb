@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from ....analysis import AuditReport, Target, build_targets, format_numbered_report, format_report, run_audit
+from ....analysis import AuditReport, ConditionInputs, Target, build_targets, format_numbered_report, format_report, run_audit
 from ....analysis.detectors.subject_fixation import HISTORY_WINDOW
 from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
@@ -36,8 +36,8 @@ from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_call
 from ....prompting.layout import replay_reply
 from ....prompting.tool_catalog import require_tool
 from ....prompting.tool_schemas import build_feedback_tool
-from .length_guard import LengthGuard, evaluate_length_guard
-from .prompts import EDITOR_RENUMBER_NOTICE, build_editor_prompt, editor_patches, patch_instructions
+from .gate import condition_gate
+from .prompts import EDITOR_RENUMBER_NOTICE, build_editor_prompt, editor_patches, patch_instructions, with_condition
 from .rewrite import rewritten_text
 
 logger = logging.getLogger(__name__)
@@ -151,7 +151,6 @@ async def editor_pass(
     settings: Settings,
     phrase_bank: list[PhraseGroup],
     audit_enabled: bool = True,
-    length_guard: LengthGuard | None = None,
     *,
     kv_tracker: KVCacheTracker | None = None,
     reasoning_on: bool,
@@ -164,6 +163,8 @@ async def editor_pass(
     macros: Macros | None = None,
     subject_history: Sequence[TaggedReply] | None = None,
     timing_entries: list[GenerationTimingRow] | None = None,
+    condition_user_message: str,
+    previous_reply: str = "",
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
 
@@ -179,42 +180,34 @@ async def editor_pass(
         writer_request if writer_request is not None else [{"role": "user", "content": effective_msg}]
     )
 
+    done: dict = {"type": "done", "draft": None, "debug": "", "elapsed": 0}
     if audit_enabled:
         yield {"type": "step", "step": "output_auditor"}
-    elif length_guard is not None:
-        yield {"type": "step", "step": "length_guard"}
-    done: dict = {"type": "done", "draft": None, "debug": "", "elapsed": 0}
-    async for ev in _editor_events(
-        timed_events(
-            _run_edit_loop(
-                client,
-                base,
-                effective_msg,
-                draft,
-                settings,
-                phrase_bank,
-                audit_enabled,
-                length_guard,
-                writer_request=writer_msg,
-                kv_tracker=kv_tracker,
-                reasoning_on=reasoning_on,
-                reasoning_prefill=reasoning_prefill,
-                audit_context_msgs=audit_context_msgs,
-            ),
-            timing_entries if audit_enabled or length_guard is not None else None,
-            "editor",
-            "Output Auditor / Length Guard"
-            if audit_enabled and length_guard is not None
-            else "Output Auditor"
-            if audit_enabled
-            else "Length Guard",
-            stopped=lambda: client.is_aborted,
-        )
-    ):
-        if ev["type"] == "done":
-            done = dict(ev)
-        else:
-            yield ev
+        async for ev in _editor_events(
+            timed_events(
+                _run_edit_loop(
+                    client,
+                    base,
+                    effective_msg,
+                    draft,
+                    settings,
+                    phrase_bank,
+                    writer_request=writer_msg,
+                    kv_tracker=kv_tracker,
+                    reasoning_on=reasoning_on,
+                    reasoning_prefill=reasoning_prefill,
+                    audit_context_msgs=audit_context_msgs,
+                ),
+                timing_entries,
+                "editor",
+                "Output Auditor",
+                stopped=lambda: client.is_aborted,
+            )
+        ):
+            if ev["type"] == "done":
+                done = dict(ev)
+            else:
+                yield ev
 
     # A None draft means "unchanged"; an empty string remains a meaningful edit result.
     final_text = draft if done["draft"] is None else done["draft"]
@@ -262,6 +255,8 @@ async def editor_pass(
                 reply_edit_fragments,
                 writer_request=writer_msg,
                 effective_msg=effective_msg,
+                condition_user=condition_user_message,
+                previous_reply=previous_reply,
                 judge_config=judge_config,
                 recent_replies=_baseline_window(base, audit_context_msgs),
                 macros=macros,
@@ -280,6 +275,13 @@ async def editor_pass(
                 yield ev
 
     done["feedback"] = {}
+    if feedback_fragments and final_text and not client.is_aborted:
+        # Conditions narrow the live view only; the tools blob offers every defined feedback fragment, so it stays cached.
+        feedback_fragments, records = _feedback_conditions(
+            feedback_fragments, ConditionInputs(final_text, previous=previous_reply, user=condition_user_message), macros=macros
+        )
+        if records:
+            done["tool_calls"] = [*(done.get("tool_calls") or []), *records]
     if feedback_fragments and final_text and not client.is_aborted:
         yield {"type": "step", "step": "feedback"}
         async for ev in _editor_events(
@@ -320,6 +322,28 @@ async def editor_pass(
     yield done
 
 
+def _feedback_conditions(
+    fragments: Sequence[Mapping[str, Any]],
+    inputs: ConditionInputs,
+    *,
+    macros: Macros | None,
+) -> tuple[list[Mapping[str, Any]], list[ParsedToolCall]]:
+    """The feedback fragments whose conditions hold on *draft*, each with ``{{condition}}`` filled, and the conditions'
+    Inspector records."""
+    live: list[Mapping[str, Any]] = []
+    records: list[ParsedToolCall] = []
+    for fragment in fragments:
+        condition = ""
+        if checked := condition_gate(fragment, inputs, macros=macros):
+            result, record, condition = checked
+            records.append(record)
+            if not result.passed:
+                logger.info("Feedback fragment %r skipped by its condition", fragment.get("id", ""))
+                continue
+        live.append(with_condition(fragment, condition))
+    return live, records
+
+
 async def _editor_events(events: AsyncIterator[Mapping[str, Any]]) -> AsyncIterator[Mapping[str, Any]]:
     """A sub-step's events as the editor pass relays them: reasoning on the editor channel, edits, failures, and its ``done``."""
     async for ev in events:
@@ -347,6 +371,7 @@ async def editor_stage(
     state: TurnState,
     *,
     settings: Settings,
+    condition_user_message: str,
     phrase_bank: list[PhraseGroup] | None,
     feedback_fragments: Sequence[Mapping[str, Any]],
     reply_edit_fragments: Sequence[Mapping[str, Any]] = (),
@@ -359,14 +384,14 @@ async def editor_stage(
 ) -> AsyncIterator[CoreTurnEvent]:
     """Gating + writer->editor boundary event + editor pass + event translation.
 
-    Decides whether the editor runs (``cfg.do_edit`` or feedback wanted, given a non-empty draft), emits the ``writer_done``
+    Decides whether the editor runs (the audit, reply edits or feedback wanted, given a non-empty draft), emits the ``writer_done``
     boundary, then runs :func:`editor_pass` and folds the results back into *state* (``resp_text``, ``reasoning_editor``,
     ``feedback_values``, ``latency``).
     """
     # The feedback step is an editor sub-step (it runs on the final text), not a top-level pass: it shares the editor's
     # reasoning channel and timing and surfaces only its user-facing note. It is gated on the Agent AND at least one enabled
     # feedback-type fragment, so the extra LLM call is fully opt-in. Because feedback is folded in here, we still enter the
-    # editor pass (with audit/guard editing disabled) when only fragment work is wanted.
+    # editor pass (with audit editing disabled) when only fragment work is wanted.
     feedback_needed = feedback_active(feedback_fragments, agent_on=cfg.agent_on)
     # Cooldowns of the fragments that fire here; the caller has already dropped the resting ones.
     cooldowns = {
@@ -374,17 +399,17 @@ async def editor_stage(
         for fragment in (*feedback_fragments, *reply_edit_fragments)
     }
     reply_edits_needed = reply_edits_active(reply_edit_fragments, agent_on=cfg.agent_on)
-    editor_will_run = bool(state.resp_text and (cfg.do_edit or reply_edits_needed or feedback_needed))
+    editor_will_run = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
 
     # writer_done says whether an Editor sub-step follows; each sub-step emits its own step_start.
     yield {"event": "writer_done", "data": {"editor_will_run": editor_will_run}}
 
     if editor_will_run:
         logger.info(
-            "Editor pass starting (draft=%d chars, phrase_bank=%d groups, edit=%s, reply_edits=%s, feedback=%s)",
+            "Editor pass starting (draft=%d chars, phrase_bank=%d groups, audit=%s, reply_edits=%s, feedback=%s)",
             len(state.resp_text),
             len(phrase_bank) if phrase_bank else 0,
-            cfg.do_edit,
+            cfg.audit_enabled,
             reply_edits_needed,
             feedback_needed,
         )
@@ -396,6 +421,7 @@ async def editor_stage(
         if editor_audit_history is not None:
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
+        previous_reply = next((m["content"] for m in reversed(history or ()) if m.get("role") == "assistant"), "")
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:
@@ -413,10 +439,7 @@ async def editor_stage(
                 state.resp_text,
                 settings,
                 phrase_bank or [],
-                # do_edit == (audit_enabled or length_guard is not None), so in the feedback-only path (do_edit False) both are
-                # already inert -- pass them straight through and let the edit loop no-op.
                 cfg.audit_enabled,
-                cfg.length_guard,
                 kv_tracker=kv_tracker,
                 reasoning_on=cfg.editor_reasoning_on,
                 reasoning_prefill=cfg.editor_reasoning_prefill,
@@ -428,6 +451,8 @@ async def editor_stage(
                 macros=macros,
                 subject_history=subject_history,
                 timing_entries=state.latency_breakdown,
+                condition_user_message=condition_user_message,
+                previous_reply=previous_reply,
             ),
             during="editor",
             note="Editor pass failed; keeping the draft it had reached",
@@ -469,8 +494,8 @@ async def editor_stage(
         yield latency_event(state)
     else:
         logger.info(
-            "Editor pass skipped (do_edit=%s, reply_edits=%s, feedback=%s, draft=%d chars)",
-            cfg.do_edit,
+            "Editor pass skipped (audit=%s, reply_edits=%s, feedback=%s, draft=%d chars)",
+            cfg.audit_enabled,
             reply_edits_needed,
             feedback_needed,
             len(state.resp_text),
@@ -484,8 +509,6 @@ async def _run_edit_loop(
     draft: str,
     settings: Settings,
     phrase_bank: list[PhraseGroup],
-    audit_enabled: bool,
-    length_guard: LengthGuard | None,
     *,
     writer_request: Sequence[ChatMessage],
     kv_tracker: KVCacheTracker | None = None,
@@ -493,7 +516,7 @@ async def _run_edit_loop(
     reasoning_prefill: str = "",
     audit_context_msgs: list[str] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
-    """Run the edit loop with optional audit and length guard.
+    """Run the audit edit loop.
 
     Yield reasoning, whole draft_update snapshots after mutations, failure on a failed iteration, then done with the final
     draft/debug/elapsed. Stopped turns retain completed draft updates. *writer_request* is the Writer's exact messages after history,
@@ -506,13 +529,8 @@ async def _run_edit_loop(
     # mid-loop would bust the KV cache every iteration. Which single tool the model must call is steered entirely by tool_choice
     # (see _pick_tool_choice, recomputed each iteration) while base.tools stays byte-identical throughout. A forced call can
     # only name a tool that blob already carries, so a rewrite needs ``editor_rewrite`` there. The blob offers it whenever the
-    # Agent is on, so an over-long draft (with the Length Guard on) or structural repetition (with the audit on) can each ask
-    # for a whole-draft rewrite without the other.
+    # Agent is on, so structural repetition can ask for a whole-draft rewrite.
     can_rewrite = any(schema["function"]["name"] == "editor_rewrite" for schema in base.tools)
-    lg_triggered, lg_instruction, lg_word_count = evaluate_length_guard(draft, length_guard)
-    if lg_triggered and not can_rewrite:
-        logger.warning("Editor: length guard triggered, but the tools blob has no editor_rewrite to force; skipping it")
-        lg_triggered = False
 
     loop = _EditLoop(
         client=client,
@@ -520,22 +538,16 @@ async def _run_edit_loop(
         phrase_bank=phrase_bank,
         effective_msg=effective_msg,
         draft=draft,
-        audit_enabled=audit_enabled,
         reasoning_on=reasoning_on,
         params={**extract_hyperparams(settings, lane="agent"), **reasoning_cfg(reasoning_on, reasoning_prefill)},
         kv_tracker=kv_tracker,
         audit_toggles=settings.get("editor_audit_toggles") or None,
         # audit_context_msgs lets callers override which messages are used, so that super-regenerate doesn't compare the new
         # draft against the message it replaced.
-        assistant_messages=_baseline_window(base, audit_context_msgs) if audit_enabled else [],
+        assistant_messages=_baseline_window(base, audit_context_msgs),
         can_rewrite=can_rewrite,
-        length_guard_triggered=lg_triggered,
-        length_guard_instruction=lg_instruction,
     )
     await loop.initial_audit()
-    if lg_triggered and length_guard is not None:  # 2nd clause narrows None for the type checker
-        logger.info("Editor: length guard triggered (word_count=%d > max_words=%d)", lg_word_count, length_guard["max_words"])
-        loop.debug_parts.append(f"Length guard triggered: {lg_word_count} words (max {length_guard['max_words']})")
 
     if skip := loop.skip_reason():
         logger.info("Editor: %s, skipping LLM loop", skip)
@@ -576,7 +588,6 @@ class _EditLoop:
     phrase_bank: list[PhraseGroup]
     effective_msg: str
     draft: str
-    audit_enabled: bool
     # Thinking models get each iteration replayed as structured tool-use/tool-result turns (role=tool); non-thinking models a
     # flat recap that swaps the draft and request in place.
     reasoning_on: bool
@@ -587,8 +598,6 @@ class _EditLoop:
     audit_toggles: dict | None
     assistant_messages: list[str]
     can_rewrite: bool
-    length_guard_triggered: bool
-    length_guard_instruction: str
     report: AuditReport = field(default_factory=AuditReport.clean)
     targets: list[Target] = field(default_factory=list)
     rewrite: bool = False
@@ -604,31 +613,15 @@ class _EditLoop:
     debug_parts: list[str] = field(default_factory=list)
 
     async def audit(self) -> None:
-        """Audit the draft (a clean report when auditing is off), then re-decide the rewrite and render the next request."""
-        if self.audit_enabled:
-            self.report, self.targets = await _run_contextual_audit(
-                self.draft, self.phrase_bank, self.assistant_messages, self.audit_toggles, self.effective_msg
-            )
-        else:
-            self.report, self.targets = AuditReport.clean(), []
-        self.rewrite = _rewrite_due(
-            self.report, length_guard_triggered=self.length_guard_triggered, can_rewrite=self.can_rewrite
+        """Audit the draft, then re-decide the rewrite and render the next request."""
+        self.report, self.targets = await _run_contextual_audit(
+            self.draft, self.phrase_bank, self.assistant_messages, self.audit_toggles, self.effective_msg
         )
-        self.request = _build_editor_request(
-            self.report,
-            self.targets,
-            audit_enabled=self.audit_enabled,
-            rewrite=self.rewrite,
-            length_guard_triggered=self.length_guard_triggered,
-            length_guard_instruction=self.length_guard_instruction,
-        )
+        self.rewrite = _rewrite_due(self.report, can_rewrite=self.can_rewrite)
+        self.request = _build_editor_request(self.report, self.targets, rewrite=self.rewrite)
 
     async def initial_audit(self) -> None:
         """Audit the Writer's draft and record the report in the debug log."""
-        if not self.audit_enabled:
-            logger.info("Editor: audit disabled, skipping scanners")
-            await self.audit()
-            return
         logger.info(
             "Editor: audit on draft (%d chars), %d previous messages, %d phrase groups",
             len(self.draft),
@@ -641,8 +634,8 @@ class _EditLoop:
 
     def skip_reason(self) -> str:
         """Why the loop has nothing to ask the model, or ``""`` when it does."""
-        if self.report.is_clean and not self.length_guard_triggered:
-            return "audit clean and no length guard"
+        if self.report.is_clean:
+            return "audit clean"
         if not self.base.tools:
             return "no editor tools applicable"
         if not self.targets and not self.rewrite:
@@ -684,7 +677,7 @@ class _EditLoop:
                     resp,
                     label="editor",
                     trailing=self.trailing,
-                    tool_choice=_pick_tool_choice(self.rewrite, self.audit_enabled),
+                    tool_choice=_pick_tool_choice(self.rewrite),
                     kv_tracker=self.kv_tracker,
                     **self.params,
                 ):
@@ -698,8 +691,7 @@ class _EditLoop:
             except Exception as e:
                 logger.error("Editor iteration %d failed: %s", n, e, exc_info=True)
                 self.debug_parts.append(f"Iteration {n} error: {e}")
-                during = "output_auditor" if self.audit_enabled else "length_guard"
-                yield {"type": "failure", "during": during, "label": "", "error": e}
+                yield {"type": "failure", "during": "output_auditor", "label": "", "error": e}
                 return
         logger.warning(
             "Editor: hit max iterations (%d) with %d issues remaining", MAX_EDITOR_ITERATIONS, self.report.total_issues
@@ -738,7 +730,6 @@ class _EditLoop:
             return None
         pre_len = len(self.draft)
         self.draft = rewritten
-        self.length_guard_triggered = False
         logger.info("Editor iteration %d: rewrite applied, draft %d→%d chars", n, pre_len, len(rewritten))
         self.debug_parts.append(f"Iteration {n}: rewrite applied ({pre_len}→{len(rewritten)} chars)")
         return partial(self._after_rewrite, resp)
@@ -759,8 +750,7 @@ class _EditLoop:
 
     async def _after_rewrite(self, resp: CompletionMessage) -> bool:
         await self.audit()
-        if self.audit_enabled:
-            self.debug_parts.append(f"Post-rewrite audit ({self.report.total_issues} issues):\n{self.request.report_text}")
+        self.debug_parts.append(f"Post-rewrite audit ({self.report.total_issues} issues):\n{self.request.report_text}")
         if self.report.is_clean or self._none_addressable():
             return False
         self._queue(resp, [])
@@ -772,11 +762,7 @@ class _EditLoop:
         self.debug_parts.append(f"Post-iteration {n} audit ({self.report.total_issues} issues):\n{self.request.report_text}")
         explain_rejection = self._explain_rejection(errors, n)
         if self.report.is_clean and not explain_rejection:
-            if not self.length_guard_triggered:
-                return False
-            # Audit clean but length guard still pending: next iteration's tool_choice forces editor_rewrite
-            # (length_guard_triggered is still True). The schema blob is left untouched so the KV cache survives the hand-off.
-            logger.info("Editor: audit clean, length guard still pending — queuing rewrite")
+            return False
         if self._none_addressable():
             return False
         if self.report.total_issues >= self.prev_issues and not explain_rejection:
@@ -859,34 +845,22 @@ def _structural_rewrite_needed(report: AuditReport) -> bool:
     return report.structural_repetition_result is not None and report.structural_repetition_result.is_repetitive
 
 
-def _rewrite_due(report: AuditReport, *, length_guard_triggered: bool, can_rewrite: bool) -> bool:
+def _rewrite_due(report: AuditReport, *, can_rewrite: bool) -> bool:
     """Whether this iteration forces ``editor_rewrite`` instead of patching.
 
-    Only findings with no span to patch call for a whole-draft rewrite: an over-long draft, or structural repetition. Either
-    needs *can_rewrite*, the shared tools blob carrying ``editor_rewrite``: forcing a tool the request does not carry gets prose
-    back, never a call. A finding that resolved to no target is not one of them; with nothing else addressable the loop stops.
+    Only a finding with no span to patch calls for a whole-draft rewrite: structural repetition. It needs *can_rewrite*, the
+    shared tools blob carrying ``editor_rewrite``: forcing a tool the request does not carry gets prose back, never a call. A
+    finding that resolved to no target is not one of them; with nothing else addressable the loop stops.
     """
-    return can_rewrite and (length_guard_triggered or _structural_rewrite_needed(report))
+    return can_rewrite and _structural_rewrite_needed(report)
 
 
-def _pick_tool_choice(rewrite: bool, audit_enabled: bool):
+def _pick_tool_choice(rewrite: bool):
     """Return the ``tool_choice`` value for the editor LLM call."""
-    if rewrite:
-        return require_tool("editor_rewrite")["choice"]
-    if audit_enabled:
-        return require_tool("editor_apply_patch")["choice"]
-    return "auto"
+    return require_tool("editor_rewrite" if rewrite else "editor_apply_patch")["choice"]
 
 
-def _build_editor_request(
-    report: AuditReport,
-    targets: Sequence[Target],
-    *,
-    audit_enabled: bool,
-    rewrite: bool,
-    length_guard_triggered: bool,
-    length_guard_instruction: str,
-) -> _Request:
+def _build_editor_request(report: AuditReport, targets: Sequence[Target], *, rewrite: bool) -> _Request:
     """The prompt and report for one editor iteration, rendered in lockstep.
 
     Kept as one call because the prompt's patch/rewrite branch and the report's rendering must agree. The report is numbered
@@ -896,19 +870,13 @@ def _build_editor_request(
     is :func:`_rewrite_due` for this report.
     """
     report_text = format_report(report) if rewrite else format_numbered_report(targets)
-    has_issues = audit_enabled and not report.is_clean
+    has_issues = not report.is_clean
     structural = rewrite and _structural_rewrite_needed(report)
     categories = frozenset(category for target in targets for category in target.categories)
     prompt = build_editor_prompt(
-        has_issues,
-        report_text,
-        length_guard_triggered,
-        length_guard_instruction,
-        structural_rewrite=structural,
-        patchable=bool(targets),
-        patch_categories=categories,
+        has_issues, report_text, structural_rewrite=structural, patchable=bool(targets), patch_categories=categories
     )
-    patching = editor_patches(has_issues, length_guard_triggered, structural, bool(targets))
+    patching = editor_patches(has_issues, structural, bool(targets))
     return _Request(prompt, report_text, categories if patching else None)
 
 

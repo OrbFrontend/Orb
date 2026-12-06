@@ -33,7 +33,7 @@ async def _live(client) -> dict:
     endpoint = await client.get_json(f"/api/endpoints/{settings['active_endpoint_id']}")
     fragments = {f["id"]: f["enabled"] for f in await client.get_json("/api/fragments")}
     return {
-        "max_words": settings["length_guard_max_words"],
+        "instructions": settings["assistant_instructions"],
         "direct_scene": settings["enabled_tools"].get("direct_scene"),
         "writer_endpoint": settings["active_endpoint_id"],
         "writer_config": endpoint["active_model_config_id"],
@@ -55,7 +55,7 @@ async def test_switching_round_trips_each_profile_and_skips_a_deleted_lane(clien
         "writer_endpoint"
     ]
 
-    # Under A: change the length guard, a tool, the writer model config and a fragment.
+    # Under A: change the assistant's instructions, a tool, the writer model config and a fragment.
     fragment = next(iter(baseline["fragments"]))
     config = await client.post_json(
         f"/api/endpoints/{baseline['writer_endpoint']}/models", json={"model_name": "a-model", "role": "writer"}
@@ -64,7 +64,7 @@ async def test_switching_round_trips_each_profile_and_skips_a_deleted_lane(clien
     await client.put_checked(
         "/api/settings",
         json={
-            "length_guard_max_words": baseline["max_words"] + 77,
+            "assistant_instructions": baseline["instructions"] + " Be brief.",
             "enabled_tools": {"direct_scene": not baseline["direct_scene"]},
         },
     )
@@ -249,11 +249,10 @@ async def test_profiles_do_not_switch_while_a_generation_runs_nor_a_generation_b
 async def test_a_switch_that_fails_partway_leaves_both_profiles_and_the_live_rows_as_they_were(client, monkeypatch):
     a_id = (await client.get_json("/api/profiles"))["active_id"]
     b_id = (await client.post_json("/api/profiles", json={"name": "B"}))["id"]
-    words = (await client.get_json("/api/settings"))["length_guard_max_words"]
     await client.put_checked("/api/profiles/active", json={"id": b_id})
-    await client.put_checked("/api/settings", json={"length_guard_max_words": words + 9})
+    await client.put_checked("/api/settings", json={"assistant_instructions": "In B."})
     await client.put_checked("/api/profiles/active", json={"id": a_id})
-    await client.put_checked("/api/settings", json={"length_guard_max_words": words + 1})
+    await client.put_checked("/api/settings", json={"assistant_instructions": "In A."})
     saved_a = await get_profile(a_id)
 
     async def fail(*_args):
@@ -265,9 +264,9 @@ async def test_a_switch_that_fails_partway_leaves_both_profiles_and_the_live_row
         await client.put("/api/profiles/active", json={"id": b_id})
 
     settings = await client.get_json("/api/settings")
-    assert (settings["active_profile_id"], settings["length_guard_max_words"]) == (a_id, words + 1)
+    assert (settings["active_profile_id"], settings["assistant_instructions"]) == (a_id, "In A.")
     assert await get_profile(a_id) == saved_a
-    assert (await client.put_json("/api/profiles/active", json={"id": b_id}))["length_guard_max_words"] == words + 9
+    assert (await client.put_json("/api/profiles/active", json={"id": b_id}))["assistant_instructions"] == "In B."
 
 
 async def test_a_switch_runs_the_runtime_effects_of_what_it_changed(client, monkeypatch):
@@ -294,20 +293,19 @@ async def test_a_profile_fragments_backup_comes_back_on_its_profile_or_a_new_one
     b_id = (await client.post_json("/api/profiles", json={"name": "B", "copy_from": a_id}))["id"]
     fid = (await client.get_json("/api/fragments"))[0]["id"]
     original = await _label(client, fid)
-    words = (await client.get_json("/api/settings"))["length_guard_max_words"]
     name = (await client.post_json("/api/backups/export", json={"domains": [], "profiles": {a_id: ["fragments"]}}))["name"]
     [entry] = [e for e in await client.get_json("/api/backups") if e["name"] == name]
     assert entry["included_domains"] == [] and entry["profiles"] == [{"id": a_id, "name": "Default", "parts": ["fragments"]}]
 
     await client.put_checked(f"/api/fragments/{fid}", json={"label": "Edited in A"})
-    await client.put_checked("/api/settings", json={"length_guard_max_words": words + 5})
+    await client.put_checked("/api/settings", json={"assistant_instructions": "Kept."})
     await client.put_checked("/api/profiles/active", json={"id": b_id})
     await client.put_checked(f"/api/fragments/{fid}", json={"label": "Edited in B"})
     await client.put_checked("/api/profiles/active", json={"id": a_id})
 
     await client.post_checked(f"/api/backups/{name}/apply", json={})
     assert await _label(client, fid) == original
-    assert (await client.get_json("/api/settings"))["length_guard_max_words"] == words + 5
+    assert (await client.get_json("/api/settings"))["assistant_instructions"] == "Kept."
     await client.put_checked("/api/profiles/active", json={"id": b_id})
     assert await _label(client, fid) == "Edited in B"
 
@@ -388,7 +386,8 @@ def _as_file_before_profiles(path) -> None:
         conn.execute("DELETE FROM profiles")
         conn.execute("ALTER TABLE profiles RENAME TO prompt_layouts")
         conn.execute("ALTER TABLE settings RENAME COLUMN active_profile_id TO active_prompt_layout_id")
-        conn.execute("DELETE FROM schema_migrations WHERE id = '0101_profiles'")
+        # 0101 rebuilds the library tables in its own shape, so the later migrations that extend them run again too.
+        conn.execute("DELETE FROM schema_migrations WHERE id IN ('0101_profiles', '0105_fragment_conditions')")
         conn.execute("DROP TABLE orb_preset_meta")
         conn.execute(
             "CREATE TABLE orb_preset_meta (id INTEGER PRIMARY KEY CHECK (id = 1), included_domains TEXT NOT NULL,"

@@ -138,7 +138,7 @@ The Agent's own tools follow the same rule. Whenever the Agent is on, the blob
 offers `direct_scene`, `editor_apply_patch`, `editor_rewrite`, and
 `editor_find_replace`, and
 `select_lorebook` whenever Agentic Lorebook is enabled. The Director toggle,
-the output auditor toggle, the length guard, and whether any entry is pickable
+the output auditor toggle, and whether any entry is pickable
 gate the passes through `PipelineConfig.active_tools` and the lorebook turn;
 they never change the schemas. `PipelineConfig.enabled_tools` is the offered
 map that workflow calls rebuild the blob from.
@@ -146,6 +146,11 @@ map that workflow calls rebuild the blob from.
 Fragment cooldowns follow the same rule as the speaking-plan roster: their
 volatile availability is stated in the trailing Director prompt and enforced
 server-side, never by changing the tool schema.
+
+[Fragment conditions](../features/fragment-conditions.md) do too. A feedback
+fragment whose condition fails leaves only the feedback call's trailing live
+view; a recast or rewrite fragment whose condition fails makes no call. What
+`{{condition}}` stands for is filled into the trailing fragment request.
 
 Enabling or disabling a fragment follows it too. `direct_scene`,
 `give_feedback`, and `update_state` are built from every fragment the user and

@@ -187,8 +187,6 @@ const NUMBER_SETTINGS = {
   min_p: [0, 1, "Min P"],
   top_k: [0, Infinity, "Top K", true],
   repetition_penalty: [1, 2, "Repetition penalty"],
-  length_guard_max_words: [50, Infinity, "Max words", true],
-  length_guard_max_paragraphs: [1, Infinity, "Max paragraphs", true],
 };
 
 function boundedNumber(value, min, max, label, integer = false) {

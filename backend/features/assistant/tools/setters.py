@@ -1,4 +1,4 @@
-"""The assistant's setters: a lore entry's switches and keywords, a world's name and flags, the Length Guard's bounds, and the
+"""The assistant's setters: a lore entry's switches and keywords, a world's name and flags, the active persona, and the
 phrase bank.
 
 Each goes through its resource's own schema and writer and writes only what differs from what is stored. A setter names the
@@ -30,9 +30,6 @@ _KEYWORD_CHARS = 100
 _KEYWORDS = 20
 _PHRASE_CHARS = 200
 _VARIANTS = 10
-# The bounds the Length Guard's own fields keep.
-WORDS_RANGE = (50, 4000)
-PARAGRAPHS_RANGE = (1, 20)
 
 # A flag a setter may leave as it is (None), turn on or turn off.
 Switch = bool | None
@@ -86,33 +83,6 @@ class _WorldSet(ToolArguments):
         default=None,
         description=f"Dynamic Worlds, where chats propose lore changes for review: {_SWITCH}",
     )
-
-
-class _LengthGuardSet(ToolArguments):
-    max_words: int = Field(
-        default=0, ge=0, description=f"Most words in a reply, {WORDS_RANGE[0]} to {WORDS_RANGE[1]}; 0 leaves it as it is."
-    )
-    max_paragraphs: int = Field(
-        default=0,
-        ge=0,
-        description=f"Most paragraphs in a reply, {PARAGRAPHS_RANGE[0]} to {PARAGRAPHS_RANGE[1]}; 0 leaves it as it is.",
-    )
-
-    @field_validator("max_words")
-    @classmethod
-    def _words(cls, value: int) -> int:
-        return _bounded(value, WORDS_RANGE)
-
-    @field_validator("max_paragraphs")
-    @classmethod
-    def _paragraphs(cls, value: int) -> int:
-        return _bounded(value, PARAGRAPHS_RANGE)
-
-
-def _bounded(value: int, bounds: tuple[int, int]) -> int:
-    if value and not bounds[0] <= value <= bounds[1]:
-        raise ValueError(f"must be 0 or from {bounds[0]} to {bounds[1]}")
-    return value
 
 
 class _PhraseAdd(ToolArguments):
@@ -230,43 +200,6 @@ def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
         ]
         return ToolOutput(
             data, f"Set world {quoted(world['name'])}: {'; '.join(said)}.", ids, committed=({"kind": "world", **ids},)
-        )
-
-    @tools.add(
-        "write",
-        _LengthGuardSet,
-        "Set the Length Guard's limits on a reply's words or paragraphs. It does not turn the Length Guard on or off; "
-        "set_pipeline_toggle does.",
-        idempotent=True,
-    )
-    async def set_length_guard(args: _LengthGuardSet) -> ToolOutput:
-        wanted = {
-            **({"length_guard_max_words": args.max_words} if args.max_words else {}),
-            **({"length_guard_max_paragraphs": args.max_paragraphs} if args.max_paragraphs else {}),
-        }
-        if not wanted:
-            raise ToolFailure("Name max_words or max_paragraphs; nothing was asked to change.")
-        before = await get_settings()
-        changes = {key: value for key, value in wanted.items() if before.get(key) != value}
-        if changes:
-            # The settings route's own writer: these columns only, so a concurrent change to any other key is untouched.
-            await update_settings(changes)
-        switches = switch_summary(await get_settings(), host)
-        guard = switches["length_guard_limits"]
-        data: dict[str, object] = {
-            "limits": {"max_words": guard["max_words"], "max_paragraphs": guard["max_paragraphs"]},
-            "changed": sorted(changes),
-        }
-        if switches["length_guard"] is not True:
-            data["note"] = "The Length Guard is not in effect, so these limits apply only once it is on."
-        limits = f"{guard['max_words']} words, {guard['max_paragraphs']} paragraphs"
-        if not changes:
-            return ToolOutput(data, f"The Length Guard already allows {limits}; nothing changed.")
-        return ToolOutput(
-            data,
-            f"Set the Length Guard to at most {limits}.",
-            {"keys": sorted(changes)},
-            committed=({"kind": "settings", "keys": sorted(changes)},),
         )
 
     @tools.add(

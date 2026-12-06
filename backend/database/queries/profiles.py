@@ -25,10 +25,6 @@ from .prompt_layouts import get_prompt_blocks, insert_layout_blocks, layout_bloc
 PROFILE_SETTINGS: tuple[str, ...] = (
     "enable_agent",
     "enabled_tools",
-    "length_guard_enabled",
-    "length_guard_enforce",
-    "length_guard_max_words",
-    "length_guard_max_paragraphs",
     "agentic_lorebook_enabled",
     "lorebook_recursive_scan",
     "director_individual_fragments",
@@ -396,13 +392,14 @@ def seed_library_statements(profile_id: str, parts: Collection[str] = SEEDED_PAR
                 )
             )
         columns = ("id", "label", "description", "field_type", "required", "enabled", "injection_label", "sort_order")
+        columns += ("gate_script",)
         columns += DECISION_COLUMNS + STATE_COLUMNS
         sql = (
             f"INSERT INTO interactive_fragments (profile_id, {', '.join(columns)}) "  # nosec B608 -- fixed columns
             f"VALUES (?, {', '.join('?' * len(columns))})"
         )
         for seed in SEED_INTERACTIVE_FRAGMENTS:
-            row = {"description": "", "enabled": True, **seed}
+            row = {"description": "", "enabled": True, "gate_script": "", **seed}
             values = [row.get(column) for column in columns]
             params = (profile_id, *(json.dumps(v, ensure_ascii=False) if isinstance(v, (dict, list)) else v for v in values))
             statements.append((sql, params))

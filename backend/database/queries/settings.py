@@ -13,6 +13,8 @@ from ..seeds import DEFAULT_CONNECTION, DEFAULT_SETTINGS
 # connection and no model, so a turn fails at the client instead of reaching a server nobody selected, and the default
 # connection's samplers.
 _UNSELECTED_CONNECTION: ConnectionSettings = {**DEFAULT_CONNECTION, "endpoint_url": "", "api_key": "", "model_name": ""}
+# Columns schema.py keeps for the migration chain only; they are not settings.
+_RETIRED_COLUMNS = ("length_guard_max_words", "length_guard_max_paragraphs", "length_guard_enabled", "length_guard_enforce")
 
 
 async def get_settings() -> Settings:
@@ -50,6 +52,8 @@ async def get_settings() -> Settings:
         s["local_ml_config"] = json.loads(s.get("local_ml_config") or "{}")
         # Card-site session tokens stay out of the settings payload; get_card_source_auth() is their only reader.
         s.pop("card_source_auth", None)
+        for column in _RETIRED_COLUMNS:
+            s.pop(column, None)
         # The active endpoint supplies the connection, and its active model config the model and hyperparameters.
         s.update(_UNSELECTED_CONNECTION)
         active_ep_id = s.get("active_endpoint_id")
@@ -238,10 +242,6 @@ async def update_settings(data: dict) -> Settings:
             "user_description",
             "enabled_tools",
             "enable_agent",
-            "length_guard_max_words",
-            "length_guard_max_paragraphs",
-            "length_guard_enabled",
-            "length_guard_enforce",
             "agentic_lorebook_enabled",
             "lorebook_recursive_scan",
             "reasoning_enabled_passes",

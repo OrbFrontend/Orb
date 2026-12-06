@@ -6,9 +6,10 @@ small exact patches would be fragile. For small, local changes, a
 [recast fragment](recast-fragments.md) is cheaper and leaves the rest of the
 reply untouched.
 
-Orb ships one, **Trim**, disabled: it combines wordy phrases into fewer, more
-impactful words and drops filler and loose beats. Enable it in the Interactive
-Fragments list to try it.
+Orb ships two, disabled: **Trim** combines wordy phrases into fewer, more
+impactful words and drops filler and loose beats, and the
+[Length Guard](length-guard.md) rewrites a reply that runs over 240 words.
+Enable one in the Interactive Fragments list to try it.
 
 Create or edit an Interactive Fragment and choose **rewrite (rewrites reply)**
 as its Field Type. The **Injection Label** becomes the Editor task heading, and
@@ -21,8 +22,7 @@ their `field_type` is `rewrite`.
 ## Pipeline placement
 
 Rewrite and recast fragments run as one step, in a single `sort_order`, after
-the Writer, any Output Auditor or Length Guard edits, and the subject fixation
-edit, and before Feedback and all secondary workflows. Each fragment works on
+the Writer, any Output Auditor edits, and the subject fixation edit, and before Feedback and all secondary workflows. Each fragment works on
 the draft the earlier ones left, so a recast fragment placed after a rewrite
 fragment patches the rewritten reply. The status line shows *Rewriting the
 reply…* while a rewrite fragment runs.
@@ -34,7 +34,7 @@ draft.
 ## The rewrite
 
 The Editor is forced to call the built-in `editor_rewrite` tool, the same one the
-Length Guard and the structural-repetition audit use, with the whole new reply:
+structural-repetition audit uses, with the whole new reply:
 
 ```json
 {"rewritten_text":"the complete rewritten reply"}
@@ -53,8 +53,10 @@ changes the cached tools.
 
 ## Gating
 
-A rewrite fragment takes the same **Run only when** question and **History** as
-a recast fragment, asked of the Judge about the current draft, and shares the
-step's Judge budget. See [Recast Fragments: Gating](recast-fragments.md#gating).
-Its Inspector entry is the same `fragment_gate` record, and card JSON uses the
-same `gate_question` and `gate_replies` keys.
+A rewrite fragment takes the same **Condition gate**, checked first, and the same
+**Judge gate** question and **History** as a recast fragment, asked of the
+Judge about the current draft, sharing the step's Judge budget. See
+[Recast Fragments: Gating](recast-fragments.md#gating) and
+[Fragment Conditions](fragment-conditions.md). Its Inspector entries are the
+same `fragment_condition` and `fragment_gate` records, and card JSON uses the
+same `gate_script`, `gate_question` and `gate_replies` keys.

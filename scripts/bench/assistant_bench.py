@@ -428,10 +428,6 @@ async def _renamed(out: Outcome) -> bool:
     return conv is not None and conv["title"].strip().casefold() == "ledger night"
 
 
-async def _length_150(out: Outcome) -> bool:
-    return await _setting("length_guard_max_words") == 150
-
-
 async def _phrase_banned(out: Outcome) -> bool:
     from backend.database import get_phrase_bank_rows
 
@@ -720,11 +716,12 @@ def requests() -> list[Request]:
         r("write_rename", "write", chat, "Rename this chat to Ledger night.", {"set_chat"}, _db(_renamed)),
         r(
             "write_length",
-            "write",
+            "edit",
             library,
             "Limit replies to 150 words.",
-            {"set_length_guard", "read_settings"},
-            _db(_length_150),
+            {"list_fragments", "read_fragment", "edit_interactive_fragment"},
+            # The Length Guard is a rewrite fragment; its limit is its condition.
+            _proposed("interactive_fragment", "condition", lambda b, a, o: "150" in a and "words" in a),
         ),
         r(
             "write_phrase",
