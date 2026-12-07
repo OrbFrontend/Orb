@@ -513,31 +513,44 @@ function _insideQuotes(text) {
 function _conditionCompletions(vocab, value, caret) {
   const before = value.slice(0, caret);
   if (_insideQuotes(before)) return null;
-  // A read names its messages, as ai(0). or user(1, 3).dialogue. do, then what it measures.
-  const m = /(?:([A-Za-z_]\w*)\([\d\s,]*\)\.(?:([A-Za-z_]\w*)\.)?)?([A-Za-z_]\w*)?$/.exec(before);
+  // A read names its messages, as ai(0). or user(1, 3). do, then may split them (each_paragraph.) and narrow them
+  // (dialogue.), in that order, before what it measures.
+  const m = /(?:([A-Za-z_]\w*)\([\d\s,]*\)\.(?:([A-Za-z_]\w*)\.)?(?:([A-Za-z_]\w*)\.)?)?([A-Za-z_]\w*)?$/.exec(before);
   if (!m || /[\w.)]/.test(before[m.index - 1] || "")) return null;
-  const [, speaker, part, partial = ""] = m;
-  const measures = [...vocab.metrics.map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
+  const [, speaker, first, second, partial = ""] = m;
+  const units = vocab.units;
+  // first_words(3) and last_words(3) take a number of words, the other functions text.
+  const measures = [
+    ...vocab.metrics.map((n) => [n, "metric"]),
+    ...vocab.functions.map((n) => [n, "function", vocab.word_functions.includes(n) ? "()" : '("")']),
+  ];
   let pool;
   if (speaker) {
-    if (!vocab.speakers.includes(speaker) || (part && !vocab.parts.includes(part))) return null;
-    pool = part ? measures : [...vocab.parts.map((n) => [n, "part"]), ...measures];
+    if (!vocab.speakers.includes(speaker)) return null;
+    const unit = units.includes(first) ? first : "";
+    const part = vocab.parts.includes(second) ? second : !unit && vocab.parts.includes(first) ? first : "";
+    if (first && !unit && !part) return null;
+    if (second && !(unit && part)) return null;
+    if (part) pool = measures;
+    else if (unit) pool = [...vocab.parts.map((n) => [n, "part"]), ...measures];
+    else pool = [...units.map((n) => [n, "unit"]), ...vocab.parts.map((n) => [n, "part"]), ...measures];
   } else {
     if (!partial) return null;
     pool = [
       ...vocab.speakers.map((n) => [n, "speaker"]),
+      ...vocab.aggregates.map((n) => [n, "aggregate"]),
       ...vocab.chat.map((n) => [n, "metric"]),
-      ...["and", "or", "not"].map((n) => [n, "keyword"]),
+      ...["and", "or", "not", "in"].map((n) => [n, "keyword"]),
     ];
   }
   const lower = partial.toLowerCase();
-  const items = pool.filter(([n]) => n.startsWith(lower)).map(([name, kind]) => ({ name, kind }));
+  const items = pool.filter(([n]) => n.startsWith(lower)).map(([name, kind, call]) => ({ name, kind, call }));
   const suffix = /^\w*/.exec(value.slice(caret))[0];
   // A finished name needs no list, unless typing on would add to it.
   if (
     items.length === 1 &&
     items[0].name === partial + suffix &&
-    !["function", "speaker", "part"].includes(items[0].kind)
+    !["function", "speaker", "aggregate", "unit", "part"].includes(items[0].kind)
   )
     return null;
   return items.length ? { start: caret - partial.length, end: caret + suffix.length, items } : null;
@@ -583,14 +596,14 @@ function _acceptConditionSuggest(input, index) {
     const call = /^\s*\(/.exec(rest);
     if (call) pos += call[0].length;
     else {
-      insert += '("")';
-      pos += 2;
+      insert += it.call;
+      pos += it.call.length / 2; // Between the quotes, or the parentheses.
     }
-  } else if (it.kind === "speaker") {
-    // The depth comes next, as in ai(0); typing it and ")." brings the list back.
+  } else if (it.kind === "speaker" || it.kind === "aggregate") {
+    // The depth or the list comes next, as in ai(0) or any(ai(0)...); typing ai( and ")." brings the list back.
     if (!rest.startsWith("(")) insert += "(";
     pos++;
-  } else if (it.kind === "part") {
+  } else if (it.kind === "part" || it.kind === "unit") {
     if (!rest.startsWith(".")) insert += ".";
     pos++;
   }
@@ -599,7 +612,7 @@ function _acceptConditionSuggest(input, index) {
   input.setSelectionRange(pos, pos);
   _hideConditionSuggest();
   _checkConditionSoon(input);
-  if (it.kind === "part") _suggestCondition(input);
+  if (it.kind === "part" || it.kind === "unit") _suggestCondition(input);
 }
 
 document.addEventListener("input", (e) => {

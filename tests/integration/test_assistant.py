@@ -17,7 +17,6 @@ from backend.api.routes.assistant import ASSISTANT_STREAM_KEY, resolve_view
 from backend.api.schemas import AssistantViewContext
 from backend.database import ASSISTANT_VIEWS, add_message, get_lorebook_entries, get_settings, update_message_content
 from backend.features.assistant import (
-    MAX_RESULT_CHARS,
     AssistantUnavailable,
     RequestMark,
     ToolFailure,
@@ -123,7 +122,7 @@ async def _tools(**context):
 async def _use(tools, name, **arguments):
     output = await tools[name].run(tools[name].arguments(**arguments))
     encoded = encode_result(output.data)
-    assert len(encoded) <= MAX_RESULT_CHARS, f"{name} returned {len(encoded)} characters"
+    assert len(encoded) <= output.max_chars, f"{name} returned {len(encoded)} characters"
     return output.data, encoded
 
 

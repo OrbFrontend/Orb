@@ -28,6 +28,8 @@ CONTEXT_BUDGET_CHARS = 80_000
 # model already read and re-reads everything after, so it is done rarely and in bulk.
 CONTEXT_SLACK_CHARS = CONTEXT_BUDGET_CHARS // 4
 MAX_RESULT_CHARS = 6000
+# A skill is fixed text the app ships, not a read that grows with the user's data, so it may run longer.
+MAX_SKILL_CHARS = 8000
 # The longest selection the browser may send with a request, and how much of it the view note shows.
 MAX_SELECTION_CHARS = 20_000
 SELECTION_NOTE_CHARS = 2000
@@ -131,6 +133,8 @@ class ToolOutput:
     handoff: Mapping[str, Any] | None = None
     # A write after which the rest of the request would read a context that has changed under it: the run ends with it.
     ends_run: bool = False
+    # The most characters the encoded result may have; only a skill reads past MAX_RESULT_CHARS.
+    max_chars: int = MAX_RESULT_CHARS
     # Model-facing previews only; never serialized into the browser tool result.
     images: tuple[ImagePart, ...] = ()
 
