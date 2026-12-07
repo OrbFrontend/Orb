@@ -5,7 +5,7 @@ fragment to run.
 
 The Length Guard was a hard-wired Editor step: a rewrite when the reply ran over ``length_guard_max_words``. Each profile now gets
 a rewrite fragment ``length_guard`` (``length_guard_2`` and so on when the id is taken) with the condition
-``words > <max words>``, enabled when the guard was. It sorts one place ahead of the profile's other recast and rewrite
+``ai(0).words > <max words>``, enabled when the guard was. It sorts one place ahead of the profile's other recast and rewrite
 fragments, so it still runs first among them. Its Enforce option, a line asking the Writer to keep under the limits, becomes a
 custom user block just before the User message block of the profile's layout, where the guard was enabled with Enforce on.
 
@@ -97,7 +97,7 @@ def _add_fragment(conn: sqlite3.Connection, profile_id: str, guard: dict[str, in
             1 if guard["length_guard_enabled"] else 0,
             _LABEL,
             first - 1,
-            f"words > {guard['length_guard_max_words']}",
+            f"ai(0).words > {guard['length_guard_max_words']}",
         ),
     )
     return fragment_id
@@ -169,7 +169,7 @@ def migrate(conn: sqlite3.Connection) -> None:
         if enforce:
             _add_enforce_block(conn, profile_id, guard)
         print(
-            f"[migrations] 0105: profile {profile_id!r}: rewrite fragment {fragment!r}, words > "
+            f"[migrations] 0105: profile {profile_id!r}: rewrite fragment {fragment!r}, ai(0).words > "
             f"{guard['length_guard_max_words']}, {'enabled' if guard['length_guard_enabled'] else 'disabled'}; "
             f"Enforce block: {'added' if enforce else 'none'}"
         )

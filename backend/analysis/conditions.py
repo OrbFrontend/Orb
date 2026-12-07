@@ -1,11 +1,12 @@
-"""Fragment conditions: a small, sandboxed Python-syntax expression over a reply's text metrics.
+"""Fragment conditions: a small, sandboxed Python-syntax expression over the chat's messages.
 
-``count("just") > 3 or words > 1.5 * prev.words`` is parsed with :mod:`ast` and walked by its own evaluator; nothing reaches
-``eval``. Bare names read the draft; ``prev``, ``user``, ``dialogue`` and ``narration`` read the previous reply, the user's
-message, and the draft's quoted and unquoted parts. ``prev(n)`` reads the last n replies as one text, except that
-``starts_with`` and ``ends_with`` hold only when each of the n does. ``prev.echo`` and ``user.echo`` compare the draft with
-those texts, and ``replies`` reads the chat, not a text. Text appears only as a function argument, and its macros are expanded
-after parsing, so a name with quotes in it cannot change the script.
+``ai(0).count("just") > 3 or ai(0).words > 1.5 * ai(1).words`` is parsed with :mod:`ast` and walked by its own evaluator;
+nothing reaches ``eval``. Every read names its messages the same way: ``ai(d)`` and ``user(d)`` are the message *d* back from
+that speaker's newest, where ``ai(0)`` is the reply being checked, and ``ai(a, b)`` reads depths a through b as one text.
+``.dialogue`` or ``.narration`` narrows any of them to its quoted or unquoted parts, and every metric and function then reads
+the same way, except that on several messages ``starts_with`` and ``ends_with`` hold only when each one does. ``echo`` compares
+``ai(0)`` with the messages named, and ``replies`` counts the chat, not a text. Text appears only as a function argument, and
+its macros are expanded after parsing, so a name with quotes in it cannot change the script.
 
 Every regex the script runs draws on one budget, so a script costs at most ``REGEX_DEADLINE_SECONDS`` of matching; the other
 metrics do not spend it. A runtime error (a timeout, a failed macro expansion, a script that does not validate) is reported,
@@ -61,12 +62,14 @@ MAX_SOURCE_CHARS = 500
 MAX_READS = 32
 # The matching time every regex of one evaluation shares.
 REGEX_DEADLINE_SECONDS = 0.05
-# The most replies prev(n) reads.
-MAX_PREVIOUS = 20
+# The furthest back a condition reads: ai(20).
+MAX_DEPTH = 20
 
-_SCOPES = ("prev", "user", "dialogue", "narration")
-# The one prefix that takes a count of replies: prev(3).
-_PREVIOUS = "prev"
+# Who wrote the messages a read names, and the chat role each speaker's messages have.
+_SPEAKERS: Mapping[str, str] = {"ai": "assistant", "user": "user"}
+_AI = "ai"
+# The parts of a message a read may narrow to.
+_PARTS = ("dialogue", "narration")
 # Metric name -> its value on a text; ``max_repeat`` also names its word, so _Scope.metric computes it.
 _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "words": count_words,
@@ -76,10 +79,9 @@ _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "longest_paragraph": lambda text: max((count_words(p) for p in split_paragraphs(text)), default=0),
 }
 _METRICS = (*_METRIC_VALUES, "max_repeat")
-# The longest run of words the draft shares with the text its prefix names; only these prefixes name another text.
+# The longest run of words ai(0) shares with the messages named.
 _ECHO = "echo"
-_ECHO_SCOPES = ("prev", "user")
-# The chat's replies before this one; it reads no text, so it takes no prefix.
+# The chat's replies before this one; it reads no message.
 _REPLIES = "replies"
 # The words of an echo the report quotes.
 _ECHO_SHOWN_WORDS = 12
@@ -133,13 +135,25 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ConditionInputs:
-    """What a condition reads: the draft, the previous replies newest first (none before the first), the user's message, and how
-    many replies precede the draft on its branch (the greeting included)."""
+    """What a condition reads: the reply being checked, ``ai(0)``, and the branch before it in chat order as ``(role, text)``,
+    ending in this turn's user message when the turn has one. Roles other than ``assistant`` and ``user`` are not read."""
 
     draft: str
-    previous: Sequence[str] = ()
-    user: str = ""
-    replies: int = 0
+    messages: Sequence[tuple[str, str]] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class _Texts:
+    """What one read names: *speaker*'s messages from depth *first* through *last*, narrowed to *part* when set."""
+
+    speaker: str
+    first: int
+    last: int
+    part: str = ""
+
+
+# The reply being checked, which echo compares with the messages a read names.
+_REPLY = _Texts(_AI, 0, 0)
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,30 +195,38 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             raise ConditionError(f"Unsupported value {_segment(src, node)}.")
         return None
     if isinstance(node, ast.Name):
+        if node.id == _REPLIES:
+            reads.append(node)
+            return None
         if node.id in _FUNCTIONS:
-            raise ConditionError(f'{node.id} is a function; call it, as in {node.id}("...").')
-        if node.id in _SCOPES:
-            raise ConditionError(f"{node.id} needs a metric, as in {node.id}.words.")
-        if node.id == _ECHO:
-            raise ConditionError(_ECHO_PREFIX)
-        if node.id not in (*_METRICS, _REPLIES):
-            raise ConditionError(f"Unknown name {node.id!r}. Metrics: {', '.join((*_METRICS, _REPLIES))}.")
-        reads.append(node)
-        return None
+            raise ConditionError(f'{node.id} reads a message; call it on one, as in ai(0).{node.id}("...").')
+        if node.id in _SPEAKERS:
+            raise ConditionError(f"{node.id} takes how far back to read, as in {node.id}(0).words.")
+        if node.id in _PARTS:
+            raise ConditionError(f"{node.id} is part of a message, as in ai(0).{node.id}.words.")
+        if node.id in (*_METRICS, _ECHO):
+            raise ConditionError(f"{node.id} reads a message; name it, as in ai(0).{node.id}.")
+        raise ConditionError(f"Unknown name {node.id!r}. Messages are read as ai(0).words or user(0).words.")
     if isinstance(node, ast.Attribute):
-        scope = prefix[0] if (prefix := _prefix(node.value)) else ""
-        if not scope:
-            raise ConditionError(f"{_segment(src, node)!r}: only {', '.join(_SCOPES)} have metrics.")
+        texts = _texts(node.value, src)
+        if texts is None:
+            if isinstance(node.value, ast.Name) and node.value.id != _REPLIES:
+                _check(node.value, src, reads)  # Its own message says what the name is.
+            raise ConditionError(f"{_segment(src, node)!r}: name the messages first, as in ai(0).words or user(1).words.")
+        named = _segment(src, node.value)
+        if node.attr in _PARTS:
+            if texts.part:
+                raise ConditionError(f"{named} is already a part; .{node.attr} cannot narrow it again.")
+            raise ConditionError(f"{_segment(src, node)} needs a metric, as in {_segment(src, node)}.words.")
         if node.attr in _FUNCTIONS:
-            raise ConditionError(f'{node.attr} is a function; call it, as in {_segment(src, node.value)}.{node.attr}("...").')
+            raise ConditionError(f'{node.attr} is a function; call it, as in {named}.{node.attr}("...").')
         if node.attr == _REPLIES:
-            raise ConditionError(f"replies counts the chat's replies; write it without {scope}.")
+            raise ConditionError("replies counts the chat's replies; write it on its own.")
         if node.attr == _ECHO:
-            if scope not in _ECHO_SCOPES:
-                raise ConditionError(_ECHO_PREFIX)
+            if texts.speaker == _AI and texts.first == 0:
+                raise ConditionError("echo compares the reply, ai(0), with other messages: start at ai(1), or read user(...).")
         elif node.attr not in _METRICS:
-            metrics = (*_METRICS, _ECHO) if scope in _ECHO_SCOPES else _METRICS
-            raise ConditionError(f"{_segment(src, node.value)} has no metric {node.attr!r}. Metrics: {', '.join(metrics)}.")
+            raise ConditionError(f"{named} has no metric {node.attr!r}. Metrics: {', '.join((*_METRICS, _ECHO))}.")
         reads.append(node)
         return None
     if isinstance(node, ast.Call):
@@ -233,9 +255,6 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
         reads.append(node)
         return None
     raise ConditionError(f"Unsupported syntax: {_segment(src, node)}.")
-
-
-_ECHO_PREFIX = "echo compares the reply with another text: write prev.echo or user.echo."
 
 
 def _check_escapes(name: str, literal: str) -> None:
@@ -285,30 +304,41 @@ def _check_truth(node: ast.AST, src: str) -> None:
 
 def _function_name(node: ast.Call, src: str) -> str:
     func = node.func
-    if isinstance(func, ast.Name) and func.id in _FUNCTIONS:
-        return func.id
-    if isinstance(func, ast.Attribute) and func.attr in _FUNCTIONS and _prefix(func.value):
+    if isinstance(func, ast.Attribute) and func.attr in _FUNCTIONS and _texts(func.value, src):
         return func.attr
-    if _prefix(node):
+    if isinstance(func, ast.Name) and func.id in _FUNCTIONS:
+        raise ConditionError(f'{func.id}() reads a message; call it on one, as in ai(0).{func.id}("...").')
+    if _texts(node, src):
         raise ConditionError(f"{_segment(src, node)} needs a metric, as in {_segment(src, node)}.words.")
     raise ConditionError(f"Unknown function {_segment(src, func)!r}. Functions: {', '.join(_FUNCTIONS)}.")
 
 
-def _prefix(node: ast.AST) -> tuple[str, int] | None:
-    """The text a prefix names and, for prev, how many replies it reads; None when *node* is no prefix.
+def _texts(node: ast.AST, src: str) -> _Texts | None:
+    """The messages *node* names, as ``ai(0)``, ``user(1, 3)`` or ``ai(1).dialogue`` do; None when it names none.
 
-    :class:`ConditionError` for a count anywhere but prev, or one that is not a whole number from 1 to MAX_PREVIOUS.
+    :class:`ConditionError` for a speaker without depths, or depths that are not whole numbers from 0 to MAX_DEPTH in order.
     """
-    if isinstance(node, ast.Name) and node.id in _SCOPES:
-        return node.id, 1
-    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SCOPES):
+    if isinstance(node, ast.Attribute) and node.attr in _PARTS:
+        whole = _texts(node.value, src)
+        if whole is None or whole.part:
+            return None
+        return _Texts(whole.speaker, whole.first, whole.last, node.attr)
+    if isinstance(node, ast.Name) and node.id in _SPEAKERS:
+        raise ConditionError(f"{node.id} takes how far back to read, as in {node.id}(0).words.")
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SPEAKERS):
         return None
-    if node.func.id != _PREVIOUS:
-        raise ConditionError(f"Only prev takes a number of replies, as in prev(3).words; {node.func.id} is one text.")
-    count = node.args[0] if len(node.args) == 1 and not node.keywords else None
-    if not (isinstance(count, ast.Constant) and type(count.value) is int and 1 <= count.value <= MAX_PREVIOUS):
-        raise ConditionError(f"prev() takes how many replies to read, 1 to {MAX_PREVIOUS}, as in prev(3).words.")
-    return _PREVIOUS, count.value
+    speaker = node.func.id
+    depths = [arg.value for arg in node.args if isinstance(arg, ast.Constant) and type(arg.value) is int]
+    if node.keywords or not 1 <= len(node.args) <= 2 or len(depths) != len(node.args):
+        raise ConditionError(
+            f"{speaker}() takes how far back to read, as in {speaker}(0), or a range, as in {speaker}(1, 3): {_segment(src, node)}."
+        )
+    first, last = depths[0], depths[-1]
+    if not 0 <= first <= last <= MAX_DEPTH:
+        raise ConditionError(
+            f"{_segment(src, node)}: depths run from 0 to {MAX_DEPTH}, the nearer first, as in {speaker}(1, 3)."
+        )
+    return _Texts(speaker, first, last)
 
 
 def _compile_check(pattern: str) -> None:
@@ -343,17 +373,23 @@ def _parsed(src: str) -> ast.Expression:
     if len(reads) > MAX_READS:
         raise ConditionError(f"A condition reads at most {MAX_READS} metrics and functions; this one reads {len(reads)}.")
     if not reads:
-        raise ConditionError("The condition reads nothing, so it never changes: use a metric or function, as in words > 240.")
+        raise ConditionError(
+            "The condition reads nothing, so it never changes: use a metric or function, as in ai(0).words > 240."
+        )
     _check_truth(tree, src.strip())
     return tree
 
 
 def condition_vocabulary() -> dict[str, Any]:
-    """The names a condition may use, for an editor's autocomplete: the metrics each prefix takes (``""`` is none)."""
-    metrics = {"": [*_METRICS, _REPLIES]}
-    for scope in _SCOPES:
-        metrics[scope] = [*_METRICS, _ECHO] if scope in _ECHO_SCOPES else list(_METRICS)
-    return {"scopes": list(_SCOPES), "metrics": metrics, "functions": list(_FUNCTIONS)}
+    """The names a condition may use, for an editor's autocomplete: the speakers that name messages, the parts of a message,
+    what every message reads, and the names that read the chat."""
+    return {
+        "speakers": list(_SPEAKERS),
+        "parts": list(_PARTS),
+        "metrics": [*_METRICS, _ECHO],
+        "functions": list(_FUNCTIONS),
+        "chat": [_REPLIES],
+    }
 
 
 def validate(src: str) -> str:
@@ -401,14 +437,15 @@ def _part(text: str, mask: list[bool], keep: bool) -> str:
 
 
 class _Scope:
-    """One text's metrics and functions. A prev(n) scope also keeps its *replies*, oldest first, and the *size* it asked for."""
+    """The metrics and functions of the messages one read names: *messages* oldest first, which *size* depths asked for (fewer
+    exist early in a chat), read as one text joined by blank lines."""
 
-    def __init__(self, text: str, run: _Run, replies: Sequence[str] | None = None, size: int = 0) -> None:
-        self.text = text
+    def __init__(self, messages: Sequence[str], size: int, run: _Run) -> None:
+        self.text = "\n\n".join(message for message in messages if message)
+        self._messages = messages
+        self._size = size
         self._run = run
         self._metrics: dict[str, tuple[float, str]] = {}
-        self._replies = replies
-        self._size = size
 
     @cached_property
     def folded(self) -> str:
@@ -416,12 +453,10 @@ class _Scope:
 
     @cached_property
     def tokens(self) -> list[str]:
-        """The text's words as ``words`` counts them, case and punctuation dropped; ``""`` parts replies, so no echo spans two."""
-        if self._replies is None:
-            return _tokens(self.text)
+        """The text's words as ``words`` counts them, case and punctuation dropped; ``""`` parts messages, so no echo spans two."""
         tokens: list[str] = []
-        for reply in self._replies:
-            tokens.extend(("", *_tokens(reply)) if tokens else _tokens(reply))
+        for message in self._messages:
+            tokens.extend(("", *_tokens(message)) if tokens else _tokens(message))
         return tokens
 
     def echo(self, other: _Scope) -> tuple[float, str]:
@@ -458,10 +493,8 @@ class _Scope:
             return any(self._run.count(self.folded, needle) for needle in args)
         if name == "matches":
             return self._run.matches(args[0], self.text)
-        if self._replies is None:
-            return _at_edge(self.folded, name, args)
-        # Each of the n replies must start or end so: a streak, which does not hold before there are n.
-        return len(self._replies) == self._size and all(_at_edge(_fold(reply), name, args) for reply in self._replies)
+        # Each message must start or end so: over several, a streak, which does not hold before there are that many.
+        return len(self._messages) == self._size and all(_at_edge(_fold(message), name, args) for message in self._messages)
 
 
 def _tokens(text: str) -> list[str]:
@@ -497,23 +530,31 @@ class _Run:
     expand: Expand | None
     regex_budget: float = REGEX_DEADLINE_SECONDS
     values: list[tuple[str, str]] = field(default_factory=list)
-    scopes: dict[str, _Scope] = field(default_factory=dict)
+    scopes: dict[_Texts, _Scope] = field(default_factory=dict)
+    by_speaker: dict[str, list[str]] = field(default_factory=dict)
+    parts: dict[str, tuple[str, str]] = field(default_factory=dict)
     _names: frozenset[str] | None = None
 
-    def scope(self, name: str, size: int = 1) -> _Scope:
-        key = f"{name}({size})" if name == _PREVIOUS else name
-        if key not in self.scopes:
-            draft = self.inputs.draft
-            if name in ("dialogue", "narration"):
-                mask = narration_mask(draft)
-                for part in ("dialogue", "narration"):
-                    self.scopes[part] = _Scope(_part(draft, mask, keep=part == "narration"), self)
-            elif name == _PREVIOUS:
-                replies = [reply.strip() for reply in reversed(self.inputs.previous[:size])]
-                self.scopes[key] = _Scope("\n\n".join(replies), self, replies, size)
-            else:
-                self.scopes[key] = _Scope({"draft": draft, "user": self.inputs.user}[name], self)
-        return self.scopes[key]
+    def scope(self, texts: _Texts) -> _Scope:
+        if texts not in self.scopes:
+            chosen = reversed(self.newest_first(texts.speaker)[texts.first : texts.last + 1])
+            messages = [self.part(message, texts.part) if texts.part else message.strip() for message in chosen]
+            self.scopes[texts] = _Scope(messages, texts.last - texts.first + 1, self)
+        return self.scopes[texts]
+
+    def newest_first(self, speaker: str) -> list[str]:
+        """*speaker*'s messages, newest first: ai's begin with the reply being checked."""
+        if speaker not in self.by_speaker:
+            role = _SPEAKERS[speaker]
+            earlier = [text for kind, text in reversed(self.inputs.messages) if kind == role]
+            self.by_speaker[speaker] = [self.inputs.draft, *earlier] if speaker == _AI else earlier
+        return self.by_speaker[speaker]
+
+    def part(self, message: str, part: str) -> str:
+        if message not in self.parts:
+            mask = narration_mask(message)
+            self.parts[message] = (_part(message, mask, keep=False), _part(message, mask, keep=True))
+        return self.parts[message][_PARTS.index(part)]
 
     def record(self, node: ast.AST, shown: str) -> None:
         label = _segment(self.src, node)
@@ -585,23 +626,19 @@ class _Run:
         if isinstance(node, ast.Constant):
             return node.value
         if isinstance(node, ast.Name):
-            if node.id == _REPLIES:
-                return self._read(node, (self.inputs.replies, str(self.inputs.replies)))
-            return self._read(node, self.scope("draft").metric(node.id))
+            replies = sum(1 for role, _ in self.inputs.messages if role == _SPEAKERS[_AI])
+            return self._read(node, (replies, str(replies)))
         if isinstance(node, ast.Attribute):
-            prefix = _prefix(node.value)
-            assert prefix is not None
+            named = _texts(node.value, self.src)
+            assert named is not None
             if node.attr == _ECHO:
-                return self._read(node, self.scope("draft").echo(self.scope(*prefix)))
-            return self._read(node, self.scope(*prefix).metric(node.attr))
+                return self._read(node, self.scope(_REPLY).echo(self.scope(named)))
+            return self._read(node, self.scope(named).metric(node.attr))
         if isinstance(node, ast.Call):
-            if isinstance(node.func, ast.Attribute):
-                prefix = _prefix(node.func.value)
-                assert prefix is not None
-                scope, name = self.scope(*prefix), node.func.attr
-            else:
-                assert isinstance(node.func, ast.Name)
-                scope, name = self.scope("draft"), node.func.id
+            assert isinstance(node.func, ast.Attribute)
+            named = _texts(node.func.value, self.src)
+            assert named is not None
+            scope, name = self.scope(named), node.func.attr
             texts = [arg.value for arg in node.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
             args = [self.text_arg(text, pattern=name == "matches") for text in texts]
             value = scope.call(name, args)
@@ -636,7 +673,7 @@ def evaluate(src: str, inputs: ConditionInputs, *, expand: Expand | None = None)
 
 
 def condition_report(src: str, result: ConditionResult) -> str:
-    """What ``{{condition}}`` stands for: the script, then the values it read, as ``words > 240 (words = 312)``."""
+    """What ``{{condition}}`` stands for: the script, then the values it read, as ``ai(0).words > 240 (ai(0).words = 312)``."""
     script = " ".join(src.split())
     if not script:
         return ""

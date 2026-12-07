@@ -37,7 +37,9 @@ async def _configure_all_features(client) -> None:
         },
     )
     # The Length Guard with a tight limit: _LONG_DRAFT (60 words) always trips it.
-    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
+    await client.put_checked(
+        "/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "ai(0).words > 5"}
+    )
 
 
 async def _make_conversation(client) -> str:

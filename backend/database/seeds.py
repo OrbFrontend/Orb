@@ -301,7 +301,7 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "field_type": "rewrite",
         "required": False,
         "injection_label": "Length Guard",
-        "gate_script": "words > 240",
+        "gate_script": "ai(0).words > 240",
         # Ahead of the other recast and rewrite fragments, as the old Length Guard ran first; sort orders stay unique.
         "sort_order": 0,
         "enabled": False,

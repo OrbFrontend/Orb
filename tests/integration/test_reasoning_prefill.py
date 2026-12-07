@@ -34,7 +34,9 @@ async def _setup(client) -> None:
         },
     )
     await client.put("/api/interactive-fragments/suggested_actions", json={"enabled": True})
-    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
+    await client.put_checked(
+        "/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "ai(0).words > 5"}
+    )
     await dbmod.create_interactive_fragment(
         {
             "id": "trajectory",

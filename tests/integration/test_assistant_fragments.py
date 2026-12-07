@@ -190,9 +190,11 @@ async def test_skills_name_their_whole_language_and_are_offered_while_any_of_the
     # Drift: a scope, metric or function the evaluator gains must reach the text the model reads.
     vocabulary = condition_vocabulary()
     used = [
-        *(rf"\b{scope}\." for scope in vocabulary["scopes"]),
+        *(rf"\b{speaker}\(" for speaker in vocabulary["speakers"]),
+        *(rf"\.{part}\b" for part in vocabulary["parts"]),
         *(rf"\b{metric}\b" for metric in vocabulary["metrics"]),
         *(rf"\b{function}\(" for function in vocabulary["functions"]),
+        *(rf"\b{name}\b" for name in vocabulary["chat"]),
     ]
     assert not [pattern for pattern in used if not re.search(pattern, text["conditions"])]
     # Every macro backend/core/macros.py fills and every prompt block section; every value a decision's situation takes.

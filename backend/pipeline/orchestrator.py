@@ -170,7 +170,6 @@ async def run_pipeline(
     kv_tracker: KVCacheTracker,
     schema_overrides: Mapping[str, dict],
     history: Sequence[Mapping[str, Any]] | None = None,
-    condition_user_message: str | None = None,
     lorebook: LorebookTurn | None = None,
     world_proposal: WorldProposalTurn | None = None,
     sheet_update: SheetUpdateTurn | None = None,
@@ -202,8 +201,8 @@ async def run_pipeline(
     if lorebook is None:
         lorebook = LorebookTurn(entries=(), agentic=False)
 
-    if condition_user_message is None:
-        condition_user_message = user_message
+    # Fragment conditions read this turn's message as the chat holds it, before macros are filled for the model.
+    turn_message = user_message
     user_message = _resolve_user_message(user_message, macros, card=card, speaker=speaker)
 
     # Resolved once; cfg.enabled_tools is the offered blob map, cfg.active_tools the toggles.
@@ -294,7 +293,7 @@ async def run_pipeline(
             cfg,
             state,
             settings=settings,
-            condition_user_message=condition_user_message,
+            turn_message=turn_message,
             phrase_bank=phrase_bank,
             feedback_fragments=feedback_fragments,
             reply_edit_fragments=reply_edit_fragments,

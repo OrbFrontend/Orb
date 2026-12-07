@@ -471,7 +471,9 @@ _GUARDED = {"enable_agent": True, "enabled_tools": {"direct_scene": True, "edito
 
 async def _guard(client) -> None:
     """Make every reply run the Editor: the seeded Length Guard, on with a tiny limit."""
-    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
+    await client.put_checked(
+        "/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "ai(0).words > 5"}
+    )
 
 
 @pytest.mark.parametrize("mode", ["private", "shared", "swap"])
@@ -934,7 +936,7 @@ async def test_fragment_conditions_read_the_exchange_request_and_individual_bran
             "injection_label": "Branch note",
             "description": "Add a note.",
             "field_type": "feedback",
-            "gate_script": 'user.count("Question", "quietly") == 1 and prev.words == 1 and prev.starts_with("Second")',
+            "gate_script": 'user(0).count("Question", "quietly") == 1 and ai(1).words == 1 and ai(1).starts_with("Second")',
         },
     )
     conv, _ = await _group(client, "Aria", "Kael", "Mira", group_max_speakers=3)
@@ -971,9 +973,9 @@ async def test_fragment_conditions_read_the_exchange_request_and_individual_bran
         [record] = records(response)
         assert record["passed"] == 1
         assert record["values"] == {
-            'user.count("Question", "quietly")': "1",
-            "prev.words": "1",
-            'prev.starts_with("Second")': "true",
+            'user(0).count("Question", "quietly")': "1",
+            "ai(1).words": "1",
+            'ai(1).starts_with("Second")': "true",
         }
 
 

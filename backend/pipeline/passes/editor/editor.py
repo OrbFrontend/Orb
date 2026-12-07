@@ -370,7 +370,7 @@ async def editor_stage(
     state: TurnState,
     *,
     settings: Settings,
-    condition_user_message: str,
+    turn_message: str,
     phrase_bank: list[PhraseGroup] | None,
     feedback_fragments: Sequence[Mapping[str, Any]],
     reply_edit_fragments: Sequence[Mapping[str, Any]] = (),
@@ -420,8 +420,10 @@ async def editor_stage(
         if editor_audit_history is not None:
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
-        replies = [m["content"] for m in history or () if m.get("role") == "assistant"]
-        conditions = ConditionInputs("", previous=replies[::-1], user=condition_user_message, replies=len(replies))
+        # The turn's own message is never in history yet. A turn without one (a later group speaker, /speak) finds the user's
+        # newest message there already; an empty one counts as none, as exchange_history treats it.
+        transcript = [(str(m.get("role") or ""), str(m.get("content") or "")) for m in history or ()]
+        conditions = ConditionInputs("", [*transcript, ("user", turn_message)] if turn_message else transcript)
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:

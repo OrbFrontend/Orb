@@ -227,7 +227,9 @@ async def test_no_proposal_when_the_reply_is_empty(client, llm_mock):
 async def test_the_proposal_judges_the_post_editor_text(client, llm_mock):
     """The step must see the prose that will be persisted, not the writer's draft."""
     world_id, card_id = await _scene(client, "conv-dw-7")
-    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 1"})
+    await client.put_checked(
+        "/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "ai(0).words > 1"}
+    )
 
     llm_mock.enqueue_writer("The writer's first draft, which the editor will replace entirely.")
     llm_mock.enqueue_editor(

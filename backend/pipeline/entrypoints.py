@@ -675,8 +675,6 @@ async def _generate_group_exchange(
             kv_tracker=setup.kv_tracker,
             schema_overrides=setup.schema_overrides,
             history=turn.history,
-            # Later speakers read the exchange request in history. A regenerated later speaker recovers its original request.
-            condition_user_message=user_message or decision_request,
             world_proposal=setup.world_proposal,
             sheet_update=turn.sheet_update,
             speaker=speaker,
@@ -1211,6 +1209,9 @@ async def _regenerate_with_steering(
         history, attachments = await _prepare_regen_context(ctx, conversation_id, target, user_msg)
 
         extended_history = steered_history(history, user_msg, target)
+        # The original branch without the reply it replaces: the audit skips that reply, and fragment conditions still read
+        # the message it answered, before the steering.
+        original_branch = extended_history[:-1]
 
         if ctx.cast.grouped:
             speaker_id = target.get("speaker_member_id")
@@ -1233,7 +1234,7 @@ async def _regenerate_with_steering(
                 append_user_to_history=False,
                 source_user_message_id=source_user_id,
                 # Audit the original branch, excluding the replaced reply even when its text duplicates an older one.
-                editor_audit_history=history,
+                editor_audit_history=original_branch,
                 # Judge the original exchange input; include steering separately.
                 decision_exchange_id=decision_exchange_id,
                 decision_steering=steer_msg,
@@ -1253,7 +1254,7 @@ async def _regenerate_with_steering(
             user_msg_id=user_msg_id,
             asst_turn_index=target["turn_index"],
             log_turn_index=target["turn_index"],
-            editor_audit_history=history,
+            editor_audit_history=original_branch,
             # Judge the original request plus steering, before the replaced reply.
             decision_input=(history, "\n\n".join(part for part in (user_content, steer_msg) if part)),
         ):

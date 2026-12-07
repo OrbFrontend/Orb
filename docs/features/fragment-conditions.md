@@ -1,9 +1,9 @@
 # Fragment Conditions
 
 A **Condition gate** decides whether a recast, rewrite or feedback fragment runs on a
-reply. It is a short expression over the reply's text, such as
-`words > 240` or `count("just") > 3`. The fragment runs only when the expression
-is true; an empty condition means it runs every turn.
+reply. It is a short expression over the chat's messages, such as
+`ai(0).words > 240` or `ai(0).count("just") > 3`. The fragment runs only when the
+expression is true; an empty condition means it runs every turn.
 
 A condition is exact and costs no model call, unlike the Judge's
 [Judge gate](recast-fragments.md#gating) question. Use it for checks with a
@@ -12,7 +12,7 @@ both: the condition is checked first, and the Judge is asked only when it
 holds.
 
 The [Length Guard](length-guard.md) is a rewrite fragment with the condition
-`words > 240`.
+`ai(0).words > 240`.
 
 ## Use cases
 
@@ -20,35 +20,36 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 
 | Condition | Runs when |
 |---|---|
-| `words > 240` | The reply is too long (the Length Guard) |
-| `words < 80` | The reply is too short |
-| `longest_paragraph > 150` | One paragraph is a wall of text |
-| `paragraphs > 4` | There are too many paragraphs |
-| `words > 1.5 * prev.words` | Replies keep getting longer |
-| `words > 4 * user.words` | A short message got a long reply |
-| `dialogue.words < 0.15 * words` | There is too little dialogue |
+| `ai(0).words > 240` | The reply is too long (the Length Guard) |
+| `ai(0).words < 80` | The reply is too short |
+| `ai(0).longest_paragraph > 150` | One paragraph is a wall of text |
+| `ai(0).paragraphs > 4` | There are too many paragraphs |
+| `ai(0).words > 1.5 * ai(1).words` | Replies keep getting longer |
+| `ai(0).words > 4 * user(0).words` | A short message got a long reply |
+| `ai(0).dialogue.words < 0.15 * ai(0).words` | There is too little dialogue |
 
 **Lexical tics**
 
 | Condition | Runs when |
 |---|---|
-| `count("just") > 3` | One word is overused |
-| `count("very", "really", "quite") > 5` | A word family is overused |
-| `count("—") > 2` | There are too many em dashes |
-| `count("{{char}}") > 6` | The character's name is repeated |
-| `matches(r"\b\w+ly\b") > 8` | There are too many adverbs |
-| `max_repeat > 4` | Any content word is overused; the value names it |
-| `count("?") > 2` | The reply asks too many questions |
+| `ai(0).count("just") > 3` | One word is overused |
+| `ai(0).count("very", "really", "quite") > 5` | A word family is overused |
+| `ai(0, 4).count("just") > 8` | A word is mild in each reply but heavy across the last five |
+| `ai(0).count("—") > 2` | There are too many em dashes |
+| `ai(0).count("{{char}}") > 6` | The character's name is repeated |
+| `ai(0).matches(r"\b\w+ly\b") > 8` | There are too many adverbs |
+| `ai(0).max_repeat > 4` | Any content word is overused; the value names it |
+| `ai(0).count("?") > 2` | The reply asks too many questions |
 
 **Echoes and pacing**
 
 | Condition | Runs when |
 |---|---|
-| `prev.echo > 8` | The reply copies a run of 8 words from the previous reply; the value quotes it |
-| `prev(5).echo > 8` | The reply copies a run of 8 words from any of the last 5 replies |
-| `user.echo > 6` | The reply parrots the user's message |
-| `prev(3).ends_with("?") and ends_with("?")` | Four replies in a row end on a question |
-| `count("just") + prev(4).count("just") > 8` | A tic is mild in each reply but heavy across them |
+| `ai(1).echo > 8` | The reply copies a run of 8 words from the previous reply; the value quotes it |
+| `ai(1, 5).echo > 8` | The reply copies a run of 8 words from any of the five replies before it |
+| `user(0).echo > 6` | The reply parrots the user's message |
+| `user(0).dialogue.echo > 4` | The reply repeats the user's spoken lines back |
+| `ai(0, 3).ends_with("?")` | Four replies in a row end on a question |
 | `replies > 10` | The chat is past its opening |
 | `replies % 4 == 0` | Every fourth reply |
 
@@ -56,18 +57,18 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 
 | Condition | Runs when |
 |---|---|
-| `matches(r"\p{Han}") > 0` | Chinese characters leak into the reply |
-| `matches(r"(?m)^[#-]+ ") > 0` | The reply has Markdown headings or bullets |
-| `ends_with("?")` | The reply ends on a question |
-| `narration.count("{{user}}") > 0` | The narration names the user's character |
-| `contains("\n{{user}}")` | A line starts with the user's character's name |
+| `ai(0).matches(r"\p{Han}") > 0` | Chinese characters leak into the reply |
+| `ai(0).matches(r"(?m)^[#-]+ ") > 0` | The reply has Markdown headings or bullets |
+| `ai(0).narration.count("{{user}}") > 0` | The narration names the user's character |
+| `ai(0).contains("\n{{user}}")` | A line starts with the user's character's name |
 
-**Cheaper Judge use.** Set the condition `contains("{{user}}")` and the Judge
+**Cheaper Judge use.** Set the condition `ai(0).contains("{{user}}")` and the Judge
 question *"Does the reply control {{user}}?"*. The Judge is asked only about
 replies that name the user's character.
 
-**Skip on OOC.** `not user.contains("OOC")` skips the fragment when the user's
-message is out of character.
+**Skip on OOC.** `not user(0).contains("OOC")` skips the fragment when the user's
+message is out of character; `not user(0, 2).contains("OOC")` skips it for
+two turns after one.
 
 ## The language
 
@@ -75,13 +76,13 @@ A condition is written in Python expression syntax, but it is not Python: Orb
 reads it with its own evaluator, and only the parts below are allowed.
 
 - Numbers, `+ - * / %`, comparisons `< <= > >= == !=` (they chain, as in
-  `0 < words < 100`), `and`, `or`, `not` and parentheses.
+  `0 < ai(0).words < 100`), `and`, `or`, `not` and parentheses.
 - The condition, and each side of `and`, `or` and `not`, is a check: a
   comparison, or `contains`, `starts_with` or `ends_with`. A number on its own
-  is refused: write `count("just") > 0`, not `count("just")`. A condition that
-  reads no metric or function, such as `1 < 2`, is refused too.
-- Dividing by zero gives 0, so `words / prev.words > 1.5` does not run the
-  fragment before there is a previous reply. `%` by zero gives 0 too.
+  is refused: write `ai(0).count("just") > 0`, not `ai(0).count("just")`. A
+  condition that reads no metric or function, such as `1 < 2`, is refused too.
+- Dividing by zero gives 0, so `ai(0).words / ai(1).words > 1.5` does not run
+  the fragment before there is a previous reply. `%` by zero gives 0 too.
 - Text in quotes is allowed only as a function's argument. In plain quotes,
   `\n` is a line break and `\t` a tab; `\\` and `\"` write a backslash and a
   quote. A pattern with any other backslash goes in `r"..."`, as in
@@ -89,24 +90,31 @@ reads it with its own evaluator, and only the parts below are allowed.
   look for text, not a pattern, so they refuse `r"..."` with a backslash in
   it: write `contains("\n{{user}}")`, not `contains(r"\n{{user}}")`.
 
-### Texts
+### Messages
 
-A bare name reads the reply as it stands when the fragment's turn comes: after
-the Output Auditor, the subject fixation edit and every earlier recast or
-rewrite fragment. A prefix reads another text:
+Every read names its messages the same way, then what it measures:
+`speaker(depth).metric`, `speaker(depth).function(...)`, or either after a part,
+as in `user(0).dialogue.words`.
 
-| Prefix | Text |
+| Name | Messages |
 |---|---|
-| (none) | The reply |
-| `prev.` | The previous reply, or empty before the first. In a group chat it is the previous reply, whoever spoke it |
-| `prev(n).` | The last n replies, up to 20, read as one text joined by blank lines; fewer before there are n. `prev` is `prev(1)` |
-| `user.` | The user's message for this turn |
-| `dialogue.` | The quoted parts of the reply; in a reply that does not quote its speech, the parts outside its `*action*` blocks |
-| `narration.` | The rest of the reply |
+| `ai(d)` | The reply `d` back: `ai(0)` is the reply being checked, as it stands when the fragment's turn comes (after the Output Auditor, the subject fixation edit and every earlier recast or rewrite fragment); `ai(1)` is the reply before it. In a group chat every speaker's replies count |
+| `user(d)` | The user's message `d` back: `user(0)` is the newest, normally this turn's; `user(1)` is the one before it |
+| `ai(a, b)`, `user(a, b)` | Depths `a` through `b`, read as one text joined by blank lines, as in `ai(1, 5)` |
+
+Depths run from 0 to 20. A message that is not there yet reads as empty, and a
+range early in the chat holds the messages there are.
+
+A part narrows any of them:
+
+| Part | Text |
+|---|---|
+| `.dialogue` | The quoted parts; in a message that does not quote its speech, the parts outside its `*action*` blocks |
+| `.narration` | The rest |
 
 ### Metrics
 
-Every text has these:
+Every message, range and part has these:
 
 | Metric | Value |
 |---|---|
@@ -117,24 +125,23 @@ Every text has these:
 | `longest_paragraph` | The longest paragraph's words |
 | `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count, nor do the words of `{{char}}`'s and `{{user}}`'s names; `count("{{char}}")` counts the name) |
 
-Two more read something other than one text:
+Two more compare or count rather than measure:
 
 | Metric | Value |
 |---|---|
-| `prev.echo`, `user.echo` | The most words in a row the reply shares with the previous reply or the user's message, ignoring case and punctuation; `prev(n).echo` with any of the last n replies. The value quotes the run. Only `prev` and `user` take it |
-| `replies` | How many replies come before this one on the chat's branch, the greeting included; in a group chat, every speaker's. It takes no prefix |
+| `echo` | The most words in a row the reply, `ai(0)`, shares with the messages named, ignoring case and punctuation, as in `ai(1).echo`; over a range, with any one of them. The value quotes the run. A part narrows only the messages named: `user(0).dialogue.echo` compares the whole reply with the user's spoken lines. It does not read `ai(0)` itself, so a range for it starts at `ai(1)` |
+| `replies` | How many replies come before this one on the chat's branch, the greeting included; in a group chat, every speaker's. It names no message and is written on its own |
 
 ### Functions
 
-A function reads the reply, or the text its prefix names, as in
-`user.contains("OOC")`.
+A function reads the messages it is called on, as in `user(0).contains("OOC")`.
 
 | Function | Value |
 |---|---|
 | `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash. A Han or kana character has no word edge, so `"好き"` counts inside a sentence |
 | `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
 | `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
-| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk. On `prev(n)` they hold only when each of the n replies does, so they never hold before there are n |
+| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk. Over a range they hold only when each message does, so they never hold before there are that many |
 
 Curly and straight quotes count as the same: `’` and `‘` as `'`, `“` and `”` as `"`, in
 every function except `matches`.
@@ -152,7 +159,7 @@ values it read this turn:
 
 ```text
 The draft is too long. It tripped this length check, which fires when a draft runs over the word limit:
-words > 240 (words = 312)
+ai(0).words > 240 (ai(0).words = 312)
 
 Shorten it to that word limit or fewer and use at most 4 paragraphs.
 ```
@@ -169,8 +176,8 @@ A condition is at most 500 characters and reads at most 32 metrics and
 functions. All its patterns share 50 ms of matching per check.
 
 The form checks a condition as you type and shows why it cannot run, and it
-refuses to save one that cannot. Typing a name suggests the metrics,
-functions and texts that fit there; Tab or Enter takes one. A condition
+refuses to save one that cannot. Typing a name suggests the speakers,
+parts, metrics and functions that fit there; Tab or Enter takes one. A condition
 from a character card is stored as written; if it cannot run, or a pattern runs
 out of time, the fragment is skipped for that turn and the Inspector record
 says why. A broken condition never runs the fragment.
@@ -181,8 +188,8 @@ Each condition adds a `fragment_condition` entry under **Tool Calls**, before
 any `fragment_gate` entry of the same fragment:
 
 ```json
-{"fragment_id":"length_guard","label":"Length Guard","condition":"words > 240",
- "values":{"words":"312"},"passed":1}
+{"fragment_id":"length_guard","label":"Length Guard","condition":"ai(0).words > 240",
+ "values":{"ai(0).words":"312"},"passed":1}
 ```
 
 `values` lists what the condition read, in the order it read them; `and` and

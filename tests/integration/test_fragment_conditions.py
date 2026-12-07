@@ -15,131 +15,141 @@ _DRAFT = (
 )
 
 
-def _run(src: str, **inputs):
-    return evaluate(
-        src, ConditionInputs(inputs.pop("draft", _DRAFT), **inputs), expand=lambda text: text.replace("{{char}}", "Mara")
-    )
+def _run(src: str, draft: str = _DRAFT, messages=()):
+    return evaluate(src, ConditionInputs(draft, messages), expand=lambda text: text.replace("{{char}}", "Mara"))
 
 
-def test_metrics_scopes_and_count_boundaries():
+def test_metrics_parts_and_count_boundaries():
     # "just" is a word, not part of "Justice"; a needle of punctuation matches without word boundaries.
-    assert _run('count("just") > 0').values == (('count("just")', "2"),)
-    assert _run('count("—") == 1').passed
-    assert _run('count("very", "gaze") == 4').passed
-    result = _run("max_repeat > 3 and paragraphs == 2")
-    assert result.passed and result.values == (("max_repeat", '4 ("gaze")'), ("paragraphs", "2"))
-    # Dialogue is the quoted part only; prev and user are their own texts; x / 0 is 0.
-    assert _run("dialogue.words == 5 and dialogue.words + narration.words == words").passed
-    assert _run("words > 2 * prev.words", previous=("One two three.",)).passed
-    assert not _run("words / prev.words > 1").passed
-    assert _run('not user.contains("ooc")', user="Walk on.").passed
-    assert not _run('not user.contains("OOC")', user="(ooc: pause)").passed
-    assert _run('ends_with("KEPT ON.") and starts_with("she")').passed
+    assert _run('ai(0).count("just") > 0').values == (('ai(0).count("just")', "2"),)
+    assert _run('ai(0).count("—") == 1').passed
+    assert _run('ai(0).count("very", "gaze") == 4').passed
+    result = _run("ai(0).max_repeat > 3 and ai(0).paragraphs == 2")
+    assert result.passed and result.values == (("ai(0).max_repeat", '4 ("gaze")'), ("ai(0).paragraphs", "2"))
+    # Dialogue is the quoted part only; x / 0 is 0, so a ratio to a message that is not there never fires.
+    assert _run("ai(0).dialogue.words == 5 and ai(0).dialogue.words + ai(0).narration.words == ai(0).words").passed
+    assert not _run("ai(0).words / ai(1).words > 1").passed
+    assert _run('ai(0).ends_with("KEPT ON.") and ai(0).starts_with("she")').passed
     # and/or short-circuit, so the report lists only what was read.
-    assert _run('words > 1 or count("rain") > 0').values == (("words", "23"),)
-    assert condition_report("words  >  1", _run("words > 1")) == "words > 1 (words = 23)"
+    assert _run('ai(0).words > 1 or ai(0).count("rain") > 0').values == (("ai(0).words", "23"),)
+    assert condition_report("ai(0).words  >  1", _run("ai(0).words > 1")) == "ai(0).words > 1 (ai(0).words = 23)"
 
 
-def test_echo_replies_and_edges_past_markup():
-    draft = '*She tilts her head.* "The rain kept falling on the old roof. Coming?"'
-    echo = _run("prev.echo > 5", draft=draft, previous=("Outside, the rain kept falling on the old roof all night.",))
-    # The report quotes the shared run, so {{condition}} tells the Editor what was copied.
-    assert echo.passed and echo.values == (("prev.echo", '8 ("the rain kept falling on the old roof")'),)
-    assert _run("user.echo == 0 and prev.echo == 0", draft=draft).passed
-    # replies counts the chat, not a text; % by zero gives 0 like /.
-    assert _run("replies % 3 == 1 and replies % 0 == 0", draft=draft, replies=7).passed
-    # starts_with and ends_with look past quote marks, emphasis and brackets, and still match them as written.
-    assert _run('ends_with("?") and ends_with("!", "coming?") and starts_with("she")', draft=draft).passed
-    assert _run(r'ends_with("?\"") and starts_with("*")', draft=draft).passed
-    assert not _run('ends_with("?")', draft='"Coming?" she asks.').passed
-
-
-def test_prev_n_reads_the_last_replies_as_one_text():
-    # Newest first; prev(n) joins the last n oldest first, so a count or echo reaches any of them but prev does not.
-    previous = ("Night fell. Coming?", "The rain kept falling on the old roof. Ready?", "She just waited. Done?")
+def test_every_message_is_read_the_same_way_at_any_depth():
+    # The chat in order, ending in this turn's user message; ai(0) is the reply being checked.
+    messages = [
+        ("assistant", "Night fell. Coming?"),
+        ("user", "OOC: slower, please."),
+        ("assistant", "The rain kept falling on the old roof. Ready?"),
+        ("user", '*I nod.* "Lead on."'),
+    ]
     draft = "The rain kept falling on the old roof again. Well?"
-    assert _run('prev(3).count("just") == 1 and prev.count("just") == 0', draft=draft, previous=previous).passed
-    assert _run("prev(3).paragraphs == 3 and prev(2).words == 12", draft=draft, previous=previous).passed
-    assert _run("prev(2).echo == 8 and prev.echo == 0", draft=draft, previous=previous).values[0][0] == "prev(2).echo"
-    # No echo spans two replies: "ready night" is not a run, as replies are joined oldest first.
-    assert _run("prev(2).echo == 1", draft="ready night", previous=previous).passed
-    # starts_with and ends_with hold only when each of the n replies does, so a streak needs n replies.
-    assert _run('prev(3).ends_with("?") and not prev(3).starts_with("the")', draft=draft, previous=previous).passed
-    assert not _run('prev(4).ends_with("?")', draft=draft, previous=previous).passed
-    assert not _run('prev.ends_with("?")', draft=draft).passed
+    assert _run("replies == 2 and ai(1).words == 9 and ai(1, 2).words == 12", draft, messages).passed
+    assert _run(
+        'user(0).dialogue.words == 2 and user(1).contains("ooc") and not user(0).contains("ooc")', draft, messages
+    ).passed
+    # A range is one text: a count or echo reaches any of its messages, and the reply can be part of it.
+    assert _run('ai(0, 2).count("rain") == 2 and user(0, 1).contains("ooc")', draft, messages).passed
+    echo = _run("ai(1, 2).echo == 8 and ai(2).echo == 0", draft, messages)
+    assert echo.passed and echo.values[0] == ("ai(1, 2).echo", '8 ("the rain kept falling on the old roof")')
+    # No echo spans two messages: "ready night" is not a run of ai(1, 2), which reads oldest first.
+    assert _run("ai(1, 2).echo == 1", "night ready", messages).passed
+    # starts_with and ends_with hold only when each message does, so a streak needs that many messages.
+    assert _run('ai(0, 2).ends_with("?") and not ai(0, 2).starts_with("the")', draft, messages).passed
+    assert not _run('ai(0, 3).ends_with("?")', draft, messages).passed
+    assert not _run('ai(1).ends_with("?")', draft).passed
+
+
+def test_echo_and_edges_past_markup():
+    draft = '*She tilts her head.* "The rain kept falling on the old roof. Coming?"'
+    echo = _run("ai(1).echo > 5", draft, [("assistant", "Outside, the rain kept falling on the old roof all night.")])
+    # The report quotes the shared run, so {{condition}} tells the Editor what was copied.
+    assert echo.passed and echo.values == (("ai(1).echo", '8 ("the rain kept falling on the old roof")'),)
+    assert _run("user(0).echo == 0 and ai(1).echo == 0 and replies % 0 == 0", draft).passed
+    # starts_with and ends_with look past quote marks, emphasis and brackets, and still match them as written.
+    assert _run('ai(0).ends_with("?") and ai(0).ends_with("!", "coming?") and ai(0).starts_with("she")', draft).passed
+    assert _run(r'ai(0).ends_with("?\"") and ai(0).starts_with("*")', draft).passed
+    assert not _run('ai(0).ends_with("?")', '"Coming?" she asks.').passed
 
 
 def test_macros_fill_text_arguments_after_parsing():
-    assert _run('count("{{char}}") == 1', draft="Mara waits.").passed
+    assert _run('ai(0).count("{{char}}") == 1', "Mara waits.").passed
     # Inside a pattern a macro stands for its text, escaped.
-    assert _run('matches("{{char}}.") == 0', draft="Mara waits.").passed is False
-    assert _run(r'matches(r"\p{Han}") == 2', draft="漢字 here").passed
+    assert _run('ai(0).matches("{{char}}.") == 0', "Mara waits.").passed is False
+    assert _run(r'ai(0).matches(r"\p{Han}") == 2', "漢字 here").passed
     # "\n" in plain quotes is a line break, so a text can say where a name stands.
-    assert _run(r'contains("\n{{char}}") and count("\n{{char}}") == 1', draft="She waits.\nMara nods. Mara.").passed
-    assert not _run(r'contains("\n{{char}}")', draft="Mara waits.").passed
-    quoted = evaluate('count("{{char}}") == 1', ConditionInputs('Mara") or ("x'), expand=lambda text: 'Mara") or ("x')
+    assert _run(r'ai(0).contains("\n{{char}}") and ai(0).count("\n{{char}}") == 1', "She waits.\nMara nods. Mara.").passed
+    assert not _run(r'ai(0).contains("\n{{char}}")', "Mara waits.").passed
+    quoted = evaluate('ai(0).count("{{char}}") == 1', ConditionInputs('Mara") or ("x'), expand=lambda text: 'Mara") or ("x')
     assert quoted.passed and not quoted.error
 
 
 def test_count_names_and_quotes_as_a_reader_would():
     # Han and kana run on without spaces, so their edges are no word boundary; curly quotes count as straight ones.
-    assert _run('count("漢") == 2 and contains("好き")', draft="漢字が好き。漢は").passed
-    assert _run("""count('"') == 2""", draft="“Hi,” she said.").passed
+    assert _run('ai(0).count("漢") == 2 and ai(0).contains("好き")', "漢字が好き。漢は").passed
+    assert _run("""ai(0).count('"') == 2""", "“Hi,” she said.").passed
     # max_repeat leaves out the names a reply keeps repeating, which count("{{char}}") still sees.
     draft = "Mara looked up. Mara smiled. Mara walked to the door, and Mara paused at the door."
-    assert _run('max_repeat == 2 and count("{{char}}") == 4', draft=draft).values[0] == ("max_repeat", '2 ("door")')
+    assert _run('ai(0).max_repeat == 2 and ai(0).count("{{char}}") == 4', draft).values[0] == ("ai(0).max_repeat", '2 ("door")')
 
 
 def test_slow_metrics_do_not_spend_the_regex_budget():
     # A low-vocabulary echo is slow to find, but only regex matching spends the 50 ms.
     draft, previous = ("a b c d " * 800).strip(), ("d c b a " * 800).strip()
-    result = _run('prev.echo > 0 and count("a") > 0', draft=draft, previous=(previous,))
+    result = _run('ai(1).echo > 0 and ai(0).count("a") > 0', draft, [("assistant", previous)])
     assert result.passed and not result.error
 
 
-def test_scoped_text_preserves_separators_without_padding():
+def test_parts_preserve_separators_without_padding():
     draft = 'The watchman muttered "Hush." and peered through the window. "Wait."\n\n"Now." Then he stepped outside.'
     dialogue = '"Hush." "Wait."\n\n"Now."'
     narration = "The watchman muttered and peered through the window.\n\nThen he stepped outside."
-    assert _run(f"dialogue.chars == {len(dialogue)} and narration.chars == {len(narration)}", draft=draft).passed
+    assert _run(f"ai(0).dialogue.chars == {len(dialogue)} and ai(0).narration.chars == {len(narration)}", draft).passed
     assert _run(
-        r"""dialogue.matches(r'"Wait\."\n\n"Now\."') == 1 and narration.contains("muttered and peered")""", draft=draft
+        r"""ai(0).dialogue.matches(r'"Wait\."\n\n"Now\."') == 1 and ai(0).narration.contains("muttered and peered")""", draft
     ).passed
-    assert _run("dialogue.paragraphs == 2 and narration.paragraphs == 2", draft=draft).passed
+    assert _run("ai(0).dialogue.paragraphs == 2 and ai(0).narration.paragraphs == 2", draft).passed
 
 
 @pytest.mark.parametrize(
     ("src", "message"),
     [
-        ('"".__class__', "only prev, user, dialogue, narration have metrics"),
-        ("words.__class__", "only prev, user, dialogue, narration have metrics"),
+        ('"".__class__', "name the messages first"),
+        ("ai(0).words.__class__", "name the messages first"),
         ("open('x')", "Unknown function 'open'"),
         ("__import__('os').system('x')", "Unknown function"),
         ("lambda: 1", "Unsupported syntax"),
-        ("[w for w in words]", "Unsupported syntax"),
+        ("[w for w in ai(0).words]", "Unsupported syntax"),
         ("foo > 1", "Unknown name 'foo'"),
         ('"a" > 1', "only a function's argument"),
-        ("count(words)", "takes text in quotes"),
-        ('matches("(")', "Bad pattern"),
-        (r'matches("\bjust\b")', 'goes in r"..."'),
-        (r'count("\bjust")', "as escapes"),
-        (r'contains(r"\nMara")', "looks for text, not a pattern"),
-        ("words > " + "1" * 500, "at most 500 characters"),
-        (" + ".join(["words"] * 33), "at most 32"),
-        ("words >", "Syntax error"),
-        ("words ** 2", "Arithmetic is"),
-        ("echo > 3", "write prev.echo or user.echo"),
-        ("dialogue.echo > 3", "write prev.echo or user.echo"),
-        ("prev.replies > 3", "write it without prev"),
-        ("prev(3) > 1", "prev(3) needs a metric"),
-        ("prev(21).words > 1", "1 to 20"),
-        ("prev(n).words > 1", "1 to 20"),
-        ("user(2).words > 1", "Only prev takes a number"),
-        ('count("just")', "is a number, not a check"),
-        ("words > 1 and not words", "is a number, not a check"),
+        ("ai(0).count(words)", "takes text in quotes"),
+        ('ai(0).matches("(")', "Bad pattern"),
+        (r'ai(0).matches("\bjust\b")', 'goes in r"..."'),
+        (r'ai(0).count("\bjust")', "as escapes"),
+        (r'ai(0).contains(r"\nMara")', "looks for text, not a pattern"),
+        ("ai(0).words > " + "1" * 500, "at most 500 characters"),
+        (" + ".join(["ai(0).words"] * 33), "at most 32"),
+        ("ai(0).words >", "Syntax error"),
+        ("ai(0).words ** 2", "Arithmetic is"),
+        # Every read names its messages: no bare metric, function, part or speaker.
+        ("words > 3", "name it, as in ai(0).words"),
+        ('count("a") > 0', "call it on one"),
+        ("dialogue.words > 3", "part of a message"),
+        ("user.words > 3", "how far back"),
+        ("ai(0) > 1", "ai(0) needs a metric"),
+        ("ai(0).dialogue > 1", "needs a metric"),
+        ("ai(0).dialogue.narration.words > 1", "name the messages first"),
+        ("ai(21).words > 1", "depths run from 0 to 20"),
+        ("ai(3, 1).words > 1", "the nearer first"),
+        ("ai(n).words > 1", "how far back"),
+        ("ai(0).echo > 3", "start at ai(1)"),
+        ("ai(0, 2).echo > 3", "start at ai(1)"),
+        ("ai(0).replies > 3", "write it on its own"),
+        ('ai(0).count("just")', "is a number, not a check"),
+        ("ai(0).words > 1 and not ai(0).words", "is a number, not a check"),
         ("1 < 2", "reads nothing"),
-        ('ends_with(" ")', "skips whitespace"),
-        ('count("a" "b") > 0', "separate the texts with commas"),
+        ('ai(0).ends_with(" ")', "skips whitespace"),
+        ('ai(0).count("a" "b") > 0', "separate the texts with commas"),
     ],
 )
 def test_validation_rejects_what_the_language_does_not_have(src, message):
@@ -149,7 +159,7 @@ def test_validation_rejects_what_the_language_does_not_have(src, message):
 
 
 def test_a_runaway_pattern_fails_closed():
-    result = evaluate('matches("(?:a|aa)+$") > 0', ConditionInputs("a" * 5000 + "b"))
+    result = evaluate('ai(0).matches("(?:a|aa)+$") > 0', ConditionInputs("a" * 5000 + "b"))
     assert not result.passed and "ran past" in result.error
     assert validate("") == "" and evaluate("  ", ConditionInputs("x")).passed
 
@@ -202,8 +212,8 @@ def test_migration_folds_each_profiles_length_guard_into_a_rewrite_fragment_and_
         "WHERE gate_script != '' ORDER BY profile_id"
     ).fetchall()
     assert [row[:6] for row in fragments] == [
-        ("b", "length_guard_2", "rewrite", 0, 5, "words > 500"),
-        ("default", "length_guard", "rewrite", 1, 3, "words > 200"),
+        ("b", "length_guard_2", "rewrite", 0, 5, "ai(0).words > 500"),
+        ("default", "length_guard", "rewrite", 1, 3, "ai(0).words > 200"),
     ]
     assert "{{condition}}" in fragments[1][6] and "at most 3 paragraphs" in fragments[1][6]
     order = conn.execute(
@@ -227,6 +237,6 @@ def test_partial_backup_uses_only_the_exported_profiles_own_guard():
 
     assert conn.execute("SELECT enabled, gate_script FROM interactive_fragments WHERE id = 'length_guard_2'").fetchone() == (
         0,
-        "words > 500",
+        "ai(0).words > 500",
     )
     assert conn.execute("SELECT COUNT(*) FROM prompt_blocks WHERE kind = 'custom'").fetchone() == (0,)

@@ -1,7 +1,7 @@
 """Conversation-turn coverage for rewrite interactive fragments."""
 
 import backend.database as dbmod
-from backend.pipeline import handle_turn
+from backend.pipeline import handle_magic_rewrite, handle_turn
 from backend.pipeline.passes.editor.prompts import draft_bounds
 
 
@@ -129,7 +129,7 @@ async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(cl
     await dbmod.create_conversation(cid, "feedback", "Bot", "a scenario")
     await client.put("/api/settings", json={"enable_agent": True})
     await client.put_checked(
-        "/api/interactive-fragments/suggested_actions", json={"enabled": True, "gate_script": "words > 100"}
+        "/api/interactive-fragments/suggested_actions", json={"enabled": True, "gate_script": "ai(0).words > 100"}
     )
     await client.post_checked(
         "/api/interactive-fragments",
@@ -139,7 +139,7 @@ async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(cl
             "injection_label": "Weather",
             "description": "Name the weather; it matched {{condition}}.",
             "field_type": "feedback",
-            "gate_script": 'contains("rain")',
+            "gate_script": 'ai(0).contains("rain")',
         },
     )
     llm_mock.enqueue_writer("Rain hammered the roof.")
@@ -151,7 +151,7 @@ async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(cl
 
     [feedback_call] = [call for call in llm_mock.captured if call["pass"] == "feedback"]
     prompt = feedback_call["messages"][-1]["content"]
-    assert 'it matched contains("rain") (contains("rain") = true).' in prompt
+    assert 'it matched ai(0).contains("rain") (ai(0).contains("rain") = true).' in prompt
     assert "suggested_actions" not in prompt
     # The shared tools blob still offers every defined feedback fragment, so the cached prefix is unchanged.
     feedback_tool = next(tool for tool in feedback_call["tools"] if tool["function"]["name"] == "give_feedback")
@@ -162,8 +162,40 @@ async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(cl
     ]
 
 
+async def test_a_steered_regenerate_condition_reads_the_original_message_before_the_steering(client, llm_mock):
+    cid = "conv-steered-condition"
+    await dbmod.create_conversation(cid, "steered", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True})
+    await client.put_checked("/api/interactive-fragments/suggested_actions", json={"enabled": False})
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "branch_note",
+            "label": "Branch",
+            "injection_label": "Branch",
+            "description": "Add a note.",
+            "field_type": "feedback",
+            "gate_script": 'user(0).contains("shorter") and user(1).contains("lantern") and ai(1).contains("greeting")',
+        },
+    )
+    greeting, _ = await dbmod.add_message(cid, "assistant", "The greeting.", 0)
+    asked, _ = await dbmod.add_message(cid, "user", "Light the lantern?", 1, parent_id=greeting)
+    replaced, _ = await dbmod.add_message(cid, "assistant", "The replaced reply.", 2, parent_id=asked)
+    await dbmod.set_active_leaf(cid, replaced)
+    llm_mock.enqueue_writer("A new reply.")
+    llm_mock.enqueue_feedback(
+        [{"type": "function", "function": {"name": "give_feedback", "arguments": {"branch_note": "Noted."}}}]
+    )
+
+    events = await _drain(handle_magic_rewrite(cid, replaced, "shorter"))
+
+    # user(0) is the steering, user(1) the message the replaced reply answered, and ai(1) skips the replaced reply.
+    [record] = _records(events, "fragment_condition")
+    assert record["passed"] == 1, record
+
+
 async def test_an_invalid_condition_is_refused_with_its_reason(client):
-    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": 'matches("(")'})
+    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": 'ai(0).matches("(")'})
     assert response.status_code == 422 and response.json()["detail"].startswith("Condition: Bad pattern")
     response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": "__import__('os')"})
     assert response.status_code == 422 and "Unknown function" in response.json()["detail"]

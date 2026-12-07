@@ -19,7 +19,7 @@ notes appear in the **Inspector**. Each fragment becomes a separate note.
 A fragment with a **Cooldown** rests for that many turns after it returned a
 note, the same rule as a Director field.
 
-A fragment with a **Condition gate**, such as `dialogue.words < 0.15 * words`, runs only
+A fragment with a **Condition gate**, such as `ai(0).dialogue.words < 0.15 * ai(0).words`, runs only
 when the condition holds on the final reply; see
 [Fragment Conditions](fragment-conditions.md). The step is skipped when no
 fragment is left. Card JSON stores the condition as `gate_script`. Feedback

@@ -1,14 +1,14 @@
 # Length Guard
 
 The Length Guard is a [rewrite fragment](rewrite-fragments.md) that Orb ships
-disabled. Its [Condition](fragment-conditions.md) is `words > 240`, so the
+disabled. Its [Condition](fragment-conditions.md) is `ai(0).words > 240`, so the
 Editor rewrites a reply only when it runs over 240 words. The rewrite keeps the
 reply's story beats, dialogue, voice and markup, and does not cut it off.
 
 ## Configure it
 
 Open the Interactive Fragments list and enable **Length Guard**. To change the
-limit, edit its Condition, such as `words > 300`. Its Description says how many
+limit, edit its Condition, such as `ai(0).words > 300`. Its Description says how many
 paragraphs the rewrite may use; `{{condition}}` in it tells the Editor the
 limit and the reply's count.
 

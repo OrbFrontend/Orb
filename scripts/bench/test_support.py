@@ -61,7 +61,7 @@ async def test_auditor_matches_actual_editor(draft, history, user):
             {**DEFAULT_SETTINGS, "editor_audit_toggles": DEFAULT_TOGGLES},
             PHRASE_BANK,
             reasoning_on=False,
-            conditions=ConditionInputs("", user=user),
+            conditions=ConditionInputs("", [("user", user)]),
         )
     ]
     done = events[-1]

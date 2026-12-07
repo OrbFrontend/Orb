@@ -361,7 +361,7 @@ class _InteractiveCreate(ToolArguments):
     condition: str = _text(
         MAX_SOURCE_CHARS,
         "recast, rewrite, feedback: an expression over the reply's text that must hold for it to run, such as "
-        'words > 240 or count("just") > 3; checked before any gate_question. For anything beyond those, '
+        'ai(0).words > 240 or ai(0).count("just") > 3; checked before any gate_question. For anything beyond those, '
         f"{skill_pointer('conditions')} first.",
     )
     gate_question: str = _text(4000, "recast, rewrite: a yes/no question for the Judge; the edit runs only on yes.")

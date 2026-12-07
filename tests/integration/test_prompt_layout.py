@@ -64,7 +64,9 @@ async def _card_conversation(client) -> str:
 
 async def _guard(client) -> None:
     """Make every reply run the Editor: the seeded Length Guard, on with a tiny limit."""
-    await client.put_checked("/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "words > 5"})
+    await client.put_checked(
+        "/api/interactive-fragments/length_guard", json={"enabled": True, "gate_script": "ai(0).words > 5"}
+    )
 
 
 async def test_writer_blocks_leave_the_prefix_alone_and_the_editor_replays_them(client, llm_mock):

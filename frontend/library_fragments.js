@@ -435,7 +435,7 @@ function _conditionRowHtml(d) {
   const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
   return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
-      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="words > 240" value="${escAttr(script)}">
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" maxlength="500" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
@@ -506,20 +506,20 @@ function _insideQuotes(text) {
 function _conditionCompletions(vocab, value, caret) {
   const before = value.slice(0, caret);
   if (_insideQuotes(before)) return null;
-  // A prefix may take a count, as prev(3) does; the evaluator says which ones can.
-  const m = /(?:([A-Za-z_]\w*)(?:\(\s*\d*\s*\))?\.)?([A-Za-z_]\w*)?$/.exec(before);
-  if (!m || /[\w.]/.test(before[m.index - 1] || "")) return null;
-  const [, scope, partial = ""] = m;
+  // A read names its messages, as ai(0). or user(1, 3).dialogue. do, then what it measures.
+  const m = /(?:([A-Za-z_]\w*)\([\d\s,]*\)\.(?:([A-Za-z_]\w*)\.)?)?([A-Za-z_]\w*)?$/.exec(before);
+  if (!m || /[\w.)]/.test(before[m.index - 1] || "")) return null;
+  const [, speaker, part, partial = ""] = m;
+  const measures = [...vocab.metrics.map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
   let pool;
-  if (scope) {
-    if (!vocab.scopes.includes(scope)) return null;
-    pool = [...vocab.metrics[scope].map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
+  if (speaker) {
+    if (!vocab.speakers.includes(speaker) || (part && !vocab.parts.includes(part))) return null;
+    pool = part ? measures : [...vocab.parts.map((n) => [n, "part"]), ...measures];
   } else {
     if (!partial) return null;
     pool = [
-      ...vocab.metrics[""].map((n) => [n, "metric"]),
-      ...vocab.functions.map((n) => [n, "function"]),
-      ...vocab.scopes.map((n) => [n, "text"]),
+      ...vocab.speakers.map((n) => [n, "speaker"]),
+      ...vocab.chat.map((n) => [n, "metric"]),
       ...["and", "or", "not"].map((n) => [n, "keyword"]),
     ];
   }
@@ -530,8 +530,7 @@ function _conditionCompletions(vocab, value, caret) {
   if (
     items.length === 1 &&
     items[0].name === partial + suffix &&
-    items[0].kind !== "function" &&
-    items[0].kind !== "text"
+    !["function", "speaker", "part"].includes(items[0].kind)
   )
     return null;
   return items.length ? { start: caret - partial.length, end: caret + suffix.length, items } : null;
@@ -580,7 +579,11 @@ function _acceptConditionSuggest(input, index) {
       insert += '("")';
       pos += 2;
     }
-  } else if (it.kind === "text") {
+  } else if (it.kind === "speaker") {
+    // The depth comes next, as in ai(0); typing it and ")." brings the list back.
+    if (!rest.startsWith("(")) insert += "(";
+    pos++;
+  } else if (it.kind === "part") {
     if (!rest.startsWith(".")) insert += ".";
     pos++;
   }
@@ -589,7 +592,7 @@ function _acceptConditionSuggest(input, index) {
   input.setSelectionRange(pos, pos);
   _hideConditionSuggest();
   _checkConditionSoon(input);
-  if (it.kind === "text") _suggestCondition(input);
+  if (it.kind === "part") _suggestCondition(input);
 }
 
 document.addEventListener("input", (e) => {
