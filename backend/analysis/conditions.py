@@ -4,8 +4,9 @@
 nothing reaches ``eval``. Every read names its messages the same way: ``ai(d)`` and ``user(d)`` are the message *d* back from
 that speaker's newest, where ``ai(0)`` is the reply being checked, and ``ai(a, b)`` reads depths a through b as one text.
 ``.dialogue`` or ``.narration`` narrows any of them to its quoted or unquoted parts, and every metric and function then reads
-the same way. On a range, ``starts_with`` and ``ends_with`` check every requested message. ``echo`` compares ``ai(0)``
-with the messages named, and ``replies`` counts the chat, not a text. Text appears
+the same way; what reads a message's edge (``starts_with``, ``ends_with``, ``first_words``, ``last_words``) reads one
+message or item, not a range. ``echo`` compares ``ai(0)`` with the messages named, and ``replies`` counts the chat, not a
+text. Text appears
 only as a function argument, and its macros are expanded after parsing, so a name with quotes in it cannot change the script.
 
 A list works like a spreadsheet column: ``.each_message``, ``.each_paragraph`` or ``.each_sentence`` after the messages
@@ -79,7 +80,6 @@ _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "chars": lambda text: len(text.strip()),
     "paragraphs": lambda text: len(split_paragraphs(text)),
     "sentences": lambda text: len(split_sentences(text)),
-    "longest_paragraph": lambda text: max(map(count_words, split_paragraphs(text)), default=0),
 }
 _METRICS = (*_METRIC_VALUES, "max_repeat")
 # The longest run of words ai(0) shares with the messages named.
@@ -90,11 +90,13 @@ _REPLIES = "replies"
 _ECHO_SHOWN_WORDS = 12
 # The opening words of an item the report quotes when the check read no words of its own.
 _WITNESS_WORDS = 5
+# The function that counts a regular expression's matches; the others look for text.
+_PATTERN = "count_pattern"
 # Function name -> (fewest, most) text arguments.
 _FUNCTIONS: Mapping[str, tuple[int, int]] = {
     "count": (1, 16),
     "contains": (1, 16),
-    "matches": (1, 1),
+    _PATTERN: (1, 1),
     "starts_with": (1, 16),
     "ends_with": (1, 16),
 }
@@ -104,6 +106,8 @@ _CHECK_FUNCTIONS = frozenset({"contains", "starts_with", "ends_with"})
 _WORDS_FUNCTIONS = ("first_words", "last_words")
 _MAX_EDGE_WORDS = 50
 _TEXT_FUNCTIONS = (*_FUNCTIONS, *_WORDS_FUNCTIONS)
+# Functions that read a message's start or end, so one message or item, never a range.
+_EDGE_FUNCTIONS = frozenset({"starts_with", "ends_with", *_WORDS_FUNCTIONS})
 # Aggregate name -> an example: each turns a list back into one answer.
 _AGGREGATES: Mapping[str, str] = {
     "any": "any(ai(0).each_paragraph.words > 150)",
@@ -117,6 +121,8 @@ _AGGREGATES: Mapping[str, str] = {
 _CHECK_AGGREGATES = frozenset({"any", "all"})
 # The kinds of value a node has, which the validator tracks.
 _NUMBER, _CHECK, _WORDS = "number", "check", "words"
+# A letter or digit, where a text matches only whole words: not "_", which marks emphasis as in _she_.
+_WORD_CHAR = r"[^\W_]"
 # Quote marks, emphasis and brackets that starts_with and ends_with also look past: "Coming?" ends with "?".
 _EDGE_MARKERS = "".join(sorted(OPEN_QUOTES | CLOSE_QUOTES | TOGGLE_QUOTES)) + "'*_()[]{}"
 _COMPARE: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
@@ -248,6 +254,8 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST], within: _Within | None
     if isinstance(node, ast.Constant):
         if isinstance(node.value, str):
             raise ConditionError(f"Text in quotes is only a function's argument: {_segment(src, node)}.")
+        if isinstance(node.value, bool):
+            raise ConditionError(f"{node.value} is not a value here: a check stands on its own, or after not.")
         if not isinstance(node.value, int | float):
             raise ConditionError(f"Unsupported value {_segment(src, node)}.")
         return _NUMBER
@@ -317,6 +325,8 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST], within: _Within | None
             kind = _CHECK if name in _CHECK_FUNCTIONS else _NUMBER
         texts = _texts(node.func.value, src)
         assert texts is not None
+        if name in _EDGE_FUNCTIONS and not texts.unit and texts.first != texts.last:
+            _refuse_range_edge(node, name, texts, src)
         if not pool:
             _item(node, texts, kind, src, within)
         reads.append(node)
@@ -342,7 +352,7 @@ def _check_text_arguments(node: ast.Call, name: str, src: str) -> None:
                 raise ConditionError(f"{literal}: {name}() takes one text, in one pair of quotes.")
             raise ConditionError(f'{literal}: separate the texts with commas, as in {name}("a", "b").')
         _check_escapes(name, literal)
-        if name == "matches":
+        if name == _PATTERN:
             _compile_check(arg.value)
 
 
@@ -388,6 +398,8 @@ def _list_name(listed: _Texts) -> str:
 
 
 def _numeric(node: ast.AST, kind: str, src: str) -> None:
+    if kind == _CHECK:
+        raise ConditionError(_not_a_number(node, src))
     if kind == _WORDS:
         raise ConditionError(
             f"{_segment(src, node)} is words, not a number: compare it with ==, != or in, as in "
@@ -424,6 +436,9 @@ def _check_compare(node: ast.Compare, src: str, reads: list[ast.AST], within: _W
         return _CHECK
     operands = (node.left, *node.comparators)
     kinds = [_check(operand, src, reads, within) for operand in operands]
+    for operand, kind in zip(operands, kinds, strict=True):
+        if kind == _CHECK:
+            raise ConditionError(_not_a_number(operand, src))
     if _WORDS in kinds:
         if len(ops) != 1 or ops[0] not in (ast.Eq, ast.NotEq) or kinds.count(_WORDS) != 2:
             raise ConditionError(
@@ -431,6 +446,28 @@ def _check_compare(node: ast.Compare, src: str, reads: list[ast.AST], within: _W
             )
         _same_size(node.left, node.comparators[0], src)
     return _CHECK
+
+
+def _refuse_range_edge(node: ast.Call, name: str, texts: _Texts, src: str) -> None:
+    """Several messages joined have no edge of their own: point to each_message, which reads each one's."""
+    edge = "start" if name in ("starts_with", "first_words") else "end"
+    each = f"{texts.speaker}({texts.first}, {texts.last}).each_message" + (f".{texts.part}" if texts.part else "")
+    if name in _WORDS_FUNCTIONS:
+        size = _edge_size(node, src)
+        example = f"ai(0).{name}({size}) in {each}.{name}({size})"
+    else:
+        example = f"all({each}.{name}({', '.join(_segment(src, arg) for arg in node.args)})) or any(...)"
+    raise ConditionError(f"{_segment(src, node)}: several messages have no single {edge}. Read each one's, as in {example}.")
+
+
+def _not_a_number(node: ast.AST, src: str) -> str:
+    segment = _segment(src, node)
+    hint = "write it on its own, or after not"
+    if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute) and node.func.attr == "contains":
+        hint += f"; to count, use {_segment(src, node.func.value)}.count(...)"
+    elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _CHECK_AGGREGATES:
+        hint += "; to count the items it holds for, use count(...)"
+    return f"{segment} is a check, true or false, not a number: {hint}."
 
 
 def _same_size(left: ast.AST, right: ast.AST, src: str) -> None:
@@ -516,13 +553,13 @@ def _check_escapes(name: str, literal: str) -> None:
     if "\\" not in literal:
         return
     if literal[:1] in ("r", "R"):
-        if name != "matches":
+        if name != _PATTERN:
             raise ConditionError(f'{name}() looks for text, not a pattern: write a line break as {name}("\\n...").')
         return
     if any(escape not in _TEXT_ESCAPES for escape in re.findall(r"\\(.)", literal, re.DOTALL)):
-        if name == "matches":
-            raise ConditionError('A pattern with a backslash goes in r"...", as in matches(r"\\bword\\b").')
-        raise ConditionError(f'{name}() takes \\n, \\t, \\\\ and \\" as escapes; for a pattern, use matches(r"...").')
+        if name == _PATTERN:
+            raise ConditionError(f'A pattern with a backslash goes in r"...", as in {_PATTERN}(r"\\bword\\b").')
+        raise ConditionError(f'{name}() takes \\n, \\t, \\\\ and \\" as escapes; for a pattern, use {_PATTERN}(r"...").')
 
 
 def _string_literals(literal: str) -> int:
@@ -702,10 +739,9 @@ class _Scope:
     """The metrics and functions of the messages one read names, or of one item of a list: *messages* oldest first, read as
     one text joined by blank lines."""
 
-    def __init__(self, messages: Sequence[str], run: _Run, *, requested: int = 1) -> None:
+    def __init__(self, messages: Sequence[str], run: _Run) -> None:
         self.text = "\n\n".join(message for message in messages if message)
         self._messages = messages
-        self._requested = requested
         self._run = run
         self._metrics: dict[str, tuple[float, str]] = {}
 
@@ -753,13 +789,9 @@ class _Scope:
             return sum(self._run.count(self.folded, needle) for needle in args)
         if name == "contains":
             return any(self._run.count(self.folded, needle) for needle in args)
-        if name == "matches":
+        if name == _PATTERN:
             return self._run.matches(args[0], self.text)
-        if self._requested == 1:
-            return _at_edge(self.folded, name, args)
-        return len(self._messages) == self._requested and all(
-            _at_edge(_fold(message), name, args) for message in self._messages
-        )
+        return _at_edge(self.folded, name, args)
 
     def edge_words(self, name: str, size: int) -> _Words:
         """The text's first or last *size* words, or none when it has fewer."""
@@ -776,16 +808,31 @@ def _tokens(text: str) -> list[str]:
 def _at_edge(folded: str, name: str, args: list[str]) -> bool:
     """Whether *folded* starts (or ends) with any of *args*, also looking past quote marks, emphasis and brackets."""
     text = folded.strip()
-    bare = text.lstrip(_EDGE_MARKERS + " \t\n") if name == "starts_with" else text.rstrip(_EDGE_MARKERS + " \t\n")
+    start = name == "starts_with"
+    bare = text.lstrip(_EDGE_MARKERS + " \t\n") if start else text.rstrip(_EDGE_MARKERS + " \t\n")
     for needle in args:
         target = _fold(needle).strip()
-        if target and any(edge.startswith(target) if name == "starts_with" else edge.endswith(target) for edge in (text, bare)):
+        if target and any(_edge_match(edge, target, start=start) for edge in (text, bare)):
             return True
     return False
 
 
+def _edge_match(text: str, target: str, *, start: bool) -> bool:
+    """Whether *text* starts (or ends) with *target*, a whole word where *target* has a word edge, as count matches it:
+    "She" does not start "Shelly"."""
+    if start:
+        after = text[len(target) : len(target) + 1]
+        return text.startswith(target) and not (_word_edge(target[-1]) and _is_word_char(after))
+    before = text[: len(text) - len(target)][-1:]
+    return text.endswith(target) and not (_word_edge(target[0]) and _is_word_char(before))
+
+
+def _is_word_char(char: str) -> bool:
+    return bool(char) and bool(regex.match(_WORD_CHAR, char))
+
+
 def _word_edge(char: str) -> bool:
-    return bool(regex.match(r"\w", char)) and not CJK_WORD_CHAR.match(char)
+    return bool(regex.match(_WORD_CHAR, char)) and not CJK_WORD_CHAR.match(char)
 
 
 def _shown(value: int | bool) -> str:
@@ -863,7 +910,7 @@ class _Run:
         if texts not in self.scopes:
             chosen = reversed(self.newest_first(texts.speaker)[texts.first : texts.last + 1])
             messages = [self.part(message, texts.part) if texts.part else message.strip() for message in chosen]
-            self.scopes[texts] = _Scope(messages, self, requested=texts.last - texts.first + 1)
+            self.scopes[texts] = _Scope(messages, self)
         return self.scopes[texts]
 
     def item_scope(self, texts: _Texts, index: int) -> _Scope:
@@ -945,9 +992,9 @@ class _Run:
         pattern = regex.escape(target)
         # A whole word starts and ends at a boundary, except at a Han or kana character, which runs on without spaces.
         if _word_edge(target[0]):
-            pattern = r"(?<!\w)" + pattern
+            pattern = f"(?<!{_WORD_CHAR})" + pattern
         if _word_edge(target[-1]):
-            pattern += r"(?!\w)"
+            pattern += f"(?!{_WORD_CHAR})"
         return self.matches(pattern, folded)
 
     def matches(self, pattern: str, text: str) -> int:
@@ -1022,7 +1069,7 @@ class _Run:
                 self.note(node, named, words.shown(), words)
                 return words
             texts = [arg.value for arg in node.args if isinstance(arg, ast.Constant) and isinstance(arg.value, str)]
-            args = [self.text_arg(text, pattern=name == "matches") for text in texts]
+            args = [self.text_arg(text, pattern=name == _PATTERN) for text in texts]
             value = scope.call(name, args)
             self.note(node, named, _shown(value), value)
             return value
@@ -1363,8 +1410,6 @@ class _English:
             assert texts is not None
             if unit := _COUNT_UNITS.get(node.attr):
                 return f"{self.texts(texts, combined=True)} has {_quantity(amount, unit)}"
-            if node.attr == "longest_paragraph":
-                return f"the longest paragraph in {self.texts(texts)} has {_quantity(amount, 'word')}"
             if node.attr == "max_repeat":
                 return f"the most-used content word in {self.texts(texts)} appears {_quantity(amount, 'time')}"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
@@ -1377,7 +1422,7 @@ class _English:
             scope, args = self.texts(texts), self.arguments(node)
             if node.func.attr == "count" and len(args) == 1:
                 return f"{args[0]} appears {_quantity(amount, 'time')} in {scope}"
-            if node.func.attr == "matches":
+            if node.func.attr == _PATTERN:
                 return f"the pattern {args[0]} matches {_quantity(amount, 'time')} in {scope}"
         return None
 
@@ -1548,7 +1593,7 @@ class _English:
         name = node.func.attr
         needles = self.arguments(node)
         args = _joined(needles, "or")
-        if texts.first != texts.last and (every_message or (not texts.unit and name in ("starts_with", "ends_with"))):
+        if every_message:
             noun = self.noun(texts)
             how = "do not all" if negate else "all"
             if name == "contains":
@@ -1571,8 +1616,6 @@ class _English:
     def number(self, node: ast.AST) -> str:
         if isinstance(node, ast.Constant):
             value = node.value
-            if isinstance(value, bool):
-                return str(value).lower()
             return str(int(value)) if isinstance(value, float) and value.is_integer() and abs(value) < 1e15 else str(value)
         if isinstance(node, ast.Name):
             return self.valued(node, "the number of earlier replies")
@@ -1584,8 +1627,6 @@ class _English:
                 phrase = f"the number of words in the longest sequence {self.subject} shares with {self.echo_target(texts)}"
             elif node.attr == "max_repeat":
                 phrase = f"the number of times the most-used content word appears in {scope}"
-            elif node.attr == "longest_paragraph":
-                phrase = f"the word count of the longest paragraph in {scope}"
             else:
                 phrase = f"the {_COUNT_UNITS[node.attr]} count for {scope}"
             return self.valued(node, phrase)
@@ -1602,7 +1643,7 @@ class _English:
             if name in _WORDS_FUNCTIONS:
                 edge = "first" if name == "first_words" else "last"
                 return self.valued(node, f"the {edge} {args[0]} words of {self.texts(texts)}")
-            if name == "matches":
+            if name == _PATTERN:
                 what = f"the number of matches for the pattern {args[0]}"
             else:
                 what = f"the count of {args[0]}" if len(args) == 1 else f"the combined count of {_joined(args, 'and')}"

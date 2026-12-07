@@ -195,7 +195,7 @@ async def test_a_steered_regenerate_condition_reads_the_original_message_before_
 
 
 async def test_an_invalid_condition_is_refused_with_its_reason(client):
-    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": 'ai(0).matches("(")'})
+    response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": 'ai(0).count_pattern("(")'})
     assert response.status_code == 422 and response.json()["detail"].startswith("Condition: Bad pattern")
     response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": "__import__('os')"})
     assert response.status_code == 422 and "Unknown function" in response.json()["detail"]
