@@ -148,8 +148,8 @@ class _BlockCreate(ToolArguments):
     content: str = Field(
         min_length=1,
         max_length=MAX_ITEM_CHARS,
-        description='Its text. Macros such as {{char}} (read_skill "macros") and section placeholders such as {{scenario}} '
-        "work here.",
+        description="Its text. Macros such as {{char}} and section placeholders such as {{scenario}} work here; "
+        'read_skill "macros" explains both.',
     )
     region: LayoutRegion = Field(description=_REGIONS)
     role: Literal["default", "system", "user", "assistant"] = Field(

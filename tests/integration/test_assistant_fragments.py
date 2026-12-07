@@ -7,6 +7,7 @@ import pytest
 
 from backend.analysis import condition_vocabulary
 from backend.core import parse_decision_definition
+from backend.core.prompt_layout import SECTION_PLACEHOLDERS
 from backend.database import get_interactive_fragment, get_mood_fragment
 from backend.features.assistant import ToolFailure
 from backend.features.assistant.tools import CATEGORIES
@@ -193,9 +194,9 @@ async def test_skills_name_their_whole_language_and_are_offered_while_any_of_the
         *(rf"\b{function}\(" for function in vocabulary["functions"]),
     ]
     assert not [pattern for pattern in used if not re.search(pattern, text["conditions"])]
-    # Every macro backend/core/macros.py fills, and every value a decision's situation takes.
+    # Every macro backend/core/macros.py fills, every prompt block section, and every value a decision's situation takes.
     handled = {"user", "char", "cast", "description", "personality", "original", "roll::", "random::", "pick::", "time"}
-    handled |= {"date", "//", "trim"}
+    handled |= {"date", "//", "trim", *SECTION_PLACEHOLDERS}
     assert not [name for name in sorted(handled | STATE_MACROS) if "{{" + name not in text["macros"]]
 
     tools = await _tools(mode="library")

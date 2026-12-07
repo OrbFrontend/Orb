@@ -352,8 +352,8 @@ ids to the server's.
 
 A skill is reference text the model reads with `read_skill` when a task needs
 more than a schema says: `conditions` (the fragment condition language) and
-`macros` (macros in the text the tools write, and a decision's situation
-values). Under single call every schema goes out on every step, so a
+`macros` (macros in the text the tools write, prompt block sections, and a
+decision's situation values). Under single call every schema goes out on every step, so a
 description is paid for on each one; a skill is paid for once, by the request
 that reads it. Its text arrives as a tool result, appended to the conversation,
 so the system prompt and the cached prefix are unchanged, and it stays in the
