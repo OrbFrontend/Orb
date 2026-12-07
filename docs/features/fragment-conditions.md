@@ -154,15 +154,22 @@ Inside a pattern a macro matches its text literally.
 
 ## `{{condition}}` in a Description
 
-In a fragment's Description, `{{condition}}` becomes the condition and the
-values it read this turn:
+In a fragment's Description, `{{condition}}` becomes the condition in plain
+English, with the values it read this turn beside what they measure. It calls
+`ai(0)` the draft, or the reply in a feedback fragment, as the Editor's request
+around it does:
 
 ```text
 The draft is too long. It tripped this length check, which fires when a draft runs over the word limit:
-ai(0).words > 240 (ai(0).words = 312)
+word count of draft (312) is over 240
 
 Shorten it to that word limit or fewer and use at most 4 paragraphs.
 ```
+
+`ai(1).words > 1.5 * ai(0).words` reads `word count of previous reply (250) is over
+1.5 × word count of draft (160)`; an echo or `max_repeat` value quotes its words, as
+in `(8, "the rain kept falling on the old roof")`. A value that `and` or `or` did
+not need to read is left out.
 
 The condition says when the fragment runs, not what the reply should become, so
 word the Description around it as a check the draft failed.
@@ -174,8 +181,9 @@ is told. In a fragment without a condition, `{{condition}}` is empty.
 
 All of a condition's patterns share 500 ms of matching per check.
 
-The form checks a condition as you type and shows why it cannot run, and it
-refuses to save one that cannot. Typing a name suggests the speakers,
+The form checks a condition as you type. It shows the condition in plain
+English, as in *Runs when word count of this reply is over 240.*, or why it
+cannot run, and it refuses to save one that cannot. Typing a name suggests the speakers,
 parts, metrics and functions that fit there; Tab or Enter takes one. A condition
 from a character card is stored as written; if it cannot run, or a pattern runs
 out of time, the fragment is skipped for that turn and the Inspector record

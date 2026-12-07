@@ -51,9 +51,10 @@ def gate_question(fragment: Mapping[str, Any]) -> str:
 
 
 def condition_gate(
-    fragment: Mapping[str, Any], inputs: ConditionInputs, *, macros: Macros | None = None
+    fragment: Mapping[str, Any], inputs: ConditionInputs, *, macros: Macros | None = None, subject: str = "draft"
 ) -> tuple[ConditionResult, ParsedToolCall, str] | None:
-    """Evaluate a defined condition and return the result, Inspector record and ``{{condition}}`` text."""
+    """Evaluate a defined condition and return the result, Inspector record and ``{{condition}}`` text, which calls the
+    reply checked *subject*."""
     value = fragment.get("gate_script", "")
     script = value.strip() if isinstance(value, str) else ""
     if script:
@@ -72,7 +73,7 @@ def condition_gate(
     if result.error:
         arguments["error"] = result.error
         logger.warning("Condition of fragment %r failed (%s); skipping it", fragment.get("id", ""), result.error)
-    return result, {"name": CONDITION_RECORD_NAME, "arguments": arguments}, condition_report(script, result)
+    return result, {"name": CONDITION_RECORD_NAME, "arguments": arguments}, condition_report(script, result, subject=subject)
 
 
 def gate_replies(fragment: Mapping[str, Any]) -> int:

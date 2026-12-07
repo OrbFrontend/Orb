@@ -438,26 +438,31 @@ function _conditionRowHtml(d) {
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
+      <div class="field-hint" id="interactive-frag-condition-meaning" style="display:none"></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
 }
 
-function _setConditionProblem(problem) {
+function _setConditionProblem(problem, meaning = "") {
   const el = document.getElementById("interactive-frag-condition-error");
   if (!el) return;
   el.textContent = problem;
   el.style.display = problem ? "" : "none";
+  const said = document.getElementById("interactive-frag-condition-meaning");
+  if (!said) return;
+  said.textContent = meaning ? `Runs when ${meaning}.` : "";
+  said.style.display = meaning ? "" : "none";
 }
 
 // Live check: the server's own validator, so the form and the save agree. A newer keystroke drops an older answer.
 let _conditionCheckTimer = null;
 let _conditionCheckSeq = 0;
 
-async function _conditionProblem(input, script) {
-  if (input.hasAttribute("data-malformed-condition")) return CONDITION_TYPE_PROBLEM;
-  if (!script) return "";
-  const { problem } = await api.post("/interactive-fragments/condition-check", { script });
-  return problem || "";
+async function _conditionCheck(input, script) {
+  if (input.hasAttribute("data-malformed-condition")) return { problem: CONDITION_TYPE_PROBLEM, meaning: "" };
+  if (!script) return { problem: "", meaning: "" };
+  const { problem, meaning } = await api.post("/interactive-fragments/condition-check", { script });
+  return { problem: problem || "", meaning: meaning || "" };
 }
 
 function _checkConditionSoon(input) {
@@ -470,10 +475,12 @@ function _checkConditionSoon(input) {
   }
   _conditionCheckTimer = setTimeout(async () => {
     try {
-      const problem = await _conditionProblem(input, script);
-      if (seq === _conditionCheckSeq && input.isConnected) _setConditionProblem(problem);
+      const { problem, meaning } = await _conditionCheck(input, script);
+      if (seq === _conditionCheckSeq && input.isConnected) _setConditionProblem(problem, meaning);
     } catch (_e) {
-      // Unreachable server: the save still checks it.
+      // Unreachable server: the save still checks it. The meaning was of an older script, so it goes.
+      const said = document.getElementById("interactive-frag-condition-meaning");
+      if (seq === _conditionCheckSeq && said) said.style.display = "none";
     }
   }, 300);
 }
@@ -1120,8 +1127,11 @@ function _wireCardFragModal(type, isEdit, fragId) {
     }
     // Card fragments bypass the fragment routes, so the condition is checked here.
     if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) {
-      const problem = await _conditionProblem($("interactive-frag-condition"), d.gate_script).catch((e) => e.message);
-      _setConditionProblem(problem);
+      const { problem, meaning } = await _conditionCheck($("interactive-frag-condition"), d.gate_script).catch((e) => ({
+        problem: e.message,
+        meaning: "",
+      }));
+      _setConditionProblem(problem, meaning);
       if (problem) return;
     }
     // Card decisions bypass fragment routes, so validate them before saving.

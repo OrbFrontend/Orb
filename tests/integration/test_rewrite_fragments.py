@@ -151,7 +151,7 @@ async def test_a_feedback_fragment_whose_condition_fails_leaves_the_live_view(cl
 
     [feedback_call] = [call for call in llm_mock.captured if call["pass"] == "feedback"]
     prompt = feedback_call["messages"][-1]["content"]
-    assert 'it matched ai(0).contains("rain") (ai(0).contains("rain") = true).' in prompt
+    assert 'it matched reply contains "rain".' in prompt
     assert "suggested_actions" not in prompt
     # The shared tools blob still offers every defined feedback fragment, so the cached prefix is unchanged.
     feedback_tool = next(tool for tool in feedback_call["tools"] if tool["function"]["name"] == "give_feedback")

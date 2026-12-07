@@ -7,7 +7,7 @@ from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException
 
-from ...analysis import condition_vocabulary, validate_condition
+from ...analysis import condition_vocabulary, describe_condition, validate_condition
 from ...core import DECISION_COLUMNS, RESERVED_FRAGMENT_IDS
 from ...database import (
     FragmentIdTaken,
@@ -127,8 +127,9 @@ async def api_condition_vocabulary():
 
 @router.post("/api/interactive-fragments/condition-check")
 async def api_check_fragment_condition(data: FragmentConditionCheck):
-    """Why a fragment condition would not run, for the form's live check; ``""`` when it would."""
-    return {"problem": validate_condition(data.script)}
+    """Why a fragment condition would not run, for the form's live check, ``""`` when it would; and what it means."""
+    problem = validate_condition(data.script)
+    return {"problem": problem, "meaning": "" if problem else describe_condition(data.script)}
 
 
 @router.put("/api/interactive-fragments/reorder")

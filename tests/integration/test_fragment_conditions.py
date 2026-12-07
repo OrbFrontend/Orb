@@ -6,7 +6,7 @@ import sqlite3
 
 import pytest
 
-from backend.analysis.conditions import ConditionInputs, condition_report, evaluate, validate
+from backend.analysis.conditions import ConditionInputs, condition_report, condition_vocabulary, describe, evaluate, validate
 from backend.database.schema import CREATE_TABLES_SQL
 
 _DRAFT = (
@@ -32,7 +32,63 @@ def test_metrics_parts_and_count_boundaries():
     assert _run('ai(0).ends_with("KEPT ON.") and ai(0).starts_with("she")').passed
     # and/or short-circuit, so the report lists only what was read.
     assert _run('ai(0).words > 1 or ai(0).count("rain") > 0').values == (("ai(0).words", "23"),)
-    assert condition_report("ai(0).words  >  1", _run("ai(0).words > 1")) == "ai(0).words > 1 (ai(0).words = 23)"
+    assert condition_report("ai(0).words  >  1", _run("ai(0).words > 1")) == "word count of draft (23) is over 1"
+
+
+@pytest.mark.parametrize(
+    ("src", "said"),
+    [
+        ("240 < ai(0).words", "word count of this reply is over 240"),
+        ("0 < ai(0).words < 100", "word count of this reply is over 0 and under 100"),
+        ("-(ai(0).words + 1) < -1_000", "-(word count of this reply + 1) is under -1000"),
+        (
+            "ai(0).dialogue.words < 0.15 * ai(0).words",
+            "word count of this reply's dialogue is under 0.15 × word count of this reply",
+        ),
+        ("(ai(0).words - ai(1).words) * 2 > 10", "(word count of this reply - word count of previous reply) × 2 is over 10"),
+        ('ai(1, 5).count("a", "b") > 1', 'combined count of "a", "b" in previous 5 replies is over 1'),
+        ("user(0).dialogue.echo > 4", "longest word run this reply shares with latest user message's dialogue is over 4"),
+        ('ai(0, 3).ends_with("?")', 'each of this reply and 3 replies before it ends with "?"'),
+        ('ai(1, 2).dialogue.ends_with("?")', 'each of previous 2 replies ends with "?" in its dialogue'),
+        # not is pushed inward, so the English never says "not" over a clause it can negate.
+        ('not user(0, 2).contains("OOC")', 'none of last 3 user messages contains "OOC"'),
+        (
+            'not (ai(0).words > 5 or ai(2).contains("x", "y"))',
+            'word count of this reply is at most 5 and reply 2 back does not contain any of "x", "y"',
+        ),
+        # A group joined the other way keeps its parentheses, also once negation flips it.
+        (
+            "ai(0).words > 1 and replies > 2 or replies % 4 == 0",
+            "(word count of this reply is over 1 and number of earlier replies is over 2) or number of earlier replies mod 4 is 0",
+        ),
+        (
+            "replies > 2 and not (ai(1).words > 1 and 0 < ai(2).words < 9)",
+            "number of earlier replies is over 2 and (word count of previous reply is at most 1 or not (word count of reply 2 back is over 0 and under 9))",
+        ),
+    ],
+)
+def test_describe_says_the_condition_in_english(src, said):
+    assert describe(src) == said
+
+
+def test_every_name_in_the_vocabulary_has_english():
+    vocab = condition_vocabulary()
+    for metric in vocab["metrics"]:
+        assert describe(f"ai(1).{metric} > 1").startswith(("count", "word", "character", "paragraph", "sentence", "longest"))
+    for function in vocab["functions"]:
+        assert "this reply" in describe(
+            f'ai(0).{function}("x") > 0' if function in ("count", "matches") else f'ai(0).{function}("x")'
+        )
+
+
+def test_report_shows_each_value_once_beside_what_it_measures():
+    messages = [("assistant", "Outside, the rain kept on falling.")]
+    src = "ai(0).words > 1.5 * ai(1).words or ai(0).words > 2 and ai(1).echo > 2"
+    report = condition_report(src, _run(src, "Gaze. The rain kept on.", messages))
+    assert report == (
+        "word count of draft (5) is over 1.5 × word count of previous reply (6) or "
+        '(word count of draft is over 2 and longest word run draft shares with previous reply (4, "the rain kept on") is over 2)'
+    )
 
 
 def test_every_message_is_read_the_same_way_at_any_depth():

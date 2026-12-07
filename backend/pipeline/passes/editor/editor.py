@@ -333,7 +333,8 @@ def _feedback_conditions(
     records: list[ParsedToolCall] = []
     for fragment in fragments:
         condition = ""
-        if checked := condition_gate(fragment, inputs, macros=macros):
+        # The feedback prompt speaks of the reply that was just written, not a draft.
+        if checked := condition_gate(fragment, inputs, macros=macros, subject="reply"):
             result, record, condition = checked
             records.append(record)
             if not result.passed:

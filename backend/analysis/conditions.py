@@ -51,6 +51,7 @@ __all__ = [
     "ConditionResult",
     "condition_report",
     "condition_vocabulary",
+    "describe",
     "evaluate",
     "validate",
 ]
@@ -666,11 +667,225 @@ def evaluate(src: str, inputs: ConditionInputs, *, expand: Expand | None = None)
     return ConditionResult(passed=False, values=tuple(run.values), error=error)
 
 
-def condition_report(src: str, result: ConditionResult) -> str:
-    """What ``{{condition}}`` stands for: the script, then the values it read, as ``ai(0).words > 240 (ai(0).words = 312)``."""
-    script = " ".join(src.split())
+def condition_report(src: str, result: ConditionResult, *, subject: str = "draft") -> str:
+    """What ``{{condition}}`` stands for: the condition in plain English, with ``ai(0)`` called *subject* as the prompt
+    around it calls it, and the values it read, as ``word count of draft (312) is over 240``."""
+    return describe(src, result.values, subject=subject)
+
+
+def describe(src: str, values: Sequence[tuple[str, str]] = (), *, subject: str = "this reply") -> str:
+    """Condition *src* in sparse plain English; ``ai(0)`` is *subject*. *values*, as a result reads them, follow what they
+    measure. ``""`` when blank; a script that does not validate comes back as written."""
+    script = src.strip()
     if not script:
         return ""
-    if not result.values:
-        return script
-    return f"{script} ({', '.join(f'{label} = {shown}' for label, shown in result.values)})"
+    try:
+        tree = _parsed(script)
+    except ConditionError:
+        return " ".join(script.split())
+    return _English(script, subject, dict(values)).check(tree.body, negate=False)
+
+
+# What each metric measures, said of the messages a read names.
+_METRIC_PHRASES: Mapping[str, str] = {
+    "words": "word count of {}",
+    "chars": "character count of {}",
+    "paragraphs": "paragraph count of {}",
+    "sentences": "sentence count of {}",
+    "longest_paragraph": "word count of longest paragraph in {}",
+    "max_repeat": "count of most repeated word in {}",
+}
+# Comparison -> its phrase, and the comparison that is its negation or that reads it from the other side.
+_COMPARE_PHRASES: Mapping[type[ast.cmpop], str] = {
+    ast.Gt: "is over",
+    ast.GtE: "is at least",
+    ast.Lt: "is under",
+    ast.LtE: "is at most",
+    ast.Eq: "is",
+    ast.NotEq: "is not",
+}
+_NEGATED: Mapping[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.Gt: ast.LtE,
+    ast.GtE: ast.Lt,
+    ast.Lt: ast.GtE,
+    ast.LtE: ast.Gt,
+    ast.Eq: ast.NotEq,
+    ast.NotEq: ast.Eq,
+}
+_FLIPPED: Mapping[type[ast.cmpop], type[ast.cmpop]] = {
+    ast.Gt: ast.Lt,
+    ast.GtE: ast.LtE,
+    ast.Lt: ast.Gt,
+    ast.LtE: ast.GtE,
+    ast.Eq: ast.Eq,
+    ast.NotEq: ast.NotEq,
+}
+# Arithmetic -> (symbol, precedence).
+_ARITHMETIC_SYMBOLS: Mapping[type[ast.operator], tuple[str, int]] = {
+    ast.Add: ("+", 1),
+    ast.Sub: ("-", 1),
+    ast.Mult: ("×", 2),
+    ast.Div: ("÷", 2),
+    ast.Mod: ("mod", 2),
+}
+# A value that quotes what it measured, as ``8 ("the rain kept")``: shown as ``8, "the rain kept"`` so parentheses do not nest.
+_QUOTED_VALUE = re.compile(r"^(\S+) \((.*)\)$", re.DOTALL)
+_UNNESTED = r"\1, \2"
+
+
+def _any_of(items: Sequence[str]) -> str:
+    return items[0] if len(items) == 1 else f"any of {', '.join(items)}"
+
+
+def _literal(node: ast.AST) -> bool:
+    """A number as written, signed or not: a comparison reads better with it on the right."""
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub | ast.UAdd):
+        node = node.operand
+    return isinstance(node, ast.Constant)
+
+
+@dataclass(slots=True)
+class _English:
+    """One rendering of a checked tree: its source, what ``ai(0)`` is called, and the values not yet shown."""
+
+    src: str
+    subject: str
+    values: dict[str, str]
+
+    def check(self, node: ast.AST, *, negate: bool) -> str:
+        return self.clause(node, negate=negate)[0]
+
+    def clause(self, node: ast.AST, *, negate: bool) -> tuple[str, str]:
+        """A check, or its negation when *negate*, and the bare ``and`` or ``or`` that joins its parts (``""`` when none
+        does), so a caller that joins it the other way groups it. ``not`` is pushed inward rather than said."""
+        if isinstance(node, ast.BoolOp):
+            joiner = "and" if isinstance(node.op, ast.And) != negate else "or"
+            parts = []
+            for value in node.values:
+                text, inner = self.clause(value, negate=negate)
+                parts.append(f"({text})" if inner and inner != joiner else text)
+            return f" {joiner} ".join(parts), joiner
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+            return self.clause(node.operand, negate=not negate)
+        if isinstance(node, ast.Compare):
+            return self.compare(node, negate=negate)
+        if isinstance(node, ast.Call) and _function_name(node, self.src) in _CHECK_FUNCTIONS:
+            return self.call_check(node, negate=negate), ""
+        return (f"not ({self.number(node)})" if negate else self.number(node)), ""
+
+    def compare(self, node: ast.Compare, *, negate: bool) -> tuple[str, str]:
+        left, ops, rights = node.left, [type(op) for op in node.ops], list(node.comparators)
+        if len(ops) == 1:
+            op = _NEGATED[ops[0]] if negate else ops[0]
+            if _literal(left) and not _literal(rights[0]):
+                left, op, rights = rights[0], _FLIPPED[op], [left]
+            return f"{self.number(left)} {_COMPARE_PHRASES[op]} {self.number(rights[0])}", ""
+        if len(ops) == 2 and _literal(left) and not _literal(rights[0]):
+            # 0 < x < 100: x is over 0 and under 100.
+            first = f"{self.number(rights[0])} {_COMPARE_PHRASES[_FLIPPED[ops[0]]]} {self.number(left)}"
+            text = f"{first} and {self._then(ops[1])} {self.number(rights[1])}"
+        else:
+            terms = [self.number(term) for term in (left, *rights)]
+            text = " and ".join(f"{a} {_COMPARE_PHRASES[op]} {b}" for a, op, b in zip(terms, ops, terms[1:], strict=False))
+        return (f"not ({text})", "") if negate else (text, "and")
+
+    @staticmethod
+    def _then(op: type[ast.cmpop]) -> str:
+        phrase = _COMPARE_PHRASES[op]
+        return phrase if op in (ast.Eq, ast.NotEq) else phrase.removeprefix("is ")
+
+    def call_check(self, node: ast.Call, *, negate: bool) -> str:
+        assert isinstance(node.func, ast.Attribute)
+        texts = _texts(node.func.value, self.src)
+        assert texts is not None
+        name, noun = node.func.attr, self.texts(texts)
+        args = _any_of([_segment(self.src, arg) for arg in node.args])
+        # A part of a range is one text; a range itself is several messages, which "any of" or "each of" counts.
+        several = texts.last > texts.first and not texts.part
+        if name == "contains":
+            if several:
+                return f"{'none' if negate else 'any'} of {noun} contains {args}"
+            return f"{noun} {'does not contain' if negate else 'contains'} {args}"
+        edge = "start" if name == "starts_with" else "end"
+        if texts.last > texts.first:
+            # Over a range each message must, even within a part.
+            whole = self.noun(texts)
+            within = f" in {'their' if negate else 'its'} {texts.part}" if texts.part else ""
+            return (
+                f"not all of {whole} {edge} with {args}{within}" if negate else f"each of {whole} {edge}s with {args}{within}"
+            )
+        return f"{noun} does not {edge} with {args}" if negate else f"{noun} {edge}s with {args}"
+
+    def number(self, node: ast.AST) -> str:
+        if isinstance(node, ast.Constant):
+            value = node.value
+            return str(int(value)) if isinstance(value, float) and value.is_integer() and abs(value) < 1e15 else str(value)
+        if isinstance(node, ast.Name):
+            return self.valued(node, "number of earlier replies")
+        if isinstance(node, ast.Attribute):
+            texts = _texts(node.value, self.src)
+            assert texts is not None
+            if node.attr == _ECHO:
+                return self.valued(node, f"longest word run {self.subject} shares with {self.texts(texts)}")
+            return self.valued(node, _METRIC_PHRASES[node.attr].format(self.texts(texts)))
+        if isinstance(node, ast.Call):
+            name = _function_name(node, self.src)
+            if name in _CHECK_FUNCTIONS:
+                return f"({self.call_check(node, negate=False)})"
+            assert isinstance(node.func, ast.Attribute)
+            texts = _texts(node.func.value, self.src)
+            assert texts is not None
+            args = [_segment(self.src, arg) for arg in node.args]
+            if name == "matches":
+                what = f"match count of pattern {args[0]}"
+            else:
+                what = f"count of {args[0]}" if len(args) == 1 else f"combined count of {', '.join(args)}"
+            return self.valued(node, f"{what} in {self.texts(texts)}")
+        if isinstance(node, ast.BinOp):
+            symbol, rank = _ARITHMETIC_SYMBOLS[type(node.op)]
+            left, right = self.number(node.left), self.number(node.right)
+            if isinstance(node.left, ast.BinOp) and _ARITHMETIC_SYMBOLS[type(node.left.op)][1] < rank:
+                left = f"({left})"
+            if isinstance(node.right, ast.BinOp) and _ARITHMETIC_SYMBOLS[type(node.right.op)][1] <= rank:
+                right = f"({right})"
+            return f"{left} {symbol} {right}"
+        if isinstance(node, ast.UnaryOp) and not isinstance(node.op, ast.Not):
+            operand = self.number(node.operand)
+            if isinstance(node.operand, ast.BinOp):
+                operand = f"({operand})"
+            return f"{'-' if isinstance(node.op, ast.USub) else '+'}{operand}"
+        return f"({self.check(node, negate=False)})"
+
+    def valued(self, node: ast.AST, phrase: str) -> str:
+        """*phrase* with the value read at *node*, the first time it is shown."""
+        shown = self.values.pop(_segment(self.src, node), None)
+        if shown is None:
+            return phrase
+        return f"{phrase} ({_QUOTED_VALUE.sub(_UNNESTED, shown)})"
+
+    def texts(self, texts: _Texts) -> str:
+        noun = self.noun(texts)
+        if not texts.part:
+            return noun
+        # A possessive suits one message named by a noun; "reply 2 back's" and a range's would garble.
+        return f"{noun}'s {texts.part}" if texts.first == texts.last <= 1 else f"{texts.part} of {noun}"
+
+    def noun(self, texts: _Texts) -> str:
+        """The messages *texts* names, without its part."""
+        first, last = texts.first, texts.last
+        if texts.speaker == _AI:
+            if first == last:
+                noun = self.subject if first == 0 else "previous reply" if first == 1 else f"reply {first} back"
+            elif first == 0:
+                noun = f"{self.subject} and previous reply" if last == 1 else f"{self.subject} and {last} replies before it"
+            else:
+                noun = f"previous {last} replies" if first == 1 else f"replies {first}–{last} back"
+        elif first == last:
+            noun = (
+                "latest user message" if first == 0 else "previous user message" if first == 1 else f"user message {first} back"
+            )
+        elif first == 0:
+            noun = f"last {last + 1} user messages"
+        else:
+            noun = f"previous {last} user messages" if first == 1 else f"user messages {first}–{last} back"
+        return noun
