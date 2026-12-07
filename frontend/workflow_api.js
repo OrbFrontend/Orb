@@ -26,7 +26,7 @@ import {
   stepWorkflowVariant,
   workflowActionJob,
 } from "./chat.js";
-import { insertComposerText } from "./chat_composer.js";
+import { insertComposerText, submitComposer } from "./chat_composer.js";
 import { responseError, sseError } from "./errors.js";
 import { pressedSelection } from "./message_selection.js";
 import { closeModal, setModalCloseGuard, showConfirmModal, showModal } from "./modal.js";
@@ -51,7 +51,7 @@ import { clearTextEffect, startTextEffect } from "./workflow_text_effects.js";
 
 // Workflow modules use this facade for registration, requests, and playback.
 
-export const WORKFLOW_API_VERSION = 13;
+export const WORKFLOW_API_VERSION = 14;
 
 export {
   activateWorkflowVariant,
@@ -108,6 +108,7 @@ export {
   stopChannel,
   stopWorkflowJob,
   streamPost,
+  submitComposer,
   subscribe,
   toast,
   workflowActionJob,

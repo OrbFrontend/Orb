@@ -9,6 +9,7 @@ import {
   registerAction,
   registerWorkflowComposerControl,
   registerWorkflowToolsPanelCard,
+  submitComposer,
   subscribe,
   toast,
 } from "/static/workflow_api.js";
@@ -32,13 +33,13 @@ let lastTouchEnd = 0;
 let pending = 0;
 let queue = Promise.resolve();
 
-let language = "";
+let config = { language: "", auto_send: false };
 let languages = [];
 let status = null;
 let busy = "";
 
 function micTitle() {
-  if (phase !== "idle") return mode === "hold" ? "Release to finish" : "Click to finish";
+  if (phase !== "idle") return `${mode === "hold" ? "Release" : "Click"} to ${config.auto_send ? "send" : "finish"}`;
   return "Dictate";
 }
 
@@ -138,6 +139,7 @@ async function transcribe(samples, convId) {
   }
   let failed = 0;
   let reason = "";
+  let wrote = false;
   for (const piece of parts) {
     try {
       const { text } = await api.post(`/workflows/${WORKFLOW_ID}/query`, {
@@ -148,6 +150,7 @@ async function transcribe(samples, convId) {
         toast("That conversation was deleted, so the dictation was dropped.", true);
         break;
       }
+      wrote ||= Boolean(text);
     } catch (e) {
       console.warn("stt: transcription failed", e);
       failed++;
@@ -158,6 +161,8 @@ async function transcribe(samples, convId) {
   paintMic();
   if (failed)
     toast(parts.length > 1 ? `${failed} of ${parts.length} parts were not transcribed. ${reason}` : reason, true);
+  // A partial transcript stays in the box to fix; a later take, recording or queued, sends everything when it finishes.
+  else if (wrote && config.auto_send && pending === 0 && phase === "idle") submitComposer(convId);
 }
 
 function onMic(el, e) {
@@ -227,17 +232,26 @@ function languageHtml() {
     .map((code) => [code, languageName(code)])
     .sort((a, b) => a[1].localeCompare(b[1]))
     .map(
-      ([code, name]) => `<option value="${escAttr(code)}"${code === language ? " selected" : ""}>${esc(name)}</option>`,
+      ([code, name]) =>
+        `<option value="${escAttr(code)}"${code === config.language ? " selected" : ""}>${esc(name)}</option>`,
     )
     .join("");
   return `<label class="stt-language">Language
       <select data-wf-action="${WORKFLOW_ID}:language" data-wf-on="change">
-        <option value=""${language ? "" : " selected"}>Detect</option>${options}
+        <option value=""${config.language ? "" : " selected"}>Detect</option>${options}
       </select>
     </label>`;
 }
 
-const cardBody = () => `${setupHtml()}${micNote()}${languageHtml()}`;
+function autoSendHtml() {
+  if (!localMlReady(FEATURE)) return "";
+  return `<label class="lg-enforce-label" title="Off: the transcript waits in the message box for you to send it.">
+    <input type="checkbox"${config.auto_send ? " checked" : ""} data-wf-action="${WORKFLOW_ID}:autoSend" data-wf-on="change">
+    Auto-send when dictation finishes
+  </label>`;
+}
+
+const cardBody = () => `${setupHtml()}${micNote()}${languageHtml()}${autoSendHtml()}`;
 
 function refreshCard() {
   const el = document.getElementById(CARD_BODY_ID);
@@ -275,7 +289,8 @@ function loadStatus() {
 
 async function loadConfig() {
   try {
-    language = (await api.get(`/workflows/${WORKFLOW_ID}/config`))?.config?.language || "";
+    const saved = (await api.get(`/workflows/${WORKFLOW_ID}/config`))?.config;
+    config = { language: saved?.language || "", auto_send: saved?.auto_send === true };
   } catch (e) {
     console.warn("stt: config load failed", e);
   }
@@ -301,15 +316,25 @@ async function setup() {
   await loadStatus();
 }
 
-async function saveLanguage(el) {
-  const wanted = el.value;
+/** Save *patch* over the whole config, which the server replaces; answers whether it was saved. */
+async function saveConfig(patch, what) {
   try {
-    await api.put(`/workflows/${WORKFLOW_ID}/config`, { config: { language: wanted } });
-    language = wanted;
+    const saved = (await api.put(`/workflows/${WORKFLOW_ID}/config`, { config: { ...config, ...patch } }))?.config;
+    config = { language: saved?.language || "", auto_send: saved?.auto_send === true };
+    paintMic();
+    return true;
   } catch (e) {
-    toast(e?.message || "Could not save the language.", true);
-    el.value = language;
+    toast(e?.message || `Could not save ${what}.`, true);
+    return false;
   }
+}
+
+async function saveLanguage(el) {
+  if (!(await saveConfig({ language: el.value }, "the language"))) el.value = config.language;
+}
+
+async function saveAutoSend(el) {
+  if (!(await saveConfig({ auto_send: el.checked }, "the setting"))) el.checked = config.auto_send;
 }
 
 function injectStyles() {
@@ -325,6 +350,7 @@ injectStyles();
 registerAction(WORKFLOW_ID, "mic", onMic);
 registerAction(WORKFLOW_ID, "setup", () => setup());
 registerAction(WORKFLOW_ID, "language", (el) => saveLanguage(el));
+registerAction(WORKFLOW_ID, "autoSend", (el) => saveAutoSend(el));
 registerWorkflowComposerControl(WORKFLOW_ID, () => {
   queueMicrotask(paintMic);
   return micHtml();

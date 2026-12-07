@@ -219,14 +219,28 @@ function onComposerKeydown(e) {
   }
   if (e.key === "Enter" && !e.shiftKey) {
     e.preventDefault();
-    const validation = validate.validateChatInput(this.value);
-    if (!validation.valid) {
-      toast(validation.error, true);
-      return;
-    }
-    clearGhost();
-    sendMessage();
+    sendComposer();
   }
+}
+
+function sendComposer() {
+  const validation = validate.validateChatInput($("chat-input").value);
+  if (!validation.valid) {
+    toast(validation.error, true);
+    return;
+  }
+  clearGhost();
+  sendMessage();
+}
+
+/**
+ * Send what the message box holds, as Enter does, while *convId* is the conversation shown. Returns false when it is not
+ * shown or the box is empty.
+ */
+export function submitComposer(convId = S.activeConvId) {
+  if (convId == null || convId !== S.activeConvId || !$("chat-input").value.trim()) return false;
+  sendComposer();
+  return true;
 }
 
 export function initComposer() {

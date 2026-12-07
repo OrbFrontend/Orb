@@ -238,6 +238,7 @@ FROZEN_ABI = {
     "localMlReady",
     "refreshLocalMlStatus",
     "insertComposerText",
+    "submitComposer",
 }
 
 # -- 6. State ownership ---------------------------------------------------------

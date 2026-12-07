@@ -587,6 +587,8 @@ each theme as its Send and Stop buttons.
 around it, or onto the end of that conversation's draft once another is
 shown; it returns `false` once that conversation is deleted. Focus held by a
 composer control moves to the message box first, so Enter sends.
+`submitComposer(convId)` sends the message box as Enter does while that
+conversation is shown, and returns `false` when it is not or the box is empty.
 
 Use `registerAttachmentRenderer` for the workflow's own widgets. It is not
 enablement-gated so stored artifacts remain visible. Other workflow-owned cards,
