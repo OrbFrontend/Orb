@@ -30,7 +30,7 @@ def test_metrics_scopes_and_count_boundaries():
     assert result.passed and result.values == (("max_repeat", '4 ("gaze")'), ("paragraphs", "2"))
     # Dialogue is the quoted part only; prev and user are their own texts; x / 0 is 0.
     assert _run("dialogue.words == 5 and dialogue.words + narration.words == words").passed
-    assert _run("words > 2 * prev.words", previous="One two three.").passed
+    assert _run("words > 2 * prev.words", previous=("One two three.",)).passed
     assert not _run("words / prev.words > 1").passed
     assert _run('not user.contains("ooc")', user="Walk on.").passed
     assert not _run('not user.contains("OOC")', user="(ooc: pause)").passed
@@ -42,7 +42,7 @@ def test_metrics_scopes_and_count_boundaries():
 
 def test_echo_replies_and_edges_past_markup():
     draft = '*She tilts her head.* "The rain kept falling on the old roof. Coming?"'
-    echo = _run("prev.echo > 5", draft=draft, previous="Outside, the rain kept falling on the old roof all night.")
+    echo = _run("prev.echo > 5", draft=draft, previous=("Outside, the rain kept falling on the old roof all night.",))
     # The report quotes the shared run, so {{condition}} tells the Editor what was copied.
     assert echo.passed and echo.values == (("prev.echo", '8 ("the rain kept falling on the old roof")'),)
     assert _run("user.echo == 0 and prev.echo == 0", draft=draft).passed
@@ -52,6 +52,21 @@ def test_echo_replies_and_edges_past_markup():
     assert _run('ends_with("?") and ends_with("!", "coming?") and starts_with("she")', draft=draft).passed
     assert _run(r'ends_with("?\"") and starts_with("*")', draft=draft).passed
     assert not _run('ends_with("?")', draft='"Coming?" she asks.').passed
+
+
+def test_prev_n_reads_the_last_replies_as_one_text():
+    # Newest first; prev(n) joins the last n oldest first, so a count or echo reaches any of them but prev does not.
+    previous = ("Night fell. Coming?", "The rain kept falling on the old roof. Ready?", "She just waited. Done?")
+    draft = "The rain kept falling on the old roof again. Well?"
+    assert _run('prev(3).count("just") == 1 and prev.count("just") == 0', draft=draft, previous=previous).passed
+    assert _run("prev(3).paragraphs == 3 and prev(2).words == 12", draft=draft, previous=previous).passed
+    assert _run("prev(2).echo == 8 and prev.echo == 0", draft=draft, previous=previous).values[0][0] == "prev(2).echo"
+    # No echo spans two replies: "ready night" is not a run, as replies are joined oldest first.
+    assert _run("prev(2).echo == 1", draft="ready night", previous=previous).passed
+    # starts_with and ends_with hold only when each of the n replies does, so a streak needs n replies.
+    assert _run('prev(3).ends_with("?") and not prev(3).starts_with("the")', draft=draft, previous=previous).passed
+    assert not _run('prev(4).ends_with("?")', draft=draft, previous=previous).passed
+    assert not _run('prev.ends_with("?")', draft=draft).passed
 
 
 def test_macros_fill_text_arguments_after_parsing():
@@ -78,7 +93,7 @@ def test_count_names_and_quotes_as_a_reader_would():
 def test_slow_metrics_do_not_spend_the_regex_budget():
     # A low-vocabulary echo is slow to find, but only regex matching spends the 50 ms.
     draft, previous = ("a b c d " * 800).strip(), ("d c b a " * 800).strip()
-    result = _run('prev.echo > 0 and count("a") > 0', draft=draft, previous=previous)
+    result = _run('prev.echo > 0 and count("a") > 0', draft=draft, previous=(previous,))
     assert result.passed and not result.error
 
 
@@ -116,6 +131,10 @@ def test_scoped_text_preserves_separators_without_padding():
         ("echo > 3", "write prev.echo or user.echo"),
         ("dialogue.echo > 3", "write prev.echo or user.echo"),
         ("prev.replies > 3", "write it without prev"),
+        ("prev(3) > 1", "prev(3) needs a metric"),
+        ("prev(21).words > 1", "1 to 20"),
+        ("prev(n).words > 1", "1 to 20"),
+        ("user(2).words > 1", "Only prev takes a number"),
         ('count("just")', "is a number, not a check"),
         ("words > 1 and not words", "is a number, not a check"),
         ("1 < 2", "reads nothing"),

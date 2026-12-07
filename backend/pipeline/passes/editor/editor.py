@@ -421,9 +421,7 @@ async def editor_stage(
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
         replies = [m["content"] for m in history or () if m.get("role") == "assistant"]
-        conditions = ConditionInputs(
-            "", previous=replies[-1] if replies else "", user=condition_user_message, replies=len(replies)
-        )
+        conditions = ConditionInputs("", previous=replies[::-1], user=condition_user_message, replies=len(replies))
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:

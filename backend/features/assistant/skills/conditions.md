@@ -9,6 +9,7 @@ Syntax: Python expression syntax, but only numbers, + - * / %, < <= > >= == != (
 
 What it reads: without a prefix, a metric or function (both below) reads the reply as it stands at the fragment's turn, after the Editor's earlier edits; a feedback fragment reads the final reply. A prefix reads another text:
 - prev. the previous reply; empty before the first; in a group chat, whoever spoke it
+- prev(n). the last n replies (up to 20) read as one text: prev(4).count("just") counts across them, prev(5).echo finds a run copied from any of them. prev is prev(1). Only there, starts_with and ends_with hold when each of the n replies does, so they never hold before there are n
 - user. the user's message this turn
 - dialogue. the quoted parts of the reply; in a reply that does not quote its speech, the parts outside its *action* blocks
 - narration. the rest of the reply
@@ -40,6 +41,8 @@ Examples, goal then condition:
 - A word family is overused: count("very", "really", "quite") > 5
 - Too many questions: count("?") > 2
 - Copies the previous reply: prev.echo > 8
+- Copies any recent reply: prev(5).echo > 8
+- Four replies in a row end on a question: ends_with("?") and prev(3).ends_with("?")
 - Parrots the user: user.echo > 6
 - Every fourth reply, once the chat is underway: replies > 8 and replies % 4 == 0
 - Too many adverbs: matches(r"\b\w+ly\b") > 8

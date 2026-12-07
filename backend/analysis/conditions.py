@@ -2,8 +2,9 @@
 
 ``count("just") > 3 or words > 1.5 * prev.words`` is parsed with :mod:`ast` and walked by its own evaluator; nothing reaches
 ``eval``. Bare names read the draft; ``prev``, ``user``, ``dialogue`` and ``narration`` read the previous reply, the user's
-message, and the draft's quoted and unquoted parts. ``prev.echo`` and ``user.echo`` compare the draft with those texts, and
-``replies`` reads the chat, not a text. Text appears only as a function argument, and its macros are expanded
+message, and the draft's quoted and unquoted parts. ``prev(n)`` reads the last n replies as one text, except that
+``starts_with`` and ``ends_with`` hold only when each of the n does. ``prev.echo`` and ``user.echo`` compare the draft with
+those texts, and ``replies`` reads the chat, not a text. Text appears only as a function argument, and its macros are expanded
 after parsing, so a name with quotes in it cannot change the script.
 
 Every regex the script runs draws on one budget, so a script costs at most ``REGEX_DEADLINE_SECONDS`` of matching; the other
@@ -20,7 +21,7 @@ import re
 import tokenize as pytokenize
 import warnings
 from collections import Counter
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from difflib import SequenceMatcher
 from functools import cached_property, lru_cache
@@ -60,8 +61,12 @@ MAX_SOURCE_CHARS = 500
 MAX_READS = 32
 # The matching time every regex of one evaluation shares.
 REGEX_DEADLINE_SECONDS = 0.05
+# The most replies prev(n) reads.
+MAX_PREVIOUS = 20
 
 _SCOPES = ("prev", "user", "dialogue", "narration")
+# The one prefix that takes a count of replies: prev(3).
+_PREVIOUS = "prev"
 # Metric name -> its value on a text; ``max_repeat`` also names its word, so _Scope.metric computes it.
 _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "words": count_words,
@@ -128,11 +133,11 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ConditionInputs:
-    """What a condition reads: the draft, the newest previous reply (``""`` before the first), the user's message, and how many
-    replies precede the draft on its branch (the greeting included)."""
+    """What a condition reads: the draft, the previous replies newest first (none before the first), the user's message, and how
+    many replies precede the draft on its branch (the greeting included)."""
 
     draft: str
-    previous: str = ""
+    previous: Sequence[str] = ()
     user: str = ""
     replies: int = 0
 
@@ -187,11 +192,11 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
         reads.append(node)
         return None
     if isinstance(node, ast.Attribute):
-        scope = node.value.id if isinstance(node.value, ast.Name) else ""
-        if scope not in _SCOPES:
+        scope = prefix[0] if (prefix := _prefix(node.value)) else ""
+        if not scope:
             raise ConditionError(f"{_segment(src, node)!r}: only {', '.join(_SCOPES)} have metrics.")
         if node.attr in _FUNCTIONS:
-            raise ConditionError(f'{node.attr} is a function; call it, as in {scope}.{node.attr}("...").')
+            raise ConditionError(f'{node.attr} is a function; call it, as in {_segment(src, node.value)}.{node.attr}("...").')
         if node.attr == _REPLIES:
             raise ConditionError(f"replies counts the chat's replies; write it without {scope}.")
         if node.attr == _ECHO:
@@ -199,7 +204,7 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
                 raise ConditionError(_ECHO_PREFIX)
         elif node.attr not in _METRICS:
             metrics = (*_METRICS, _ECHO) if scope in _ECHO_SCOPES else _METRICS
-            raise ConditionError(f"{scope} has no metric {node.attr!r}. Metrics: {', '.join(metrics)}.")
+            raise ConditionError(f"{_segment(src, node.value)} has no metric {node.attr!r}. Metrics: {', '.join(metrics)}.")
         reads.append(node)
         return None
     if isinstance(node, ast.Call):
@@ -282,10 +287,28 @@ def _function_name(node: ast.Call, src: str) -> str:
     func = node.func
     if isinstance(func, ast.Name) and func.id in _FUNCTIONS:
         return func.id
-    if isinstance(func, ast.Attribute) and isinstance(func.value, ast.Name) and func.value.id in _SCOPES:
-        if func.attr in _FUNCTIONS:
-            return func.attr
+    if isinstance(func, ast.Attribute) and func.attr in _FUNCTIONS and _prefix(func.value):
+        return func.attr
+    if _prefix(node):
+        raise ConditionError(f"{_segment(src, node)} needs a metric, as in {_segment(src, node)}.words.")
     raise ConditionError(f"Unknown function {_segment(src, func)!r}. Functions: {', '.join(_FUNCTIONS)}.")
+
+
+def _prefix(node: ast.AST) -> tuple[str, int] | None:
+    """The text a prefix names and, for prev, how many replies it reads; None when *node* is no prefix.
+
+    :class:`ConditionError` for a count anywhere but prev, or one that is not a whole number from 1 to MAX_PREVIOUS.
+    """
+    if isinstance(node, ast.Name) and node.id in _SCOPES:
+        return node.id, 1
+    if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name) and node.func.id in _SCOPES):
+        return None
+    if node.func.id != _PREVIOUS:
+        raise ConditionError(f"Only prev takes a number of replies, as in prev(3).words; {node.func.id} is one text.")
+    count = node.args[0] if len(node.args) == 1 and not node.keywords else None
+    if not (isinstance(count, ast.Constant) and type(count.value) is int and 1 <= count.value <= MAX_PREVIOUS):
+        raise ConditionError(f"prev() takes how many replies to read, 1 to {MAX_PREVIOUS}, as in prev(3).words.")
+    return _PREVIOUS, count.value
 
 
 def _compile_check(pattern: str) -> None:
@@ -378,12 +401,14 @@ def _part(text: str, mask: list[bool], keep: bool) -> str:
 
 
 class _Scope:
-    """One text's metrics and functions."""
+    """One text's metrics and functions. A prev(n) scope also keeps its *replies*, oldest first, and the *size* it asked for."""
 
-    def __init__(self, text: str, run: _Run) -> None:
+    def __init__(self, text: str, run: _Run, replies: Sequence[str] | None = None, size: int = 0) -> None:
         self.text = text
         self._run = run
         self._metrics: dict[str, tuple[float, str]] = {}
+        self._replies = replies
+        self._size = size
 
     @cached_property
     def folded(self) -> str:
@@ -391,8 +416,13 @@ class _Scope:
 
     @cached_property
     def tokens(self) -> list[str]:
-        """The text's words as ``words`` counts them, case and punctuation dropped."""
-        return [token for start, end in word_spans(self.text) if (token := normalize_word(self.text[start:end]))]
+        """The text's words as ``words`` counts them, case and punctuation dropped; ``""`` parts replies, so no echo spans two."""
+        if self._replies is None:
+            return _tokens(self.text)
+        tokens: list[str] = []
+        for reply in self._replies:
+            tokens.extend(("", *_tokens(reply)) if tokens else _tokens(reply))
+        return tokens
 
     def echo(self, other: _Scope) -> tuple[float, str]:
         """The longest run of words this text shares with *other*, and the run, for the report."""
@@ -428,15 +458,25 @@ class _Scope:
             return any(self._run.count(self.folded, needle) for needle in args)
         if name == "matches":
             return self._run.matches(args[0], self.text)
-        text = self.folded.strip()
-        bare = text.lstrip(_EDGE_MARKERS + " \t\n") if name == "starts_with" else text.rstrip(_EDGE_MARKERS + " \t\n")
-        for needle in args:
-            target = _fold(needle).strip()
-            if target and any(
-                edge.startswith(target) if name == "starts_with" else edge.endswith(target) for edge in (text, bare)
-            ):
-                return True
-        return False
+        if self._replies is None:
+            return _at_edge(self.folded, name, args)
+        # Each of the n replies must start or end so: a streak, which does not hold before there are n.
+        return len(self._replies) == self._size and all(_at_edge(_fold(reply), name, args) for reply in self._replies)
+
+
+def _tokens(text: str) -> list[str]:
+    return [token for start, end in word_spans(text) if (token := normalize_word(text[start:end]))]
+
+
+def _at_edge(folded: str, name: str, args: list[str]) -> bool:
+    """Whether *folded* starts (or ends) with any of *args*, also looking past quote marks, emphasis and brackets."""
+    text = folded.strip()
+    bare = text.lstrip(_EDGE_MARKERS + " \t\n") if name == "starts_with" else text.rstrip(_EDGE_MARKERS + " \t\n")
+    for needle in args:
+        target = _fold(needle).strip()
+        if target and any(edge.startswith(target) if name == "starts_with" else edge.endswith(target) for edge in (text, bare)):
+            return True
+    return False
 
 
 def _word_edge(char: str) -> bool:
@@ -460,17 +500,20 @@ class _Run:
     scopes: dict[str, _Scope] = field(default_factory=dict)
     _names: frozenset[str] | None = None
 
-    def scope(self, name: str) -> _Scope:
-        if name not in self.scopes:
+    def scope(self, name: str, size: int = 1) -> _Scope:
+        key = f"{name}({size})" if name == _PREVIOUS else name
+        if key not in self.scopes:
             draft = self.inputs.draft
             if name in ("dialogue", "narration"):
                 mask = narration_mask(draft)
                 for part in ("dialogue", "narration"):
                     self.scopes[part] = _Scope(_part(draft, mask, keep=part == "narration"), self)
+            elif name == _PREVIOUS:
+                replies = [reply.strip() for reply in reversed(self.inputs.previous[:size])]
+                self.scopes[key] = _Scope("\n\n".join(replies), self, replies, size)
             else:
-                text = {"draft": draft, "prev": self.inputs.previous, "user": self.inputs.user}[name]
-                self.scopes[name] = _Scope(text, self)
-        return self.scopes[name]
+                self.scopes[key] = _Scope({"draft": draft, "user": self.inputs.user}[name], self)
+        return self.scopes[key]
 
     def record(self, node: ast.AST, shown: str) -> None:
         label = _segment(self.src, node)
@@ -546,14 +589,16 @@ class _Run:
                 return self._read(node, (self.inputs.replies, str(self.inputs.replies)))
             return self._read(node, self.scope("draft").metric(node.id))
         if isinstance(node, ast.Attribute):
-            assert isinstance(node.value, ast.Name)
+            prefix = _prefix(node.value)
+            assert prefix is not None
             if node.attr == _ECHO:
-                return self._read(node, self.scope("draft").echo(self.scope(node.value.id)))
-            return self._read(node, self.scope(node.value.id).metric(node.attr))
+                return self._read(node, self.scope("draft").echo(self.scope(*prefix)))
+            return self._read(node, self.scope(*prefix).metric(node.attr))
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute):
-                assert isinstance(node.func.value, ast.Name)
-                scope, name = self.scope(node.func.value.id), node.func.attr
+                prefix = _prefix(node.func.value)
+                assert prefix is not None
+                scope, name = self.scope(*prefix), node.func.attr
             else:
                 assert isinstance(node.func, ast.Name)
                 scope, name = self.scope("draft"), node.func.id

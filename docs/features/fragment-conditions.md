@@ -45,7 +45,10 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 | Condition | Runs when |
 |---|---|
 | `prev.echo > 8` | The reply copies a run of 8 words from the previous reply; the value quotes it |
+| `prev(5).echo > 8` | The reply copies a run of 8 words from any of the last 5 replies |
 | `user.echo > 6` | The reply parrots the user's message |
+| `prev(3).ends_with("?") and ends_with("?")` | Four replies in a row end on a question |
+| `count("just") + prev(4).count("just") > 8` | A tic is mild in each reply but heavy across them |
 | `replies > 10` | The chat is past its opening |
 | `replies % 4 == 0` | Every fourth reply |
 
@@ -96,6 +99,7 @@ rewrite fragment. A prefix reads another text:
 |---|---|
 | (none) | The reply |
 | `prev.` | The previous reply, or empty before the first. In a group chat it is the previous reply, whoever spoke it |
+| `prev(n).` | The last n replies, up to 20, read as one text joined by blank lines; fewer before there are n. `prev` is `prev(1)` |
 | `user.` | The user's message for this turn |
 | `dialogue.` | The quoted parts of the reply; in a reply that does not quote its speech, the parts outside its `*action*` blocks |
 | `narration.` | The rest of the reply |
@@ -117,7 +121,7 @@ Two more read something other than one text:
 
 | Metric | Value |
 |---|---|
-| `prev.echo`, `user.echo` | The most words in a row the reply shares with the previous reply or the user's message, ignoring case and punctuation. The value quotes the run. Only `prev` and `user` take it |
+| `prev.echo`, `user.echo` | The most words in a row the reply shares with the previous reply or the user's message, ignoring case and punctuation; `prev(n).echo` with any of the last n replies. The value quotes the run. Only `prev` and `user` take it |
 | `replies` | How many replies come before this one on the chat's branch, the greeting included; in a group chat, every speaker's. It takes no prefix |
 
 ### Functions
@@ -130,7 +134,7 @@ A function reads the reply, or the text its prefix names, as in
 | `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash. A Han or kana character has no word edge, so `"好き"` counts inside a sentence |
 | `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
 | `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
-| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk |
+| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk. On `prev(n)` they hold only when each of the n replies does, so they never hold before there are n |
 
 Curly and straight quotes count as the same: `’` and `‘` as `'`, `“` and `”` as `"`, in
 every function except `matches`.

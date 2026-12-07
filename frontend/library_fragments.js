@@ -506,7 +506,8 @@ function _insideQuotes(text) {
 function _conditionCompletions(vocab, value, caret) {
   const before = value.slice(0, caret);
   if (_insideQuotes(before)) return null;
-  const m = /(?:([A-Za-z_]\w*)\.)?([A-Za-z_]\w*)?$/.exec(before);
+  // A prefix may take a count, as prev(3) does; the evaluator says which ones can.
+  const m = /(?:([A-Za-z_]\w*)(?:\(\s*\d*\s*\))?\.)?([A-Za-z_]\w*)?$/.exec(before);
   if (!m || /[\w.]/.test(before[m.index - 1] || "")) return null;
   const [, scope, partial = ""] = m;
   let pool;
