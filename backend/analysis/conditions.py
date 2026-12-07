@@ -2,7 +2,8 @@
 
 ``count("just") > 3 or words > 1.5 * prev.words`` is parsed with :mod:`ast` and walked by its own evaluator; nothing reaches
 ``eval``. Bare names read the draft; ``prev``, ``user``, ``dialogue`` and ``narration`` read the previous reply, the user's
-message, and the draft's quoted and unquoted parts. Text appears only as a function argument, and its macros are expanded
+message, and the draft's quoted and unquoted parts. ``prev.echo`` and ``user.echo`` compare the draft with those texts, and
+``replies`` reads the chat, not a text. Text appears only as a function argument, and its macros are expanded
 after parsing, so a name with quotes in it cannot change the script.
 
 Every regex the script runs shares one deadline, so a script costs at most ``REGEX_DEADLINE_SECONDS`` of matching. A runtime
@@ -18,6 +19,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from functools import cached_property, lru_cache
 from itertools import groupby
 from time import monotonic
@@ -25,8 +27,16 @@ from typing import Any
 
 import regex
 
-from ..core.text_segmentation import HARD_LINE_BREAK_RE, PARA_SPLIT, split_paragraphs, split_sentences
-from .text.lexical import STOPWORDS, count_words, tokenize
+from ..core.text_segmentation import (
+    CLOSE_QUOTES,
+    HARD_LINE_BREAK_RE,
+    OPEN_QUOTES,
+    PARA_SPLIT,
+    TOGGLE_QUOTES,
+    split_paragraphs,
+    split_sentences,
+)
+from .text.lexical import STOPWORDS, count_words, normalize_word, tokenize, word_spans
 from .text.markup import narration_mask
 
 __all__ = [
@@ -58,14 +68,23 @@ _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "longest_paragraph": lambda text: max((count_words(p) for p in split_paragraphs(text)), default=0),
 }
 _METRICS = (*_METRIC_VALUES, "max_repeat")
+# The longest run of words the draft shares with the text its prefix names; only these prefixes name another text.
+_ECHO = "echo"
+_ECHO_SCOPES = ("prev", "user")
+# The chat's replies before this one; it reads no text, so it takes no prefix.
+_REPLIES = "replies"
+# The words of an echo the report quotes.
+_ECHO_SHOWN_WORDS = 12
 # Function name -> (fewest, most) text arguments.
 _FUNCTIONS: Mapping[str, tuple[int, int]] = {
     "count": (1, 16),
     "contains": (1, 16),
     "matches": (1, 1),
-    "starts_with": (1, 1),
-    "ends_with": (1, 1),
+    "starts_with": (1, 16),
+    "ends_with": (1, 16),
 }
+# Quote marks, emphasis and brackets that starts_with and ends_with also look past: "Coming?" ends with "?".
+_EDGE_MARKERS = "".join(sorted(OPEN_QUOTES | CLOSE_QUOTES | TOGGLE_QUOTES)) + "'*_()[]{}"
 _COMPARE: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
     ast.Lt: operator.lt,
     ast.LtE: operator.le,
@@ -80,6 +99,7 @@ _ARITHMETIC: Mapping[type[ast.operator], Callable[[Any, Any], Any]] = {
     ast.Mult: operator.mul,
     # Dividing by zero gives 0: a ratio to an empty text never fires.
     ast.Div: lambda a, b: a / b if b else 0,
+    ast.Mod: lambda a, b: a % b if b else 0,
 }
 _UNARY: Mapping[type[ast.unaryop], Callable[[Any], Any]] = {
     ast.Not: operator.not_,
@@ -99,11 +119,13 @@ class ConditionError(ValueError):
 
 @dataclass(frozen=True, slots=True)
 class ConditionInputs:
-    """The texts a condition reads: the draft, the newest previous reply (``""`` before the first), the user's message."""
+    """What a condition reads: the draft, the newest previous reply (``""`` before the first), the user's message, and how many
+    replies precede the draft on its branch (the greeting included)."""
 
     draft: str
     previous: str = ""
     user: str = ""
+    replies: int = 0
 
 
 @dataclass(frozen=True, slots=True)
@@ -135,7 +157,7 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
         return None
     if isinstance(node, ast.BinOp):
         if type(node.op) not in _ARITHMETIC:
-            raise ConditionError("Arithmetic is +, -, * and /.")
+            raise ConditionError("Arithmetic is +, -, *, / and %.")
         _check(node.left, src, reads)
         return _check(node.right, src, reads)
     if isinstance(node, ast.Constant):
@@ -149,8 +171,10 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             raise ConditionError(f'{node.id} is a function; call it, as in {node.id}("...").')
         if node.id in _SCOPES:
             raise ConditionError(f"{node.id} needs a metric, as in {node.id}.words.")
-        if node.id not in _METRICS:
-            raise ConditionError(f"Unknown name {node.id!r}. Metrics: {', '.join(_METRICS)}.")
+        if node.id == _ECHO:
+            raise ConditionError(_ECHO_PREFIX)
+        if node.id not in (*_METRICS, _REPLIES):
+            raise ConditionError(f"Unknown name {node.id!r}. Metrics: {', '.join((*_METRICS, _REPLIES))}.")
         reads.append(node)
         return None
     if isinstance(node, ast.Attribute):
@@ -159,8 +183,14 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
             raise ConditionError(f"{_segment(src, node)!r}: only {', '.join(_SCOPES)} have metrics.")
         if node.attr in _FUNCTIONS:
             raise ConditionError(f'{node.attr} is a function; call it, as in {scope}.{node.attr}("...").')
-        if node.attr not in _METRICS:
-            raise ConditionError(f"{scope} has no metric {node.attr!r}. Metrics: {', '.join(_METRICS)}.")
+        if node.attr == _REPLIES:
+            raise ConditionError(f"replies counts the chat's replies; write it without {scope}.")
+        if node.attr == _ECHO:
+            if scope not in _ECHO_SCOPES:
+                raise ConditionError(_ECHO_PREFIX)
+        elif node.attr not in _METRICS:
+            metrics = (*_METRICS, _ECHO) if scope in _ECHO_SCOPES else _METRICS
+            raise ConditionError(f"{scope} has no metric {node.attr!r}. Metrics: {', '.join(metrics)}.")
         reads.append(node)
         return None
     if isinstance(node, ast.Call):
@@ -182,6 +212,9 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
         reads.append(node)
         return None
     raise ConditionError(f"Unsupported syntax: {_segment(src, node)}.")
+
+
+_ECHO_PREFIX = "echo compares the reply with another text: write prev.echo or user.echo."
 
 
 def _check_escapes(name: str, literal: str) -> None:
@@ -247,9 +280,12 @@ def _parsed(src: str) -> ast.Expression:
     return tree
 
 
-def condition_vocabulary() -> dict[str, list[str]]:
-    """The names a condition may use, for an editor's autocomplete."""
-    return {"scopes": list(_SCOPES), "metrics": list(_METRICS), "functions": list(_FUNCTIONS)}
+def condition_vocabulary() -> dict[str, Any]:
+    """The names a condition may use, for an editor's autocomplete: the metrics each prefix takes (``""`` is none)."""
+    metrics = {"": [*_METRICS, _REPLIES]}
+    for scope in _SCOPES:
+        metrics[scope] = [*_METRICS, _ECHO] if scope in _ECHO_SCOPES else list(_METRICS)
+    return {"scopes": list(_SCOPES), "metrics": metrics, "functions": list(_FUNCTIONS)}
 
 
 def validate(src: str) -> str:
@@ -307,6 +343,21 @@ class _Scope:
     def folded(self) -> str:
         return _fold(self.text)
 
+    @cached_property
+    def tokens(self) -> list[str]:
+        """The text's words as ``words`` counts them, case and punctuation dropped."""
+        return [token for start, end in word_spans(self.text) if (token := normalize_word(self.text[start:end]))]
+
+    def echo(self, other: _Scope) -> tuple[float, str]:
+        """The longest run of words this text shares with *other*, and the run, for the report."""
+        mine, theirs = self.tokens, other.tokens
+        match = SequenceMatcher(None, mine, theirs, autojunk=False).find_longest_match(0, len(mine), 0, len(theirs))
+        if not match.size:
+            return 0, "0"
+        run = mine[match.a : match.a + match.size]
+        shown = " ".join(run[:_ECHO_SHOWN_WORDS]) + (" …" if match.size > _ECHO_SHOWN_WORDS else "")
+        return match.size, f'{match.size} ("{shown}")'
+
     def metric(self, name: str) -> tuple[float, str]:
         """The metric's value and how the report shows it."""
         if name != "max_repeat":
@@ -325,8 +376,15 @@ class _Scope:
             return any(self._run.count(self.folded, needle) for needle in args)
         if name == "matches":
             return self._run.matches(args[0], self.text)
-        needle, text = _fold(args[0]).strip(), self.folded.strip()
-        return bool(needle) and (text.startswith(needle) if name == "starts_with" else text.endswith(needle))
+        text = self.folded.strip()
+        bare = text.lstrip(_EDGE_MARKERS + " \t\n") if name == "starts_with" else text.rstrip(_EDGE_MARKERS + " \t\n")
+        for needle in args:
+            target = _fold(needle).strip()
+            if target and any(
+                edge.startswith(target) if name == "starts_with" else edge.endswith(target) for edge in (text, bare)
+            ):
+                return True
+        return False
 
 
 def _shown(value: int | bool) -> str:
@@ -417,9 +475,13 @@ class _Run:
         if isinstance(node, ast.Constant):
             return node.value
         if isinstance(node, ast.Name):
+            if node.id == _REPLIES:
+                return self._read(node, (self.inputs.replies, str(self.inputs.replies)))
             return self._read(node, self.scope("draft").metric(node.id))
         if isinstance(node, ast.Attribute):
             assert isinstance(node.value, ast.Name)
+            if node.attr == _ECHO:
+                return self._read(node, self.scope("draft").echo(self.scope(node.value.id)))
             return self._read(node, self.scope(node.value.id).metric(node.attr))
         if isinstance(node, ast.Call):
             if isinstance(node.func, ast.Attribute):

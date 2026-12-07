@@ -6,7 +6,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from ....analysis import ConditionInputs
@@ -161,8 +161,7 @@ async def reply_edit_step(
     *,
     writer_request: Sequence[ChatMessage],
     effective_msg: str,
-    condition_user: str,
-    previous_reply: str,
+    conditions: ConditionInputs,
     judge_config: JudgeConfig | None = None,
     recent_replies: Sequence[str] = (),
     macros: Macros | None = None,
@@ -175,9 +174,9 @@ async def reply_edit_step(
     rewrite fragment. Each fragment edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
     kind changes.
 
-    A fragment with a condition first evaluates it on the draft as the earlier fragments left it, and is skipped when it does
-    not hold (or fails); ``{{condition}}`` in its description then stands for the script and the values it read. A fragment
-    with a gate question next asks the Judge about that draft, and is skipped on a no. The gate may also show the Judge some
+    A fragment with a condition first evaluates it on the draft as the earlier fragments left it, reading the other texts and
+    the reply count from *conditions*, and is skipped when it does not hold (or fails); ``{{condition}}`` in its description
+    then stands for the script and the values it read. A fragment with a gate question next asks the Judge about that draft, and is skipped on a no. The gate may also show the Judge some
     of *recent_replies* (newest first). Every gate in the step shares one ``GATE_BUDGET_SECONDS`` of Judge waiting.
 
     A fragment whose call fails is reported as a ``failure`` event and skipped; the draft keeps the earlier fragments' edits and
@@ -209,8 +208,7 @@ async def reply_edit_step(
             stopped=lambda: client.is_aborted,
         ) as timing:
             condition = ""
-            inputs = ConditionInputs(current, previous=previous_reply, user=condition_user)
-            if checked := condition_gate(fragment, inputs, macros=macros):
+            if checked := condition_gate(fragment, replace(conditions, draft=current), macros=macros):
                 result, record, condition = checked
                 all_calls.append(record)
                 if not result.passed:

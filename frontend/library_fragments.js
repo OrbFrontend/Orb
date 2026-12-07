@@ -512,11 +512,11 @@ function _conditionCompletions(vocab, value, caret) {
   let pool;
   if (scope) {
     if (!vocab.scopes.includes(scope)) return null;
-    pool = [...vocab.metrics.map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
+    pool = [...vocab.metrics[scope].map((n) => [n, "metric"]), ...vocab.functions.map((n) => [n, "function"])];
   } else {
     if (!partial) return null;
     pool = [
-      ...vocab.metrics.map((n) => [n, "metric"]),
+      ...vocab.metrics[""].map((n) => [n, "metric"]),
       ...vocab.functions.map((n) => [n, "function"]),
       ...vocab.scopes.map((n) => [n, "text"]),
       ...["and", "or", "not"].map((n) => [n, "keyword"]),

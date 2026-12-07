@@ -38,6 +38,16 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 | `count("{{char}}") > 6` | The character's name is repeated |
 | `matches(r"\b\w+ly\b") > 8` | There are too many adverbs |
 | `max_repeat > 4` | Any content word is overused; the value names it |
+| `count("?") > 2` | The reply asks too many questions |
+
+**Echoes and pacing**
+
+| Condition | Runs when |
+|---|---|
+| `prev.echo > 8` | The reply copies a run of 8 words from the previous reply; the value quotes it |
+| `user.echo > 6` | The reply parrots the user's message |
+| `replies > 10` | The chat is past its opening |
+| `replies % 4 == 0` | Every fourth reply |
 
 **Leaks and format**
 
@@ -61,10 +71,10 @@ message is out of character.
 A condition is written in Python expression syntax, but it is not Python: Orb
 reads it with its own evaluator, and only the parts below are allowed.
 
-- Numbers, `+ - * /`, comparisons `< <= > >= == !=` (they chain, as in
+- Numbers, `+ - * / %`, comparisons `< <= > >= == !=` (they chain, as in
   `0 < words < 100`), `and`, `or`, `not` and parentheses.
 - Dividing by zero gives 0, so `words / prev.words > 1.5` does not run the
-  fragment before there is a previous reply.
+  fragment before there is a previous reply. `%` by zero gives 0 too.
 - Text in quotes is allowed only as a function's argument. In plain quotes,
   `\n` is a line break and `\t` a tab; `\\` and `\"` write a backslash and a
   quote. A pattern with any other backslash goes in `r"..."`, as in
@@ -99,6 +109,13 @@ Every text has these:
 | `longest_paragraph` | The longest paragraph's words |
 | `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count) |
 
+Two more read something other than one text:
+
+| Metric | Value |
+|---|---|
+| `prev.echo`, `user.echo` | The most words in a row the reply shares with the previous reply or the user's message, ignoring case and punctuation. The value quotes the run. Only `prev` and `user` take it |
+| `replies` | How many replies come before this one on the chat's branch, the greeting included; in a group chat, every speaker's. It takes no prefix |
+
 ### Functions
 
 A function reads the reply, or the text its prefix names, as in
@@ -109,7 +126,7 @@ A function reads the reply, or the text its prefix names, as in
 | `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash |
 | `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
 | `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
-| `starts_with("a")`, `ends_with("a")` | Whether the text, without surrounding whitespace, starts or ends with it, ignoring case |
+| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk |
 
 `’` and `'` count as the same character in `count` and `contains`.
 

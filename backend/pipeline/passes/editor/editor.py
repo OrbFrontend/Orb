@@ -7,7 +7,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -163,12 +163,12 @@ async def editor_pass(
     macros: Macros | None = None,
     subject_history: Sequence[TaggedReply] | None = None,
     timing_entries: list[GenerationTimingRow] | None = None,
-    condition_user_message: str,
-    previous_reply: str = "",
+    conditions: ConditionInputs,
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
 
-    *subject_history* (newest first) turns the subject fixation edit on; None leaves it off.
+    *subject_history* (newest first) turns the subject fixation edit on; None leaves it off. *conditions* is what fragment
+    conditions read besides the draft, which each one takes as it stands at its turn.
 
     A failing call does not end the pass. Its sub-step reports it as a ``failure`` event and keeps what its finished calls
     produced; the later sub-steps still run on the best draft reached.
@@ -255,8 +255,7 @@ async def editor_pass(
                 reply_edit_fragments,
                 writer_request=writer_msg,
                 effective_msg=effective_msg,
-                condition_user=condition_user_message,
-                previous_reply=previous_reply,
+                conditions=conditions,
                 judge_config=judge_config,
                 recent_replies=_baseline_window(base, audit_context_msgs),
                 macros=macros,
@@ -278,7 +277,7 @@ async def editor_pass(
     if feedback_fragments and final_text and not client.is_aborted:
         # Conditions narrow the live view only; the tools blob offers every defined feedback fragment, so it stays cached.
         feedback_fragments, records = _feedback_conditions(
-            feedback_fragments, ConditionInputs(final_text, previous=previous_reply, user=condition_user_message), macros=macros
+            feedback_fragments, replace(conditions, draft=final_text), macros=macros
         )
         if records:
             done["tool_calls"] = [*(done.get("tool_calls") or []), *records]
@@ -421,7 +420,10 @@ async def editor_stage(
         if editor_audit_history is not None:
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
-        previous_reply = next((m["content"] for m in reversed(history or ()) if m.get("role") == "assistant"), "")
+        replies = [m["content"] for m in history or () if m.get("role") == "assistant"]
+        conditions = ConditionInputs(
+            "", previous=replies[-1] if replies else "", user=condition_user_message, replies=len(replies)
+        )
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:
@@ -451,8 +453,7 @@ async def editor_stage(
                 macros=macros,
                 subject_history=subject_history,
                 timing_entries=state.latency_breakdown,
-                condition_user_message=condition_user_message,
-                previous_reply=previous_reply,
+                conditions=conditions,
             ),
             during="editor",
             note="Editor pass failed; keeping the draft it had reached",

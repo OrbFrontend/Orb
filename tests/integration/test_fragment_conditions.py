@@ -15,7 +15,7 @@ _DRAFT = (
 )
 
 
-def _run(src: str, **inputs: str):
+def _run(src: str, **inputs):
     return evaluate(
         src, ConditionInputs(inputs.pop("draft", _DRAFT), **inputs), expand=lambda text: text.replace("{{char}}", "Mara")
     )
@@ -38,6 +38,20 @@ def test_metrics_scopes_and_count_boundaries():
     # and/or short-circuit, so the report lists only what was read.
     assert _run('words > 1 or count("rain") > 0').values == (("words", "23"),)
     assert condition_report("words  >  1", _run("words > 1")) == "words > 1 (words = 23)"
+
+
+def test_echo_replies_and_edges_past_markup():
+    draft = '*She tilts her head.* "The rain kept falling on the old roof. Coming?"'
+    echo = _run("prev.echo > 5", draft=draft, previous="Outside, the rain kept falling on the old roof all night.")
+    # The report quotes the shared run, so {{condition}} tells the Editor what was copied.
+    assert echo.passed and echo.values == (("prev.echo", '8 ("the rain kept falling on the old roof")'),)
+    assert _run("user.echo == 0 and prev.echo == 0", draft=draft).passed
+    # replies counts the chat, not a text; % by zero gives 0 like /.
+    assert _run("replies % 3 == 1 and replies % 0 == 0", draft=draft, replies=7).passed
+    # starts_with and ends_with look past quote marks, emphasis and brackets, and still match them as written.
+    assert _run('ends_with("?") and ends_with("!", "coming?") and starts_with("she")', draft=draft).passed
+    assert _run(r'ends_with("?\"") and starts_with("*")', draft=draft).passed
+    assert not _run('ends_with("?")', draft='"Coming?" she asks.').passed
 
 
 def test_macros_fill_text_arguments_after_parsing():
@@ -82,6 +96,10 @@ def test_scoped_text_preserves_separators_without_padding():
         ("words > " + "1" * 500, "at most 500 characters"),
         (" + ".join(["words"] * 33), "at most 32"),
         ("words >", "Syntax error"),
+        ("words ** 2", "Arithmetic is"),
+        ("echo > 3", "write prev.echo or user.echo"),
+        ("dialogue.echo > 3", "write prev.echo or user.echo"),
+        ("prev.replies > 3", "write it without prev"),
     ],
 )
 def test_validation_rejects_what_the_language_does_not_have(src, message):
