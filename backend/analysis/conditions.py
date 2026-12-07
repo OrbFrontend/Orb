@@ -45,8 +45,6 @@ from .text.lexical import CJK_WORD_CHAR, STOPWORDS, count_words, normalize_word,
 from .text.markup import narration_mask
 
 __all__ = [
-    "MAX_READS",
-    "MAX_SOURCE_CHARS",
     "REGEX_DEADLINE_SECONDS",
     "ConditionError",
     "ConditionInputs",
@@ -57,11 +55,8 @@ __all__ = [
     "validate",
 ]
 
-MAX_SOURCE_CHARS = 500
-# Metric reads and function calls one script may make.
-MAX_READS = 32
 # The matching time every regex of one evaluation shares.
-REGEX_DEADLINE_SECONDS = 0.05
+REGEX_DEADLINE_SECONDS = 0.5
 # The furthest back a condition reads: ai(20).
 MAX_DEPTH = 20
 
@@ -356,8 +351,6 @@ def _segment(src: str, node: ast.AST) -> str:
 @lru_cache(maxsize=256)
 def _parsed(src: str) -> ast.Expression:
     """The checked tree of *src*; :class:`ConditionError` when it is not a valid condition."""
-    if len(src) > MAX_SOURCE_CHARS:
-        raise ConditionError(f"A condition is at most {MAX_SOURCE_CHARS} characters; this one is {len(src)}.")
     try:
         with warnings.catch_warnings():
             # An invalid escape such as "\p" warns (DeprecationWarning before Python 3.12); _check refuses it instead.
@@ -369,14 +362,15 @@ def _parsed(src: str) -> ast.Expression:
     except (ValueError, MemoryError, RecursionError):
         raise ConditionError("The condition is too deeply nested or has invalid characters.") from None
     reads: list[ast.AST] = []
-    _check(tree, src.strip(), reads)
-    if len(reads) > MAX_READS:
-        raise ConditionError(f"A condition reads at most {MAX_READS} metrics and functions; this one reads {len(reads)}.")
-    if not reads:
-        raise ConditionError(
-            "The condition reads nothing, so it never changes: use a metric or function, as in ai(0).words > 240."
-        )
-    _check_truth(tree, src.strip())
+    try:
+        _check(tree, src.strip(), reads)
+        if not reads:
+            raise ConditionError(
+                "The condition reads nothing, so it never changes: use a metric or function, as in ai(0).words > 240."
+            )
+        _check_truth(tree, src.strip())
+    except RecursionError:
+        raise ConditionError("The condition is too deeply nested.") from None
     return tree
 
 

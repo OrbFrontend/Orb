@@ -94,7 +94,7 @@ def test_count_names_and_quotes_as_a_reader_would():
 
 
 def test_slow_metrics_do_not_spend_the_regex_budget():
-    # A low-vocabulary echo is slow to find, but only regex matching spends the 50 ms.
+    # A low-vocabulary echo is slow to find, but only regex matching spends the 500 ms.
     draft, previous = ("a b c d " * 800).strip(), ("d c b a " * 800).strip()
     result = _run('ai(1).echo > 0 and ai(0).count("a") > 0', draft, [("assistant", previous)])
     assert result.passed and not result.error
@@ -127,8 +127,6 @@ def test_parts_preserve_separators_without_padding():
         (r'ai(0).matches("\bjust\b")', 'goes in r"..."'),
         (r'ai(0).count("\bjust")', "as escapes"),
         (r'ai(0).contains(r"\nMara")', "looks for text, not a pattern"),
-        ("ai(0).words > " + "1" * 500, "at most 500 characters"),
-        (" + ".join(["ai(0).words"] * 33), "at most 32"),
         ("ai(0).words >", "Syntax error"),
         ("ai(0).words ** 2", "Arithmetic is"),
         # Every read names its messages: no bare metric, function, part or speaker.

@@ -172,8 +172,7 @@ is told. In a fragment without a condition, `{{condition}}` is empty.
 
 ## Limits and errors
 
-A condition is at most 500 characters and reads at most 32 metrics and
-functions. All its patterns share 50 ms of matching per check.
+All of a condition's patterns share 500 ms of matching per check.
 
 The form checks a condition as you type and shows why it cannot run, and it
 refuses to save one that cannot. Typing a name suggests the speakers,

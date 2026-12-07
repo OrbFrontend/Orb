@@ -10,7 +10,6 @@ from typing import Annotated, Any, Literal
 from pydantic import Field, StringConstraints, field_validator
 
 from ....analysis import validate_condition
-from ....analysis.conditions import MAX_SOURCE_CHARS
 from ....core import (
     DECISION_FIELD_TYPE,
     DECISION_RESOLUTIONS_BY_TYPE,
@@ -83,7 +82,7 @@ TEXT_CAPS = {
     "prompt_text": 50_000,
     "negative_prompt": 50_000,
     "gate_question": 4000,
-    "condition": MAX_SOURCE_CHARS,
+    "condition": 10_000,
     "question": 8000,
     "situation": 16_000,
     "outcome_meaning": 4000,
@@ -359,7 +358,7 @@ class _InteractiveCreate(ToolArguments):
         default=0, ge=0, le=STATE_MAX_ENTRIES_CEILING, description="state entries: the most it keeps; 0 is no limit."
     )
     condition: str = _text(
-        MAX_SOURCE_CHARS,
+        TEXT_CAPS["condition"],
         "recast, rewrite, feedback: an expression over the reply's text that must hold for it to run, such as "
         'ai(0).words > 240 or ai(0).count("just") > 3; checked before any gate_question. For anything beyond those, '
         f"{skill_pointer('conditions')} first.",
