@@ -217,8 +217,9 @@ happened", and one line on the assistant's side says how the request ended, so
 the next request is never read as part of an unanswered one. The prompt allows
 a `[changes]` tool only for what the latest request asks.
 
-Each result is at most 6,000 characters as encoded; tools bound their own
-output, and an oversized one becomes an error result rather than a cut value.
+Each result is at most 6,000 characters as encoded (a skill, at most 8,000);
+tools bound their own output, and an oversized one becomes an error result
+rather than a cut value.
 The conversation, excluding the system prompt and tool schemas, is held to
 80,000 characters: a fixed size, since Orb has no setting for an endpoint's
 context window. Text results are bounded independently; images each consume
@@ -388,7 +389,7 @@ when line, a blank line, then its text, which defines any term it uses that the
 model's prompt and tools do not. Its groups go in `_GROUPS` in
 `tools/skills.py`. Loading refuses a file without both lines and the blank line,
 with no group or an unknown one, or whose encoded result is over the
-6,000-character limit, and a `_GROUPS` entry with no file. A test holds
+8,000-character skill limit, and a `_GROUPS` entry with no file. A test holds
 `conditions` to the names `condition_vocabulary()` reports, `macros` to the macros `core/macros.py`
 fills and the prompt block sections, and `decisions` to the situation values (`STATE_MACROS`).
 

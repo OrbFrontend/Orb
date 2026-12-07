@@ -51,11 +51,25 @@ def test_metrics_parts_and_count_boundaries():
         ),
         ("replies % 4 + 1 > 2", "(the remainder after dividing the number of earlier replies by 4) + 1 is more than 2"),
         ("ai(1, 3).sentences >= 5", "the combined text of the previous 3 replies has at least 5 sentences"),
-        ("ai(0).longest_paragraph > 150", "the longest paragraph in this reply has more than 150 words"),
+        ("max(ai(0).each_paragraph.words) > 150", "the longest paragraph in this reply has more than 150 words"),
+        ("min(ai(0).each_sentence.words) < 3", "the shortest sentence in this reply has fewer than 3 words"),
+        ("any(ai(0).each_paragraph.words > 150)", "a paragraph of this reply has more than 150 words"),
+        (
+            'count(ai(0).each_paragraph.starts_with("She")) > 2',
+            'more than 2 paragraphs of this reply start with "She"',
+        ),
+        (
+            "any(ai(0).each_paragraph.first_words(3) in ai(1, 5).each_paragraph.first_words(3))",
+            "a paragraph of this reply opens with the same 3 words as a paragraph of the previous 5 replies",
+        ),
+        (
+            "any(ai(0).each_paragraph.dialogue.words < 0.1 * ai(0).each_paragraph.words)",
+            "the word count for the dialogue in a paragraph of this reply is less than 0.1 times the word count for that paragraph",
+        ),
         ("ai(0).max_repeat > 4", "the most-used content word in this reply appears more than 4 times"),
         ('ai(0).count("{{char}}") > 3', '"{{char}}" appears more than 3 times in this reply'),
         ('ai(1, 5).count("a", "b") > 1', 'the combined count of "a" and "b" in the previous 5 replies is more than 1'),
-        (r'ai(0).matches(r"\bword\b") >= 2', r'the pattern r"\bword\b" matches at least 2 times in this reply'),
+        (r'ai(0).count_pattern(r"\bword\b") >= 2', r'the pattern r"\bword\b" matches at least 2 times in this reply'),
         ("ai(1).narration.echo > 2", "this reply shares more than 2 words in a row with the narration in the previous reply"),
         (
             "user(0).dialogue.echo > 4",
@@ -65,9 +79,9 @@ def test_metrics_parts_and_count_boundaries():
             "ai(1, 3).echo == 5",
             "the longest sequence of words this reply shares with any of the previous 3 replies is exactly 5 words long",
         ),
-        ('ai(0, 3).ends_with("?")', 'this reply and the previous 3 replies all end with "?"'),
-        ('ai(1, 2).dialogue.ends_with("?")', 'the previous 2 replies all end their dialogue with "?"'),
-        ('not ai(1, 2).dialogue.ends_with("?", "!")', 'the previous 2 replies do not all end their dialogue with "?" or "!"'),
+        ('all(ai(0, 3).each_message.ends_with("?"))', 'this reply and the previous 3 replies all end with "?"'),
+        ('not any(ai(1, 2).each_message.ends_with("?", "!"))', 'none of the previous 2 replies ends with "?" or "!"'),
+        ('all(ai(1, 2).each_message.dialogue.ends_with("?"))', 'the previous 2 replies all end their dialogue with "?"'),
         # not is pushed inward, so the English never says "not" over a clause it can negate.
         ('not user(0, 2).contains("OOC")', 'the combined text of the last 3 user messages does not contain "OOC"'),
         (
@@ -91,18 +105,9 @@ def test_describe_says_the_condition_in_english(src, said):
     assert describe(src) == said
 
 
-def test_chain_renders_each_operand_once():
-    src = "not (0 < (0 < replies < 3) <= 1)"
-    result = _run(src, messages=[("assistant", "Hi")])
-    assert not result.passed and not result.error
-    assert condition_report(src, result) == (
-        "not (0 is less than (the chat has more than 0 and fewer than 3 earlier replies (found 1)), which is at most 1)"
-    )
-
-
 @pytest.mark.parametrize(("literal", "passed"), [(r'"\\bcat\\b"', True), (r'r"\\bcat\\b"', False)])
 def test_regex_description_preserves_literal(literal, passed):
-    src = f"ai(0).matches({literal}) > 0"
+    src = f"ai(0).count_pattern({literal}) > 0"
     assert _run(src, "cat").passed is passed
     assert describe(src) == f"the pattern {literal} matches more than 0 times in this reply"
 
@@ -122,9 +127,16 @@ def test_every_name_in_the_vocabulary_has_english():
     for metric in vocab["metrics"]:
         assert "the previous reply" in describe(f"ai(1).{metric} > 1")
     for function in vocab["functions"]:
-        assert "this reply" in describe(
-            f'ai(0).{function}("x") > 0' if function in ("count", "matches") else f'ai(0).{function}("x")'
-        )
+        if function in ("first_words", "last_words"):
+            src = f"ai(0).{function}(3) == ai(1).{function}(3)"
+        else:
+            src = f'ai(0).{function}("x") > 0' if function in ("count", "count_pattern") else f'ai(0).{function}("x")'
+        assert "this reply" in describe(src)
+    for unit in vocab["units"]:
+        for aggregate in vocab["aggregates"]:
+            src = f"{aggregate}(ai(1, 3).{unit}.words{' > 1' if aggregate in ('any', 'all', 'count') else ''}) >= 0"
+            said = describe(src.removesuffix(" >= 0") if aggregate in ("any", "all") else src)
+            assert "the previous 3 replies" in said and "ai(" not in said
 
 
 def test_report_shows_each_value_once_beside_what_it_measures():
@@ -156,10 +168,75 @@ def test_every_message_is_read_the_same_way_at_any_depth():
     assert echo.passed and echo.values[0] == ("ai(1, 2).echo", '8 ("the rain kept falling on the old roof")')
     # No echo spans two messages: "ready night" is not a run of ai(1, 2), which reads oldest first.
     assert _run("ai(1, 2).echo == 1", "night ready", messages).passed
-    # starts_with and ends_with hold only when each message does, so a streak needs that many messages.
-    assert _run('ai(0, 2).ends_with("?") and not ai(0, 2).starts_with("the")', draft, messages).passed
-    assert not _run('ai(0, 3).ends_with("?")', draft, messages).passed
     assert not _run('ai(1).ends_with("?")', draft).passed
+
+
+def test_a_streak_needs_every_message():
+    streak = 'all(ai(0, 3).each_message.ends_with("?"))'
+    replies = [("assistant", "Coming?"), ("assistant", "Ready?")]
+    # Each depth asked is one item, empty before the chat has it, so four questions need four replies.
+    assert not _run(streak, "Well?", replies).passed
+    assert _run(streak, "Well?", [("assistant", "Now?"), *replies]).passed
+    assert not _run(streak, "Well?", [("assistant", "Now."), *replies]).passed
+
+
+def test_empty_aggregates():
+    assert not _run("all(ai(0).each_paragraph.words > 0)", "").passed
+    assert _run("count(ai(0).each_sentence) == 0 and max(ai(0).each_paragraph.words) == 0", "").passed
+
+
+def test_a_paragraph_that_opens_like_a_recent_one():
+    src = "any(ai(0).each_paragraph.first_words(3) in ai(1, 5).each_paragraph.first_words(3))"
+    earlier = [("assistant", "Rain fell.\n\nShe looks up, startled."), ("user", "She looks up at me.")]
+    draft = "The door opens.\n\n*She looks up* at the sky."
+    result = _run(src, draft, earlier)
+    # Case, punctuation and emphasis do not count; the user's message is not one of ai's.
+    assert result.passed
+    assert condition_report(src, result) == (
+        "a paragraph of the draft opens with the same 3 words as a paragraph of the previous 5 replies "
+        '(found: paragraph 2, "she looks up")'
+    )
+    assert not _run(src, "The door opens.\n\nShe looks down.", earlier).passed
+    # A paragraph shorter than 3 words has no opening 3 words, so "Yes." never matches "Yes.".
+    assert not _run(src, "Yes.\n\nNo.", [("assistant", "Yes.\n\nNo.")]).passed
+    assert _run("ai(0).first_words(3) != ai(1).first_words(3)", "Yes.", [("assistant", "Yes.")]).passed
+    # Over its own list, in looks among the other items.
+    own = "any(ai(0).each_paragraph.first_words(2) in ai(0).each_paragraph.first_words(2))"
+    assert not _run(own, "She looks.\n\nHe waits.").passed
+    assert _run(own, "She looks.\n\nHe waits.\n\nShe looks again.").passed
+
+
+def test_scalar_lookup_in_an_aggregate_searches_every_row():
+    src = "count(ai(0).each_paragraph.words > 0 and user(0).first_words(1) in ai(0).each_paragraph.first_words(1)) == 2"
+    assert _run(src, "Rain fell.\n\nShe waited.", [("user", "Rain again.")]).passed
+    assert "as a paragraph of this reply" in describe(src)
+
+
+def test_longest_paragraph_reports_the_winning_paragraph():
+    maximum = "max(ai(0).each_paragraph.words) > 2"
+    assert (
+        condition_report(maximum, _run(maximum, "Wait.\n\nShe looks up."))
+        == "the longest paragraph in the draft has more than 2 words (paragraph 2 has 3)"
+    )
+
+
+@pytest.mark.parametrize("aggregate", ["any", "all"])
+async def test_single_message_negation_in_preview_and_report(client, aggregate):
+    src = f'not {aggregate}(ai(0).each_message.contains("owl"))'
+    response = await client.post("/api/interactive-fragments/condition-check", json={"script": src})
+    assert response.json() == {"problem": "", "meaning": 'this reply does not contain "owl"'}
+    result = _run(src, "Rain fell.")
+    assert result.passed and condition_report(src, result).startswith('the draft does not contain "owl"')
+    assert not _run(src, "An owl.").passed
+
+
+def test_reads_of_one_list_pair_up_item_by_item():
+    draft = '"Come here," she says. "Now."\n\nShe waits by the door for a long, long while.'
+    src = "any(ai(0).each_paragraph.dialogue.words < 0.1 * ai(0).each_paragraph.words)"
+    result = _run(src, draft)
+    assert result.passed and result.values == ((src, 'true (paragraph 2, 0, "she waits by the door …")'),)
+    assert not _run(src, '"Come here," she says.\n\n"Now," he says.').passed
+    assert _run("count(ai(0).each_paragraph.words > 0.5 * ai(0).words) == 1", draft).passed
 
 
 def test_echo_and_edges_past_markup():
@@ -172,13 +249,18 @@ def test_echo_and_edges_past_markup():
     assert _run('ai(0).ends_with("?") and ai(0).ends_with("!", "coming?") and ai(0).starts_with("she")', draft).passed
     assert _run(r'ai(0).ends_with("?\"") and ai(0).starts_with("*")', draft).passed
     assert not _run('ai(0).ends_with("?")', '"Coming?" she asks.').passed
+    # Like count, they match whole words at a letter or digit.
+    assert not _run('ai(0).starts_with("She") or ai(0).ends_with("ling")', "Shelly is smiling").passed
+    assert _run('ai(0).starts_with("Shelly") and ai(0).ends_with("smiling")', "Shelly is smiling").passed
+    # "_" marks emphasis, not a word: _She_ starts with "She" and counts as one.
+    assert _run('ai(0).starts_with("she") and ai(0).ends_with("now") and ai(0).count("she") == 1', "_She_ waits _now_").passed
 
 
 def test_macros_fill_text_arguments_after_parsing():
     assert _run('ai(0).count("{{char}}") == 1', "Mara waits.").passed
     # Inside a pattern a macro stands for its text, escaped.
-    assert _run('ai(0).matches("{{char}}.") == 0', "Mara waits.").passed is False
-    assert _run(r'ai(0).matches(r"\p{Han}") == 2', "漢字 here").passed
+    assert _run('ai(0).count_pattern("{{char}}.") == 0', "Mara waits.").passed is False
+    assert _run(r'ai(0).count_pattern(r"\p{Han}") == 2', "漢字 here").passed
     # "\n" in plain quotes is a line break, so a text can say where a name stands.
     assert _run(r'ai(0).contains("\n{{char}}") and ai(0).count("\n{{char}}") == 1', "She waits.\nMara nods. Mara.").passed
     assert not _run(r'ai(0).contains("\n{{char}}")', "Mara waits.").passed
@@ -208,7 +290,8 @@ def test_parts_preserve_separators_without_padding():
     narration = "The watchman muttered and peered through the window.\n\nThen he stepped outside."
     assert _run(f"ai(0).dialogue.chars == {len(dialogue)} and ai(0).narration.chars == {len(narration)}", draft).passed
     assert _run(
-        r"""ai(0).dialogue.matches(r'"Wait\."\n\n"Now\."') == 1 and ai(0).narration.contains("muttered and peered")""", draft
+        r"""ai(0).dialogue.count_pattern(r'"Wait\."\n\n"Now\."') == 1 and ai(0).narration.contains("muttered and peered")""",
+        draft,
     ).passed
     assert _run("ai(0).dialogue.paragraphs == 2 and ai(0).narration.paragraphs == 2", draft).passed
 
@@ -225,8 +308,8 @@ def test_parts_preserve_separators_without_padding():
         ("foo > 1", "Unknown name 'foo'"),
         ('"a" > 1', "only a function's argument"),
         ("ai(0).count(words)", "takes text in quotes"),
-        ('ai(0).matches("(")', "Bad pattern"),
-        (r'ai(0).matches("\bjust\b")', 'goes in r"..."'),
+        ('ai(0).count_pattern("(")', "Bad pattern"),
+        (r'ai(0).count_pattern("\bjust\b")', 'goes in r"..."'),
         (r'ai(0).count("\bjust")', "as escapes"),
         (r'ai(0).contains(r"\nMara")', "looks for text, not a pattern"),
         ("ai(0).words >", "Syntax error"),
@@ -243,10 +326,27 @@ def test_parts_preserve_separators_without_padding():
         ("ai(3, 1).words > 1", "the nearer first"),
         ("ai(n).words > 1", "how far back"),
         ("ai(0).echo > 3", "start at ai(1)"),
+        # A list needs an aggregate around it, and one aggregate goes over one list.
+        ("ai(0).each_paragraph.words > 150", "gives one number per paragraph: wrap it"),
+        ("any(ai(0).each_paragraph.words > ai(1).each_paragraph.words)", "reads a different list"),
+        ("ai(0).dialogue.each_sentence.words > 1", "comes before the part"),
+        ("max(ai(0).each_paragraph.words > 3) > 1", "takes a number for each item"),
+        ("ai(0).first_words(3) == ai(1).first_words(2)", "different numbers of words"),
         ("ai(0, 2).echo > 3", "start at ai(1)"),
         ("ai(0).replies > 3", "write it on its own"),
         ('ai(0).count("just")', "is a number, not a check"),
         ("ai(0).words > 1 and not ai(0).words", "is a number, not a check"),
+        ("any((ai(0).each_paragraph.first_words(3) or ai(0).words) > 2)", "is words, not a check"),
+        ("(not ai(0).words) == 0", "is a number, not a check"),
+        # A check is true or false, not a number; contains is not count.
+        ('ai(0).contains("just") > 2', "use ai(0).count(...)"),
+        ("0 < (0 < replies < 3) <= 1", "is a check, true or false, not a number"),
+        ("any(ai(0).each_paragraph.words > 9) + 1 > 1", "use count(...)"),
+        ("ai(0).words > 3 == True", "True is not a value here"),
+        # A range has no single start or end: each_message reads each one's.
+        ("ai(0).first_words(3) == ai(1, 5).first_words(3)", "in ai(1, 5).each_message.first_words(3)"),
+        ('ai(0, 3).dialogue.ends_with("?")', 'all(ai(0, 3).each_message.dialogue.ends_with("?"))'),
+        ("ai(0).longest_paragraph > 150", "has no metric 'longest_paragraph'"),
         ("1 < 2", "reads nothing"),
         ('ai(0).ends_with(" ")', "skips whitespace"),
         ('ai(0).count("a" "b") > 0', "separate the texts with commas"),
@@ -259,7 +359,7 @@ def test_validation_rejects_what_the_language_does_not_have(src, message):
 
 
 def test_a_runaway_pattern_fails_closed():
-    result = evaluate('ai(0).matches("(?:a|aa)+$") > 0', ConditionInputs("a" * 5000 + "b"))
+    result = evaluate('ai(0).count_pattern("(?:a|aa)+$") > 0', ConditionInputs("a" * 5000 + "b"))
     assert not result.passed and "ran past" in result.error
     assert validate("") == "" and evaluate("  ", ConditionInputs("x")).passed
 

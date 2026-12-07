@@ -15,7 +15,7 @@ from typing import Any, Literal
 
 from pydantic import Field, create_model
 
-from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolOutput, ToolSet, encode_result
+from ..contracts import MAX_SKILL_CHARS, AssistantTool, ToolArguments, ToolOutput, ToolSet, encode_result
 from .categories import CATEGORIES
 
 _DIRECTORY = Path(__file__).resolve().parents[1] / "skills"
@@ -65,8 +65,8 @@ def _load() -> tuple[Skill, ...]:
         skill = Skill(path.stem, named, about.strip().rstrip("."), when.strip().rstrip("."), text.strip())
         if not skill.about or not skill.when or blank.strip() or not skill.text:
             raise ValueError(f"Assistant skill {path.stem} needs an about line, a when line, a blank line and a text")
-        if len(encode_result(skill.result())) > MAX_RESULT_CHARS:
-            raise ValueError(f"Assistant skill {path.stem} is over the {MAX_RESULT_CHARS}-character result limit")
+        if len(encode_result(skill.result())) > MAX_SKILL_CHARS:
+            raise ValueError(f"Assistant skill {path.stem} is over the {MAX_SKILL_CHARS}-character skill limit")
         skills.append(skill)
     return tuple(skills)
 
@@ -107,6 +107,6 @@ def build_skill_tools(switches: Mapping[str, bool]) -> list[AssistantTool]:
     @tools.add("read", _SkillArgs, description)
     async def read_skill(args: Any) -> ToolOutput:
         skill = available[args.name]
-        return ToolOutput(skill.result(), f"Read the {skill.name} skill.")
+        return ToolOutput(skill.result(), f"Read the {skill.name} skill.", max_chars=MAX_SKILL_CHARS)
 
     return tools

@@ -246,16 +246,16 @@ def _reproposed(output: ToolOutput) -> str:
     )
 
 
-def _encode(data: Mapping[str, Any], summary: str = "") -> str:
+def _encode(data: Mapping[str, Any], summary: str = "", limit: int = MAX_RESULT_CHARS) -> str:
     content = encode_result(data)
-    if len(content) <= MAX_RESULT_CHARS:
+    if len(content) <= limit:
         return content
     # A tool bounds its own result; this only stops a mistake there from spending the whole context. It stays valid JSON, and
     # says so instead of cutting a value mid-way.
-    logger.warning("Assistant result of %d characters passed the %d cap", len(content), MAX_RESULT_CHARS)
+    logger.warning("Assistant result of %d characters passed the %d cap", len(content), limit)
     return encode_result(
         {
-            "error": f"The result was {len(content)} characters, over the {MAX_RESULT_CHARS} limit. Narrow the request.",
+            "error": f"The result was {len(content)} characters, over the {limit} limit. Narrow the request.",
             "summary": summary[:500],
         }
     )
@@ -709,7 +709,7 @@ async def run_assistant(
                     committed.append(output.summary)
                     resources = [dict(resource) for resource in output.committed]
                     yield {"type": "mutation", "call_id": call_id, "tool": name, "resources": resources}
-                run.append(tool_result(call_id, f"{_encode(output.data, output.summary)}{last}"))
+                run.append(tool_result(call_id, f"{_encode(output.data, output.summary, output.max_chars)}{last}"))
                 if output.images:
                     run.append(tool_images(name, call_id, output.images))
                 yield result(call_id, name, output.summary, output)
