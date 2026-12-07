@@ -20,6 +20,7 @@ from .fragments import MOOD_TEXT_FIELDS, TEXT_CAPS, check_field_applies, fragmen
 from .host import AssistantHost
 from .layout import block_field, block_label, block_of, block_text_problem, check_block_field, profile_name
 from .proposals import DOCUMENT_TITLE_CHARS, Proposal, change_label, is_open, preview, revise, store
+from .skills import skill_pointer
 from .targets import (
     CHARACTER_LIST_FIELDS,
     CharacterField,
@@ -483,8 +484,8 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         "confirm",
         _InteractiveFragmentEdit,
         "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite or "
-        "feedback fragment's condition (its language: read_skill \"conditions\"); a recast or rewrite fragment's "
-        "gate_question; a decision's question, situation (its macros: read_skill \"macros\"), or one outcome's meaning "
+        f"feedback fragment's condition (its language: {skill_pointer('conditions')}); a recast or rewrite fragment's "
+        f"gate_question; a decision's question, situation (its macros: {skill_pointer('decisions')}), or one outcome's meaning "
         "(what it means, for the Judge) or guidance (what the story does on it).",
     )
     async def edit_interactive_fragment(args: Any) -> ToolOutput:

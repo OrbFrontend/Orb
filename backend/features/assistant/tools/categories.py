@@ -20,11 +20,13 @@ class ToolCategory:
 # Offered whatever is switched off: where the user is, and a read-only search of the library.
 ALWAYS_OFFERED = frozenset({"read_context", "query_library"})
 
+# Listed with Think, above the tool groups proper. read_skill also narrows its skills to those with a group left on, and is
+# not built when none is.
+_SKILLS = ToolCategory("skills", "Skills", frozenset({"read_skill"}))
+
 # In the order the panel lists them. Each tool is in exactly one, with the reads its group's writes depend on.
 CATEGORIES: tuple[ToolCategory, ...] = (
-    # Listed with Think, above the tool groups proper. read_skill also narrows its skills to those with a group left on, and
-    # is not built when none is.
-    ToolCategory("skills", "Skills", frozenset({"read_skill"})),
+    _SKILLS,
     ToolCategory(
         "characters",
         "Characters and personas",
@@ -149,5 +151,6 @@ def offered(tools: Sequence[AssistantTool], switches: Mapping[str, bool]) -> lis
 
 
 def withheld_labels(switches: Mapping[str, bool]) -> list[str]:
-    """The labels of the groups *switches* turns off, for the prompt to name."""
-    return [category.label for category in CATEGORIES if not switches.get(category.id, True)]
+    """The labels of the groups *switches* turns off, for the prompt to name. Skills is left out: no request needs it, and
+    the prompt notes it apart when it is off."""
+    return [category.label for category in CATEGORIES if category.id != _SKILLS.id and not switches.get(category.id, True)]

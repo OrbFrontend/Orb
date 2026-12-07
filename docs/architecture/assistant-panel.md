@@ -333,7 +333,8 @@ The `assistant_tool_groups` setting maps a group id to whether it is on; a
 group it does not name is on, so a new group needs no migration, and an id the
 server does not know is ignored. Tools of a group
 left out are not built into the run: they appear in no schema, step enum or
-prompt list. The system prompt then names the groups switched off, so the model
+prompt list. The system prompt then names the groups switched off (all but
+[Skills](#skills), which it notes apart), so the model
 answers a request that needs one by saying where to switch it on. A
 description or a refusal may still name a tool of a group that is off (a chat
 tool's persona "from list_personas"); the prompt says such a tool is not
@@ -351,9 +352,10 @@ ids to the server's.
 ### Skills
 
 A skill is reference text the model reads with `read_skill` when a task needs
-more than a schema says: `conditions` (the fragment condition language) and
-`macros` (macros in the text the tools write, prompt block sections, and a
-decision's situation values). Under single call every schema goes out on every step, so a
+more than a schema says: `conditions` (the fragment condition language),
+`macros` (macros in the text the tools write, and prompt block sections) and
+`decisions` (the macros a decision fragment's fields take, its situation values
+among them). Under single call every schema goes out on every step, so a
 description is paid for on each one; a skill is paid for once, by the request
 that reads it. Its text arrives as a tool result, appended to the conversation,
 so the system prompt and the cached prefix are unchanged, and it stays in the
@@ -370,14 +372,16 @@ model already has from its prompt and tool descriptions.
 A skill belongs to the tool groups whose tools write what it explains, and is
 offered while any of them is on (a group the setting does not name is on):
 `name` is an enum of the skills left, built from `assistant_tool_groups`, and
-the tool is left out when none is. `conditions` belongs to `fragments`;
-`macros` to `characters`, `chats`, `lore`, `fragments` and `layout`, but not
-`documents`, whose text resolves no macros. A failure or field that a skill
-explains, such as a condition that would not run or a decision's `situation`,
-names the skill; it is reached only through that group's tools, so the skill
-it names is offered unless the Skills group itself is off. Then, as for any
-group switched off, the prompt says its tool is not available where a
-description or a result names it.
+the tool is left out when none is. `conditions` and `decisions` belong to
+`fragments`; `macros` to `characters`, `chats`, `lore`, `fragments` and
+`layout`, but not `documents`, whose text resolves no macros. A failure or field
+that a skill explains, such as a condition that would not run or a decision's
+`situation`, names the skill through `skill_pointer`, which refuses a name no
+file declares; it is reached only through that group's tools, so the skill it
+names is offered unless the Skills switch itself is off. Skills is not among the
+withheld groups the prompt names, since no request needs it; when it is off and
+an offered tool still names `read_skill`, the prompt says to work from the tool
+descriptions instead.
 
 A skill is one file, `features/assistant/skills/<name>.md`: an about line, a
 when line, a blank line, then its text, which defines any term it uses that the
@@ -385,8 +389,8 @@ model's prompt and tools do not. Its groups go in `_GROUPS` in
 `tools/skills.py`. Loading refuses a file without both lines and the blank line,
 with no group or an unknown one, or whose encoded result is over the
 6,000-character limit, and a `_GROUPS` entry with no file. A test holds
-`conditions` to the names `condition_vocabulary()` reports and `macros` to the macros `core/macros.py`
-fills and the situation values (`STATE_MACROS`).
+`conditions` to the names `condition_vocabulary()` reports, `macros` to the macros `core/macros.py`
+fills and the prompt block sections, and `decisions` to the situation values (`STATE_MACROS`).
 
 ### Results
 

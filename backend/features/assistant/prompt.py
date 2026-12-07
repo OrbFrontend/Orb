@@ -79,6 +79,14 @@ _WITHHELD = (
     "needs one of them, say that the group is switched off there."
 )
 
+# Skills is an option, not a subject a request can need, so it is not among the withheld groups. When it is off, a field or
+# a refusal of a tool still offered may name read_skill; this says so only then.
+_SKILL_TOOL = "read_skill"
+_SKILLS_OFF = (
+    f"\n- {_SKILL_TOOL} is switched off in the assistant's options. Where a description or a result names it, work from the "
+    "tool descriptions instead."
+)
+
 _MARKERS = {"write": "[changes]", "confirm": "[proposes]", "handoff": "[hands off]"}
 
 
@@ -87,6 +95,10 @@ def _signature(tool: AssistantTool) -> str:
     names = [name if name in required else f"{name}?" for name in tool.parameters["properties"]]
     marker = _MARKERS.get(tool.behavior, "")
     return f"{tool.name}({', '.join(names)}){f' {marker}' if marker else ''}"
+
+
+def _names_skill_tool(tool: AssistantTool) -> bool:
+    return _SKILL_TOOL in tool.description or _SKILL_TOOL in json.dumps(tool.parameters)
 
 
 def system_prompt(
@@ -122,6 +134,8 @@ def system_prompt(
         rules += _HANDOFFS
     if withheld:
         rules += _WITHHELD.format(groups="; ".join(withheld))
+    if all(tool.name != _SKILL_TOOL for tool in tools) and any(_names_skill_tool(tool) for tool in tools):
+        rules += _SKILLS_OFF
     if single_call:
         return f"{opening}{_ONE_CALL}{_RULES}{rules}"
     catalog = "\n".join(f"- {_signature(tool)}: {tool.description}" for tool in tools)

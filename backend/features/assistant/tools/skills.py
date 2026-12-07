@@ -23,6 +23,7 @@ _DIRECTORY = Path(__file__).resolve().parents[1] / "skills"
 # Each skill's tool groups, those whose tools write what it explains: it is offered while any of them is on.
 _GROUPS: Mapping[str, frozenset[str]] = {
     "conditions": frozenset({"fragments"}),
+    "decisions": frozenset({"fragments"}),
     # Document text resolves no {{...}} macros, so documents is not among them.
     "macros": frozenset({"characters", "chats", "lore", "fragments", "layout"}),
 }
@@ -71,6 +72,14 @@ def _load() -> tuple[Skill, ...]:
 
 
 SKILLS: tuple[Skill, ...] = _load()
+
+
+def skill_pointer(name: str) -> str:
+    """How a description or a failure names skill *name*; one no file declares is a declaration error, so a renamed or split
+    skill cannot leave a pointer to nothing."""
+    if name not in {skill.name for skill in SKILLS}:
+        raise LookupError(f"No assistant skill is named {name}")
+    return f'read_skill "{name}"'
 
 
 def build_skill_tools(switches: Mapping[str, bool]) -> list[AssistantTool]:

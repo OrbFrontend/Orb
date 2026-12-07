@@ -45,6 +45,7 @@ from ....database import (
 from ....database.models import InteractiveFragmentRow, MoodFragmentRow
 from ..contracts import AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet
 from .host import AppReads, AssistantHost, HostRefusal
+from .skills import skill_pointer
 from .targets import clip, fragment_field, interactive_fragment_of, mood_fragment_of, not_blank, quoted
 from .toggles import switch_summary
 
@@ -143,7 +144,7 @@ def fragment_text(row: Mapping[str, Any], field: str, outcome: str = "") -> str 
 
 # Where a condition that would not run sends the model. Conditions are fragment tools, so read_skill offers this skill
 # whenever a fragment tool can refuse one.
-_CONDITION_SKILL = 'read_skill "conditions" explains the condition language.'
+_CONDITION_SKILL = f"{skill_pointer('conditions')} explains the condition language."
 
 
 def fragment_text_problem(
@@ -360,8 +361,8 @@ class _InteractiveCreate(ToolArguments):
     condition: str = _text(
         MAX_SOURCE_CHARS,
         "recast, rewrite, feedback: an expression over the reply's text that must hold for it to run, such as "
-        'words > 240 or count("just") > 3; checked before any gate_question. For anything beyond those, read_skill '
-        '"conditions" first.',
+        'words > 240 or count("just") > 3; checked before any gate_question. For anything beyond those, '
+        f"{skill_pointer('conditions')} first.",
     )
     gate_question: str = _text(4000, "recast, rewrite: a yes/no question for the Judge; the edit runs only on yes.")
     gate_replies: int = Field(default=0, ge=0, le=10, description="With a gate: earlier replies the Judge sees.")
@@ -405,8 +406,8 @@ class _DecisionCreate(ToolArguments):
     )
     situation: str = _text(
         _ARG_TEXT_CHARS,
-        'What the Judge reads, with macros like {{last_message}} (read_skill "macros" lists them). Empty: the last reply and '
-        "request.",
+        "What the Judge reads, with macros like {{last_message}} "
+        f"({skill_pointer('decisions')} lists them). Empty: the last reply and request.",
     )
     injection_label: str = _text(_LABEL_CHARS, "The heading its guidance goes under; empty uses the label.")
     cooldown_turns: int = _cooldown()

@@ -45,6 +45,7 @@ from ..contracts import (
 )
 from .reads import text_page
 from .setters import Switch
+from .skills import skill_pointer
 from .targets import ID_CHARS, clip, not_blank, quoted
 
 # The longest a block's label and text may be, as the layout window holds them.
@@ -149,7 +150,7 @@ class _BlockCreate(ToolArguments):
         min_length=1,
         max_length=MAX_ITEM_CHARS,
         description="Its text. Macros such as {{char}} and section placeholders such as {{scenario}} work here; "
-        'read_skill "macros" explains both.',
+        f"{skill_pointer('macros')} explains both.",
     )
     region: LayoutRegion = Field(description=_REGIONS)
     role: Literal["default", "system", "user", "assistant"] = Field(

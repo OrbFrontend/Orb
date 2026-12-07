@@ -10,7 +10,8 @@ from backend.core import parse_decision_definition
 from backend.core.prompt_layout import SECTION_PLACEHOLDERS
 from backend.database import get_interactive_fragment, get_mood_fragment
 from backend.features.assistant import ToolFailure
-from backend.features.assistant.tools import CATEGORIES
+from backend.features.assistant.prompt import system_prompt
+from backend.features.assistant.tools import CATEGORIES, withheld_labels
 from backend.features.assistant.tools.skills import SKILLS
 from backend.pipeline.passes.judge.render import STATE_MACROS
 from tests.integration.test_assistant import _apply, _propose, _tools, _use
@@ -194,14 +195,15 @@ async def test_skills_name_their_whole_language_and_are_offered_while_any_of_the
         *(rf"\b{function}\(" for function in vocabulary["functions"]),
     ]
     assert not [pattern for pattern in used if not re.search(pattern, text["conditions"])]
-    # Every macro backend/core/macros.py fills, every prompt block section, and every value a decision's situation takes.
+    # Every macro backend/core/macros.py fills and every prompt block section; every value a decision's situation takes.
     handled = {"user", "char", "cast", "description", "personality", "original", "roll::", "random::", "pick::", "time"}
     handled |= {"date", "//", "trim", *SECTION_PLACEHOLDERS}
-    assert not [name for name in sorted(handled | STATE_MACROS) if "{{" + name not in text["macros"]]
+    assert not [name for name in sorted(handled) if "{{" + name not in text["macros"]]
+    assert not [name for name in sorted(STATE_MACROS) if "{{" + name not in text["decisions"]]
 
     tools = await _tools(mode="library")
     read = tools["read_skill"]
-    assert read.parameters["properties"]["name"]["enum"] == ["conditions", "macros"]
+    assert read.parameters["properties"]["name"]["enum"] == ["conditions", "decisions", "macros"]
     assert all(skill.entry in read.description for skill in SKILLS)
     assert (await read.run(read.arguments(name="conditions"))).data == {"text": text["conditions"]}
     with pytest.raises(ToolFailure, match='read_skill "conditions"'):
@@ -216,6 +218,9 @@ async def test_skills_name_their_whole_language_and_are_offered_while_any_of_the
     off = dict.fromkeys(("characters", "chats", "lore", "fragments", "layout"), False)
     await client.put_checked("/api/settings", json={"assistant_tool_groups": off})
     assert "read_skill" not in await _tools(mode="library")
-    # The Skills group switches the tool off whatever else is on.
-    await client.put_checked("/api/settings", json={"assistant_tool_groups": {"skills": False}})
-    assert "read_skill" not in await _tools(mode="library")
+    # The Skills group switches the tool off whatever else is on, and the prompt says so where an offered tool still names it.
+    switches = {"skills": False}
+    await client.put_checked("/api/settings", json={"assistant_tool_groups": switches})
+    tools = await _tools(mode="library")
+    assert "read_skill" not in tools and not withheld_labels(switches)
+    assert "read_skill is switched off" in system_prompt(list(tools.values()), withheld=withheld_labels(switches))
