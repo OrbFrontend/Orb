@@ -19,7 +19,7 @@ Functions:
 - count("a", ...): how often the texts appear (up to 16), ignoring case. A text that starts or ends with a letter or digit matches only whole words there ("just" skips "justice"; "—" counts every dash); a Han or kana character has no word edge, so "好き" counts inside a sentence.
 - contains("a", ...): whether any appears, by the same rule.
 - matches(r"pattern"): how often a regex matches; case counts unless it begins with (?i). \p{Han} works.
-- starts_with("a", ...), ends_with("a", ...): whether the trimmed text starts or ends with any of them, ignoring case, also past quote marks, *, _ and brackets: ends_with("?") holds for a reply ending "Coming?". A range is one text: ai(0, 3).ends_with("?") reads only ai(0)'s end.
+- starts_with("a", ...), ends_with("a", ...): whether the trimmed text starts or ends with any of them, ignoring case and looking past quote marks, *, _ and brackets. On a range every requested message must exist and match. ai(0, 3).ends_with("?") checks for four consecutive replies ending in a question mark.
 - first_words(n), last_words(n): the first or last n words (1 to 50) as echo reads them, compared only with each other (same n) by ==, != or in. A text with fewer than n words has none and matches nothing, so "Yes." never matches "Yes.".
 count, contains, starts_with and ends_with read curly quotes as straight ones; matches does not.
 
@@ -39,7 +39,7 @@ Examples, goal then condition:
 - Every fourth reply, once the chat is underway: replies > 8 and replies % 4 == 0
 - The narration names the user's character: ai(0).narration.count("{{user}}") > 0
 - Four replies in a row end on a question: all(ai(0, 3).each_message.ends_with("?"))
-- A wall of text: max(ai(0).each_paragraph.words) > 150
+- A wall of text: max(ai(0).each_paragraph.words) > 150 or the equivalent metric ai(0).longest_paragraph > 150.
 - A paragraph opens like one in the last five replies: any(ai(0).each_paragraph.first_words(3) in ai(1, 5).each_paragraph.first_words(3))
 - Ends on a question unless the user went out of character lately: ai(0).ends_with("?") and not user(0, 2).contains("OOC")
 - Ask the Judge "Does the reply control {{user}}?" only when it names them: ai(0).contains("{{user}}")

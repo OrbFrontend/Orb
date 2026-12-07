@@ -130,6 +130,7 @@ Every message, range and part has these:
 | `words` | Words, counted as the Compress History preview counts them: each Han or kana character is one word |
 | `chars` | Characters after trimming outer whitespace. A range includes the two newline characters between consecutive nonempty texts |
 | `paragraphs` | Paragraphs, split on blank lines |
+| `longest_paragraph` | Word count of the longest paragraph in the selected text, or 0 if empty |
 | `sentences` | Sentences |
 | `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count, nor do the words of `{{char}}`'s and `{{user}}`'s names; `count("{{char}}")` counts the name) |
 
@@ -149,7 +150,7 @@ A function reads the messages it is called on, as in `user(0).contains("OOC")`.
 | `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash. A Han or kana character has no word edge, so `"好き"` counts inside a sentence |
 | `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
 | `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
-| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk. A range is one text, so `ai(0, 3).ends_with("?")` looks only at the end of the reply; for a streak, use `all(ai(0, 3).each_message.ends_with("?"))` |
+| `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk. On a range, every requested message must exist and match. Both `ai(0, 3).ends_with("?")` and `all(ai(0, 3).each_message.ends_with("?"))` check for four consecutive replies ending in a question mark. |
 | `first_words(n)`, `last_words(n)` | The text's first or last `n` words (1 to 50), ignoring case and punctuation, as `echo` reads them. They are compared only with each other, by `==`, `!=` or `in`, and only with the same `n`. A text with fewer than `n` words has none: it equals nothing and is in nothing, so two one-word paragraphs such as "Yes." never match |
 
 Curly and straight quotes count as the same: `’` and `‘` as `'`, `“` and `”` as `"`, in
@@ -229,7 +230,9 @@ and `max_repeat` quote the matching text. For example, an echo might show
 item its answer rests on, with a short quote: the first item that held for `any`,
 the first that failed for `all`, the one with the value for `max` and `min`.
 `any(ai(0).each_paragraph.words > 150)` reads `a paragraph of the draft has more
-than 150 words (found: paragraph 2, 183, "she looks up at the …")`. Only values
+than 150 words (found: paragraph 2, 183, "she looks up at the …")`.
+`max(ai(0).each_paragraph.words) > 150` reads `the longest paragraph in the draft
+has more than 150 words (paragraph 2 has 183)`. Only values
 the condition read appear in the description.
 
 The condition says when the fragment runs, not what the reply should become, so

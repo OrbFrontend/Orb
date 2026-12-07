@@ -51,7 +51,8 @@ def test_metrics_parts_and_count_boundaries():
         ),
         ("replies % 4 + 1 > 2", "(the remainder after dividing the number of earlier replies by 4) + 1 is more than 2"),
         ("ai(1, 3).sentences >= 5", "the combined text of the previous 3 replies has at least 5 sentences"),
-        ("max(ai(0).each_paragraph.words) > 150", "the most words in a paragraph of this reply is more than 150"),
+        ("max(ai(0).each_paragraph.words) > 150", "the longest paragraph in this reply has more than 150 words"),
+        ("min(ai(0).each_sentence.words) < 3", "the shortest sentence in this reply has fewer than 3 words"),
         ("any(ai(0).each_paragraph.words > 150)", "a paragraph of this reply has more than 150 words"),
         (
             'count(ai(0).each_paragraph.starts_with("She")) > 2',
@@ -78,9 +79,9 @@ def test_metrics_parts_and_count_boundaries():
             "ai(1, 3).echo == 5",
             "the longest sequence of words this reply shares with any of the previous 3 replies is exactly 5 words long",
         ),
-        ('all(ai(0, 3).each_message.ends_with("?"))', 'every one of this reply and the previous 3 replies ends with "?"'),
+        ('all(ai(0, 3).each_message.ends_with("?"))', 'this reply and the previous 3 replies all end with "?"'),
         ('not any(ai(1, 2).each_message.ends_with("?", "!"))', 'none of the previous 2 replies ends with "?" or "!"'),
-        ('ai(1, 2).dialogue.ends_with("?")', 'the combined dialogue of the previous 2 replies ends with "?"'),
+        ('ai(1, 2).dialogue.ends_with("?")', 'the previous 2 replies all end their dialogue with "?"'),
         # not is pushed inward, so the English never says "not" over a clause it can negate.
         ('not user(0, 2).contains("OOC")', 'the combined text of the last 3 user messages does not contain "OOC"'),
         (
@@ -176,17 +177,20 @@ def test_every_message_is_read_the_same_way_at_any_depth():
     assert echo.passed and echo.values[0] == ("ai(1, 2).echo", '8 ("the rain kept falling on the old roof")')
     # No echo spans two messages: "ready night" is not a run of ai(1, 2), which reads oldest first.
     assert _run("ai(1, 2).echo == 1", "night ready", messages).passed
-    # A range is one text, oldest first, for starts_with and ends_with too; a streak goes over each message.
-    assert _run('ai(0, 2).starts_with("night") and not ai(0, 2).starts_with("the")', draft, messages).passed
+    assert _run('ai(0, 2).ends_with("?") and not ai(0, 2).starts_with("night")', draft, messages).passed
     assert not _run('ai(1).ends_with("?")', draft).passed
 
 
-def test_all_of_nothing_is_false_so_a_streak_needs_every_message():
-    streak = 'all(ai(0, 3).each_message.ends_with("?"))'
+@pytest.mark.parametrize("streak", ['ai(0, 3).ends_with("?")', 'all(ai(0, 3).each_message.ends_with("?"))'])
+def test_a_streak_needs_every_message(streak):
     replies = [("assistant", "Coming?"), ("assistant", "Ready?")]
     # Each depth asked is one item, empty before the chat has it, so four questions need four replies.
     assert not _run(streak, "Well?", replies).passed
     assert _run(streak, "Well?", [("assistant", "Now?"), *replies]).passed
+    assert not _run(streak, "Well?", [("assistant", "Now."), *replies]).passed
+
+
+def test_empty_aggregates():
     assert not _run("all(ai(0).each_paragraph.words > 0)", "").passed
     assert _run("count(ai(0).each_sentence) == 0 and max(ai(0).each_paragraph.words) == 0", "").passed
 
@@ -210,6 +214,35 @@ def test_a_paragraph_that_opens_like_a_recent_one():
     own = "any(ai(0).each_paragraph.first_words(2) in ai(0).each_paragraph.first_words(2))"
     assert not _run(own, "She looks.\n\nHe waits.").passed
     assert _run(own, "She looks.\n\nHe waits.\n\nShe looks again.").passed
+
+
+def test_scalar_lookup_in_an_aggregate_searches_every_row():
+    src = "count(ai(0).each_paragraph.words > 0 and user(0).first_words(1) in ai(0).each_paragraph.first_words(1)) == 2"
+    assert _run(src, "Rain fell.\n\nShe waited.", [("user", "Rain again.")]).passed
+    assert "as a paragraph of this reply" in describe(src)
+
+
+def test_longest_paragraph_supports_saved_conditions_and_reports_the_winning_paragraph():
+    draft = "Wait.\n\nShe looks up."
+    legacy = "ai(0).longest_paragraph > 2"
+    maximum = "max(ai(0).each_paragraph.words) > 2"
+    assert _run(legacy, draft).passed and _run(maximum, draft).passed
+    assert describe(legacy) == describe(maximum)
+    assert (
+        condition_report(maximum, _run(maximum, draft))
+        == "the longest paragraph in the draft has more than 2 words (paragraph 2 has 3)"
+    )
+    assert _run("ai(0).longest_paragraph == 0", "").passed
+
+
+@pytest.mark.parametrize("aggregate", ["any", "all"])
+async def test_single_message_negation_in_preview_and_report(client, aggregate):
+    src = f'not {aggregate}(ai(0).each_message.contains("owl"))'
+    response = await client.post("/api/interactive-fragments/condition-check", json={"script": src})
+    assert response.json() == {"problem": "", "meaning": 'this reply does not contain "owl"'}
+    result = _run(src, "Rain fell.")
+    assert result.passed and condition_report(src, result).startswith('the draft does not contain "owl"')
+    assert not _run(src, "An owl.").passed
 
 
 def test_reads_of_one_list_pair_up_item_by_item():
@@ -312,6 +345,8 @@ def test_parts_preserve_separators_without_padding():
         ("ai(0).replies > 3", "write it on its own"),
         ('ai(0).count("just")', "is a number, not a check"),
         ("ai(0).words > 1 and not ai(0).words", "is a number, not a check"),
+        ("any((ai(0).each_paragraph.first_words(3) or ai(0).words) > 2)", "is words, not a check"),
+        ("(not ai(0).words) == 0", "is a number, not a check"),
         ("1 < 2", "reads nothing"),
         ('ai(0).ends_with(" ")', "skips whitespace"),
         ('ai(0).count("a" "b") > 0', "separate the texts with commas"),

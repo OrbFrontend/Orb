@@ -4,7 +4,8 @@
 nothing reaches ``eval``. Every read names its messages the same way: ``ai(d)`` and ``user(d)`` are the message *d* back from
 that speaker's newest, where ``ai(0)`` is the reply being checked, and ``ai(a, b)`` reads depths a through b as one text.
 ``.dialogue`` or ``.narration`` narrows any of them to its quoted or unquoted parts, and every metric and function then reads
-the same way. ``echo`` compares ``ai(0)`` with the messages named, and ``replies`` counts the chat, not a text. Text appears
+the same way. On a range, ``starts_with`` and ``ends_with`` check every requested message. ``echo`` compares ``ai(0)``
+with the messages named, and ``replies`` counts the chat, not a text. Text appears
 only as a function argument, and its macros are expanded after parsing, so a name with quotes in it cannot change the script.
 
 A list works like a spreadsheet column: ``.each_message``, ``.each_paragraph`` or ``.each_sentence`` after the messages
@@ -78,6 +79,7 @@ _METRIC_VALUES: Mapping[str, Callable[[str], int]] = {
     "chars": lambda text: len(text.strip()),
     "paragraphs": lambda text: len(split_paragraphs(text)),
     "sentences": lambda text: len(split_sentences(text)),
+    "longest_paragraph": lambda text: max(map(count_words, split_paragraphs(text)), default=0),
 }
 _METRICS = (*_METRIC_VALUES, "max_repeat")
 # The longest run of words ai(0) shares with the messages named.
@@ -222,17 +224,16 @@ class _Within:
 def _check(node: ast.AST, src: str, reads: list[ast.AST], within: _Within | None = None, *, pool: bool = False) -> str:
     """Raise :class:`ConditionError` for anything outside the language; count metric reads and calls in *reads*. Returns the
     kind of value *node* has. A list read registers with the aggregate *within*, unless it is the *pool* an ``in`` looks in."""
-    if isinstance(node, ast.Expression):
-        return _check(node.body, src, reads, within)
     if isinstance(node, ast.BoolOp):
         for value in node.values:
-            _check(value, src, reads, within)
+            _require_check(value, _check(value, src, reads, within), src)
         return _CHECK
     if isinstance(node, ast.UnaryOp):
         if type(node.op) not in _UNARY:
             raise ConditionError(f"Unsupported operator in {_segment(src, node)!r}.")
         kind = _check(node.operand, src, reads, within)
         if isinstance(node.op, ast.Not):
+            _require_check(node.operand, kind, src)
             return _CHECK
         _numeric(node.operand, kind, src)
         return _NUMBER
@@ -469,7 +470,7 @@ def _check_aggregate(node: ast.Call, src: str, reads: list[ast.AST], within: _Wi
             f"as in {example}."
         )
     if name in _CHECK_AGGREGATES or name == "count":
-        _check_truth(arg, src)
+        _require_check(arg, kind, src)
     elif kind != _NUMBER:
         raise ConditionError(
             f"{name}() takes a number for each item, as in {example}; to count the items where a check holds, use count(...)."
@@ -532,27 +533,14 @@ def _string_literals(literal: str) -> int:
         return 1
 
 
-def _check_truth(node: ast.AST, src: str) -> None:
-    """Refuse a number where a check belongs: the condition itself, and each side of ``and``, ``or`` and ``not``."""
-    if isinstance(node, ast.Expression):
-        return _check_truth(node.body, src)
-    if isinstance(node, ast.BoolOp):
-        for value in node.values:
-            _check_truth(value, src)
-        return None
-    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
-        return _check_truth(node.operand, src)
-    if isinstance(node, ast.Compare):
-        return None
+def _require_check(node: ast.AST, kind: str, src: str) -> None:
+    if kind == _CHECK:
+        return
     segment = _segment(src, node)
-    if isinstance(node, ast.Call):
-        name = _function_name(node, src)
-        if name in _CHECK_FUNCTIONS or (name in _CHECK_AGGREGATES and isinstance(node.func, ast.Name)):
-            return None
-        if name in _WORDS_FUNCTIONS:
-            raise ConditionError(
-                f"{segment} is words, not a check: compare it, as in ai(0).first_words(3) == ai(1).first_words(3)."
-            )
+    if kind == _WORDS:
+        raise ConditionError(
+            f"{segment} is words, not a check: compare it, as in ai(0).first_words(3) == ai(1).first_words(3)."
+        )
     raise ConditionError(f"{segment} is a number, not a check: compare it, as in {segment} > 0.")
 
 
@@ -639,12 +627,12 @@ def _parsed(src: str) -> ast.Expression:
         raise ConditionError("The condition is too deeply nested or has invalid characters.") from None
     reads: list[ast.AST] = []
     try:
-        _check(tree, src.strip(), reads)
+        kind = _check(tree.body, src.strip(), reads)
         if not reads:
             raise ConditionError(
                 "The condition reads nothing, so it never changes: use a metric or function, as in ai(0).words > 240."
             )
-        _check_truth(tree, src.strip())
+        _require_check(tree.body, kind, src.strip())
     except RecursionError:
         raise ConditionError("The condition is too deeply nested.") from None
     return tree
@@ -714,9 +702,10 @@ class _Scope:
     """The metrics and functions of the messages one read names, or of one item of a list: *messages* oldest first, read as
     one text joined by blank lines."""
 
-    def __init__(self, messages: Sequence[str], run: _Run) -> None:
+    def __init__(self, messages: Sequence[str], run: _Run, *, requested: int = 1) -> None:
         self.text = "\n\n".join(message for message in messages if message)
         self._messages = messages
+        self._requested = requested
         self._run = run
         self._metrics: dict[str, tuple[float, str]] = {}
 
@@ -766,7 +755,11 @@ class _Scope:
             return any(self._run.count(self.folded, needle) for needle in args)
         if name == "matches":
             return self._run.matches(args[0], self.text)
-        return _at_edge(self.folded, name, args)
+        if self._requested == 1:
+            return _at_edge(self.folded, name, args)
+        return len(self._messages) == self._requested and all(
+            _at_edge(_fold(message), name, args) for message in self._messages
+        )
 
     def edge_words(self, name: str, size: int) -> _Words:
         """The text's first or last *size* words, or none when it has fewer."""
@@ -846,7 +839,7 @@ class _Item:
 @dataclass(slots=True)
 class _Run:
     """One evaluation: its inputs, its scopes, the values it read, and the matching time its regexes have left. While an
-    aggregate goes over a list, *listed* is that list, *index* the item it is at, and *captured* what the item's reads gave."""
+    aggregate goes over a list, *index* is the item it is at, and *captured* holds what the item's reads gave."""
 
     src: str
     inputs: ConditionInputs
@@ -860,7 +853,6 @@ class _Run:
     by_speaker: dict[str, list[str]] = field(default_factory=dict)
     masks: dict[str, list[bool]] = field(default_factory=dict)
     parts: dict[str, tuple[str, str]] = field(default_factory=dict)
-    listed: _Texts | None = None
     index: int = 0
     captured: list[tuple[str, Any]] | None = None
     _names: frozenset[str] | None = None
@@ -871,7 +863,7 @@ class _Run:
         if texts not in self.scopes:
             chosen = reversed(self.newest_first(texts.speaker)[texts.first : texts.last + 1])
             messages = [self.part(message, texts.part) if texts.part else message.strip() for message in chosen]
-            self.scopes[texts] = _Scope(messages, self)
+            self.scopes[texts] = _Scope(messages, self, requested=texts.last - texts.first + 1)
         return self.scopes[texts]
 
     def item_scope(self, texts: _Texts, index: int) -> _Scope:
@@ -992,7 +984,7 @@ class _Run:
             return _UNARY[type(node.op)](self.eval(node.operand))
         if isinstance(node, ast.Compare):
             if isinstance(node.ops[0], _MEMBERSHIP):
-                found = self.among(node.comparators[0], self.eval(node.left))
+                found = self.among(node.left, node.comparators[0])
                 return found == isinstance(node.ops[0], ast.In)
             left = self.eval(node.left)
             for op, comparator in zip(node.ops, node.comparators, strict=True):
@@ -1036,9 +1028,9 @@ class _Run:
             return value
         raise ConditionError(f"Unsupported syntax: {_segment(self.src, node)}.")
 
-    def among(self, node: ast.AST, value: _Words) -> bool:
-        """Whether *value* is among the words of the items of the list an ``in`` looks in; within an aggregate over that same
-        list, among the other items'."""
+    def among(self, left: ast.AST, node: ast.AST) -> bool:
+        """Look up the left operand's words, excluding its own row only for a list-to-same-list comparison."""
+        value: _Words = self.eval(left)
         assert isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
         named = _texts(node.func.value, self.src)
         assert named is not None
@@ -1052,7 +1044,7 @@ class _Run:
         if value.words is None:
             return False
         found = counts[value.words]
-        if named.listed == self.listed and words[self.index] == value:
+        if _iterated(left, self.src) == named.listed and words[self.index] == value:
             found -= 1
         return found > 0
 
@@ -1068,7 +1060,6 @@ class _Run:
         assert listed is not None
         items = self.items(listed)
         results: list[tuple[Any, list[tuple[str, Any]]]] = []
-        self.listed = listed
         try:
             for index, item in enumerate(items):
                 self.index, self.captured = index, []
@@ -1081,7 +1072,7 @@ class _Run:
                     return False
                 results.append((value, self.captured))
         finally:
-            self.listed, self.index, self.captured = None, 0, None
+            self.index, self.captured = 0, None
         if name in _CHECK_AGGREGATES:
             # Over no items, all() is false like any(): a streak does not hold before there are messages to make it.
             held = name == "all" and bool(items)
@@ -1304,7 +1295,7 @@ class _English:
         if isinstance(node, ast.Call):
             name = _function_name(node, self.src)
             if isinstance(node.func, ast.Name) and name in _CHECK_AGGREGATES:
-                return self.aggregate_check(node, negate=negate), ""
+                return self.aggregate_check(node, negate=negate)
             if name in _CHECK_FUNCTIONS:
                 return self.call_check(node, negate=negate), ""
         return (f"not ({self.number(node)})" if negate else self.number(node)), ""
@@ -1372,9 +1363,13 @@ class _English:
             assert texts is not None
             if unit := _COUNT_UNITS.get(node.attr):
                 return f"{self.texts(texts, combined=True)} has {_quantity(amount, unit)}"
+            if node.attr == "longest_paragraph":
+                return f"the longest paragraph in {self.texts(texts)} has {_quantity(amount, 'word')}"
             if node.attr == "max_repeat":
                 return f"the most-used content word in {self.texts(texts)} appears {_quantity(amount, 'time')}"
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
+            if subject := self.length_extreme(node):
+                return f"{subject} has {_quantity(amount, 'word')}"
             return self.counted(node, amount) if node.func.id == "count" else None
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute):
             texts = _texts(node.func.value, self.src)
@@ -1406,24 +1401,44 @@ class _English:
         verb, space, rest = clause[2:].partition(" ")
         return f"{_ITEM} {_PLURAL_VERBS.get(verb, verb)}{space}{rest}"
 
-    def aggregate_check(self, node: ast.Call, *, negate: bool) -> str:
+    def aggregate_check(self, node: ast.Call, *, negate: bool) -> tuple[str, str]:
         """``any(...)`` or ``all(...)``: the check said of a quantified item, with the item it rests on."""
         assert isinstance(node.func, ast.Name)
         name, arg = node.func.id, node.args[0]
         listed = _iterated(arg, self.src)
         assert listed is not None
-        form = {("any", False): "any", ("any", True): "none", ("all", False): "every", ("all", True): "not every"}
-        text = self.fill(self.over(listed, arg), self.quantified(listed, form[name, negate]), listed)
+        joiner = ""
+        if listed.unit == "message" and listed.first == listed.last:
+            # There is exactly one row even for a missing depth. Both quantifiers reduce to its predicate.
+            text, joiner = self.clause(arg, negate=negate)
+        elif listed.unit == "message" and name == "all" and isinstance(arg, ast.Call):
+            text = self.call_check(arg, negate=negate, every_message=True)
+        else:
+            form = {("any", False): "any", ("any", True): "none", ("all", False): "every", ("all", True): "not every"}
+            text = self.fill(self.over(listed, arg), self.quantified(listed, form[name, negate]), listed)
         witness = self.witness(self.values.pop(_segment(self.src, node), None))
-        if not witness:
-            return text
-        return f"{text} ({'found' if (name == 'any') != negate else 'except'}: {witness})"
+        if witness:
+            text += f" ({'found' if (name == 'any') != negate else 'except'}: {witness})"
+        return text, joiner
+
+    def length_extreme(self, node: ast.Call) -> str:
+        """The paragraph or sentence picked by a minimum or maximum word count."""
+        if not isinstance(node.func, ast.Name) or node.func.id not in ("min", "max"):
+            return ""
+        arg = node.args[0]
+        if not isinstance(arg, ast.Attribute) or arg.attr != "words":
+            return ""
+        texts = _texts(arg.value, self.src)
+        if not texts or texts.part or texts.unit not in ("paragraph", "sentence"):
+            return ""
+        which = "longest" if node.func.id == "max" else "shortest"
+        return f"the {which} {texts.unit} in {self.noun(texts)}"
 
     def aggregate_number(self, node: ast.Call) -> str:
         assert isinstance(node.func, ast.Name)
         name, arg = node.func.id, node.args[0]
         if name in _CHECK_AGGREGATES:
-            return f"({self.aggregate_check(node, negate=False)})"
+            return f"({self.aggregate_check(node, negate=False)[0]})"
         if name == "count" and (bare := _bare_list(arg, self.src)):
             return self.valued(node, f"the number of {_unit_names(bare)[1]} in {self.noun(replace(bare, unit=''))}")
         listed = _iterated(arg, self.src)
@@ -1437,7 +1452,9 @@ class _English:
                 phrase = f"the number of {self.quantified(listed, 'all')} for which {self.fill(clause, that, listed)}"
             return self.valued(node, phrase)
         inner = _texts(arg.value, self.src) if isinstance(arg, ast.Attribute) else None
-        if name != "sum" and isinstance(arg, ast.Attribute) and arg.attr in _COUNT_UNITS and inner and not inner.part:
+        if subject := self.length_extreme(node):
+            phrase = f"the word count of {subject}"
+        elif name != "sum" and isinstance(arg, ast.Attribute) and arg.attr in _COUNT_UNITS and inner and not inner.part:
             most = "most" if name == "max" else "fewest"
             phrase = f"the {most} {_COUNT_UNITS[arg.attr]}s in {self.quantified(listed, 'any')}"
         else:
@@ -1500,18 +1517,22 @@ class _English:
         assert mine is not None and theirs is not None
         verb, base = _EDGE_VERBS[left.func.attr]
         subject = self.valued(left, self.texts(mine))
-        other = self.pool(theirs, every=not held) if op in _MEMBERSHIP else self.valued(right, self.texts(theirs))
+        other = (
+            self.pool(theirs, every=not held, other=mine.listed == theirs.listed)
+            if op in _MEMBERSHIP
+            else self.valued(right, self.texts(theirs))
+        )
         tail = f"as {other}" if right.func.attr == left.func.attr else f"{other} {_EDGE_VERBS[right.func.attr][0]} with"
         size = _quantity(str(_edge_size(left, self.src)), "word")
         return f"{subject} {verb if held else f'does not {base}'} with the same {size} {tail}"
 
-    def pool(self, texts: _Texts, *, every: bool) -> str:
+    def pool(self, texts: _Texts, *, every: bool, other: bool) -> str:
         """The list an ``in`` looks in: "a paragraph of the previous 5 replies", or "another" when it is the list itself."""
         noun = self.noun(replace(texts, part="", unit=""))
-        other = texts.listed == self.listed
         if texts.unit == "message":
             if texts.first == texts.last:
-                phrase = noun
+                lead = "any other" if every else "another"
+                phrase = f"{lead} {_unit_names(texts)[0]} in that range" if other else noun
             else:
                 lead = ("any other one" if other else "any") if every else ("another one" if other else "one")
                 phrase = f"{lead} of {noun}"
@@ -1520,13 +1541,22 @@ class _English:
             phrase = f"{lead} {texts.unit} of {noun}"
         return f"the {texts.part} in {phrase}" if texts.part else phrase
 
-    def call_check(self, node: ast.Call, *, negate: bool) -> str:
+    def call_check(self, node: ast.Call, *, negate: bool, every_message: bool = False) -> str:
         assert isinstance(node.func, ast.Attribute)
         texts = _texts(node.func.value, self.src)
         assert texts is not None
         name = node.func.attr
         needles = self.arguments(node)
         args = _joined(needles, "or")
+        if texts.first != texts.last and (every_message or (not texts.unit and name in ("starts_with", "ends_with"))):
+            noun = self.noun(texts)
+            how = "do not all" if negate else "all"
+            if name == "contains":
+                part = f" in their {texts.part}" if texts.part else ""
+                return f"{noun} {how} contain {args}{part}"
+            edge = "start" if name == "starts_with" else "end"
+            part = f" their {texts.part}" if texts.part else ""
+            return f"{noun} {how} {edge}{part} with {args}"
         noun = self.texts(texts, combined=True)
         if name == "contains":
             if negate and len(needles) > 1:
@@ -1554,6 +1584,8 @@ class _English:
                 phrase = f"the number of words in the longest sequence {self.subject} shares with {self.echo_target(texts)}"
             elif node.attr == "max_repeat":
                 phrase = f"the number of times the most-used content word appears in {scope}"
+            elif node.attr == "longest_paragraph":
+                phrase = f"the word count of the longest paragraph in {scope}"
             else:
                 phrase = f"the {_COUNT_UNITS[node.attr]} count for {scope}"
             return self.valued(node, phrase)
@@ -1601,6 +1633,11 @@ class _English:
         shown = self.values.pop(_segment(self.src, node), None)
         if shown is None:
             return phrase
+        if isinstance(node, ast.Call) and self.length_extreme(node):
+            if match := _QUOTED_VALUE.match(shown):
+                label = self.witness(shown).partition(", ")[0]
+                return f"{phrase} ({label} has {match[1]})"
+            return f"{phrase} (found 0, no items)"
         return f"{phrase} ({prefix}{_QUOTED_VALUE.sub(_UNNESTED, shown)})"
 
     def echo_target(self, texts: _Texts) -> str:
