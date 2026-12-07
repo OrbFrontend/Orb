@@ -23,7 +23,7 @@ def _run(src: str, **inputs):
 
 def test_metrics_scopes_and_count_boundaries():
     # "just" is a word, not part of "Justice"; a needle of punctuation matches without word boundaries.
-    assert _run('count("just")').values == (('count("just")', "2"),)
+    assert _run('count("just") > 0').values == (('count("just")', "2"),)
     assert _run('count("—") == 1').passed
     assert _run('count("very", "gaze") == 4').passed
     result = _run("max_repeat > 3 and paragraphs == 2")
@@ -62,8 +62,24 @@ def test_macros_fill_text_arguments_after_parsing():
     # "\n" in plain quotes is a line break, so a text can say where a name stands.
     assert _run(r'contains("\n{{char}}") and count("\n{{char}}") == 1', draft="She waits.\nMara nods. Mara.").passed
     assert not _run(r'contains("\n{{char}}")', draft="Mara waits.").passed
-    quoted = evaluate('count("{{char}}")', ConditionInputs('Mara") or ("x'), expand=lambda text: 'Mara") or ("x')
+    quoted = evaluate('count("{{char}}") == 1', ConditionInputs('Mara") or ("x'), expand=lambda text: 'Mara") or ("x')
     assert quoted.passed and not quoted.error
+
+
+def test_count_names_and_quotes_as_a_reader_would():
+    # Han and kana run on without spaces, so their edges are no word boundary; curly quotes count as straight ones.
+    assert _run('count("漢") == 2 and contains("好き")', draft="漢字が好き。漢は").passed
+    assert _run("""count('"') == 2""", draft="“Hi,” she said.").passed
+    # max_repeat leaves out the names a reply keeps repeating, which count("{{char}}") still sees.
+    draft = "Mara looked up. Mara smiled. Mara walked to the door, and Mara paused at the door."
+    assert _run('max_repeat == 2 and count("{{char}}") == 4', draft=draft).values[0] == ("max_repeat", '2 ("door")')
+
+
+def test_slow_metrics_do_not_spend_the_regex_budget():
+    # A low-vocabulary echo is slow to find, but only regex matching spends the 50 ms.
+    draft, previous = ("a b c d " * 800).strip(), ("d c b a " * 800).strip()
+    result = _run('prev.echo > 0 and count("a") > 0', draft=draft, previous=previous)
+    assert result.passed and not result.error
 
 
 def test_scoped_text_preserves_separators_without_padding():
@@ -100,6 +116,11 @@ def test_scoped_text_preserves_separators_without_padding():
         ("echo > 3", "write prev.echo or user.echo"),
         ("dialogue.echo > 3", "write prev.echo or user.echo"),
         ("prev.replies > 3", "write it without prev"),
+        ('count("just")', "is a number, not a check"),
+        ("words > 1 and not words", "is a number, not a check"),
+        ("1 < 2", "reads nothing"),
+        ('ends_with(" ")', "skips whitespace"),
+        ('count("a" "b") > 0', "separate the texts with commas"),
     ],
 )
 def test_validation_rejects_what_the_language_does_not_have(src, message):

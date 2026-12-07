@@ -16,7 +16,8 @@ def tokenize(text: str) -> list[str]:
 
 
 _CJK = r"ぁ-ゖァ-ヺー-ヿ㐀-䶿一-鿿豈-﫿\U00020000-\U0003134f"
-_CJK_WORD_CHAR = re.compile(f"[{_CJK}]")
+# One Han or kana character: a word of its own, with no word boundary around it.
+CJK_WORD_CHAR = re.compile(f"[{_CJK}]")
 _WORD_UNIT = re.compile(rf"[{_CJK}]|[^\s{_CJK}]+")
 
 
@@ -29,8 +30,8 @@ def count_words(text: str) -> int:
     """Count whitespace words, with each Han or kana character as its own word."""
     total = 0
     for word in text.split():
-        cjk = len(_CJK_WORD_CHAR.findall(word))
-        total += cjk + (1 if not cjk or TOKEN_RE.search(_CJK_WORD_CHAR.sub("", word)) else 0)
+        cjk = len(CJK_WORD_CHAR.findall(word))
+        total += cjk + (1 if not cjk or TOKEN_RE.search(CJK_WORD_CHAR.sub("", word)) else 0)
     return total
 
 

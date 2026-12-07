@@ -6,15 +6,18 @@ message, and the draft's quoted and unquoted parts. ``prev.echo`` and ``user.ech
 ``replies`` reads the chat, not a text. Text appears only as a function argument, and its macros are expanded
 after parsing, so a name with quotes in it cannot change the script.
 
-Every regex the script runs shares one deadline, so a script costs at most ``REGEX_DEADLINE_SECONDS`` of matching. A runtime
-error (a timeout, a failed macro expansion, a script that does not validate) is reported, and the condition does not pass.
+Every regex the script runs draws on one budget, so a script costs at most ``REGEX_DEADLINE_SECONDS`` of matching; the other
+metrics do not spend it. A runtime error (a timeout, a failed macro expansion, a script that does not validate) is reported,
+and the condition does not pass.
 """
 
 from __future__ import annotations
 
 import ast
+import io
 import operator
 import re
+import tokenize as pytokenize
 import warnings
 from collections import Counter
 from collections.abc import Callable, Mapping
@@ -36,7 +39,7 @@ from ..core.text_segmentation import (
     split_paragraphs,
     split_sentences,
 )
-from .text.lexical import STOPWORDS, count_words, normalize_word, tokenize, word_spans
+from .text.lexical import CJK_WORD_CHAR, STOPWORDS, count_words, normalize_word, tokenize, word_spans
 from .text.markup import narration_mask
 
 __all__ = [
@@ -55,7 +58,7 @@ __all__ = [
 MAX_SOURCE_CHARS = 500
 # Metric reads and function calls one script may make.
 MAX_READS = 32
-# Shared by every regex one evaluation runs.
+# The matching time every regex of one evaluation shares.
 REGEX_DEADLINE_SECONDS = 0.05
 
 _SCOPES = ("prev", "user", "dialogue", "narration")
@@ -83,6 +86,8 @@ _FUNCTIONS: Mapping[str, tuple[int, int]] = {
     "starts_with": (1, 16),
     "ends_with": (1, 16),
 }
+# Functions whose value is true or false, so they may stand as a check on their own.
+_CHECK_FUNCTIONS = frozenset({"contains", "starts_with", "ends_with"})
 # Quote marks, emphasis and brackets that starts_with and ends_with also look past: "Coming?" ends with "?".
 _EDGE_MARKERS = "".join(sorted(OPEN_QUOTES | CLOSE_QUOTES | TOGGLE_QUOTES)) + "'*_()[]{}"
 _COMPARE: Mapping[type[ast.cmpop], Callable[[Any, Any], bool]] = {
@@ -109,6 +114,10 @@ _UNARY: Mapping[type[ast.unaryop], Callable[[Any], Any]] = {
 # Escapes plain quotes may use: each means what it looks like.
 _TEXT_ESCAPES = frozenset("nt\\\"'")
 _MACRO = re.compile(r"\{\{(?:(?!\}\}).)*\}\}", re.DOTALL)
+# Curly quotes the text functions read as the straight ones.
+_FOLD_QUOTES = str.maketrans({"’": "'", "‘": "'", "“": '"', "”": '"'})
+# The names max_repeat leaves out, as a reply names them over and over.
+_NAME_MACROS = ("{{char}}", "{{user}}")
 
 Expand = Callable[[str], str]
 
@@ -206,7 +215,14 @@ def _check(node: ast.AST, src: str, reads: list[ast.AST]) -> None:
                 raise ConditionError(f'{name}() takes text in quotes, as in {name}("...").')
             if not arg.value:
                 raise ConditionError(f"{name}() needs non-empty text.")
-            _check_escapes(name, _segment(src, arg))
+            if name in ("starts_with", "ends_with") and not arg.value.strip():
+                raise ConditionError(f"{name}() skips whitespace at the edge; give it text to look for.")
+            literal = _segment(src, arg)
+            if _string_literals(literal) > 1:
+                if most == 1:
+                    raise ConditionError(f"{literal}: {name}() takes one text, in one pair of quotes.")
+                raise ConditionError(f'{literal}: separate the texts with commas, as in {name}("a", "b").')
+            _check_escapes(name, literal)
             if name == "matches":
                 _compile_check(arg.value)
         reads.append(node)
@@ -234,6 +250,32 @@ def _check_escapes(name: str, literal: str) -> None:
         if name == "matches":
             raise ConditionError('A pattern with a backslash goes in r"...", as in matches(r"\\bword\\b").')
         raise ConditionError(f'{name}() takes \\n, \\t, \\\\ and \\" as escapes; for a pattern, use matches(r"...").')
+
+
+def _string_literals(literal: str) -> int:
+    """How many quoted strings *literal* is: Python joins ``"a" "b"`` into one argument, which a missing comma makes."""
+    try:
+        return sum(1 for token in pytokenize.generate_tokens(io.StringIO(literal).readline) if token.type == pytokenize.STRING)
+    except (pytokenize.TokenError, SyntaxError):
+        return 1
+
+
+def _check_truth(node: ast.AST, src: str) -> None:
+    """Refuse a number where a check belongs: the condition itself, and each side of ``and``, ``or`` and ``not``."""
+    if isinstance(node, ast.Expression):
+        return _check_truth(node.body, src)
+    if isinstance(node, ast.BoolOp):
+        for value in node.values:
+            _check_truth(value, src)
+        return None
+    if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.Not):
+        return _check_truth(node.operand, src)
+    if isinstance(node, ast.Compare):
+        return None
+    if isinstance(node, ast.Call) and _function_name(node, src) in _CHECK_FUNCTIONS:
+        return None
+    segment = _segment(src, node)
+    raise ConditionError(f"{segment} is a number, not a check: compare it, as in {segment} > 0.")
 
 
 def _function_name(node: ast.Call, src: str) -> str:
@@ -277,6 +319,9 @@ def _parsed(src: str) -> ast.Expression:
     _check(tree, src.strip(), reads)
     if len(reads) > MAX_READS:
         raise ConditionError(f"A condition reads at most {MAX_READS} metrics and functions; this one reads {len(reads)}.")
+    if not reads:
+        raise ConditionError("The condition reads nothing, so it never changes: use a metric or function, as in words > 240.")
+    _check_truth(tree, src.strip())
     return tree
 
 
@@ -300,7 +345,7 @@ def validate(src: str) -> str:
 
 
 def _fold(text: str) -> str:
-    return text.casefold().replace("’", "'")
+    return text.casefold().translate(_FOLD_QUOTES)
 
 
 def _part(text: str, mask: list[bool], keep: bool) -> str:
@@ -338,6 +383,7 @@ class _Scope:
     def __init__(self, text: str, run: _Run) -> None:
         self.text = text
         self._run = run
+        self._metrics: dict[str, tuple[float, str]] = {}
 
     @cached_property
     def folded(self) -> str:
@@ -360,10 +406,16 @@ class _Scope:
 
     def metric(self, name: str) -> tuple[float, str]:
         """The metric's value and how the report shows it."""
+        if name not in self._metrics:
+            self._metrics[name] = self._measure(name)
+        return self._metrics[name]
+
+    def _measure(self, name: str) -> tuple[float, str]:
         if name != "max_repeat":
             value = _METRIC_VALUES[name](self.text)
             return value, str(value)
-        counts = Counter(token for token in tokenize(self.text) if token not in STOPWORDS and not token.isdigit())
+        skip = STOPWORDS | self._run.names()
+        counts = Counter(token for token in tokenize(self.text) if token not in skip and not token.isdigit())
         if not counts:
             return 0, "0"
         word, top = counts.most_common(1)[0]
@@ -387,6 +439,10 @@ class _Scope:
         return False
 
 
+def _word_edge(char: str) -> bool:
+    return bool(regex.match(r"\w", char)) and not CJK_WORD_CHAR.match(char)
+
+
 def _shown(value: int | bool) -> str:
     """A function's result as the report shows it: a count, or true/false."""
     return ("true" if value else "false") if isinstance(value, bool) else str(value)
@@ -394,14 +450,15 @@ def _shown(value: int | bool) -> str:
 
 @dataclass(slots=True)
 class _Run:
-    """One evaluation: its inputs, its scopes, the values it read, and the regex deadline every call shares."""
+    """One evaluation: its inputs, its scopes, the values it read, and the matching time its regexes have left."""
 
     src: str
     inputs: ConditionInputs
     expand: Expand | None
-    deadline: float
+    regex_budget: float = REGEX_DEADLINE_SECONDS
     values: list[tuple[str, str]] = field(default_factory=list)
     scopes: dict[str, _Scope] = field(default_factory=dict)
+    _names: frozenset[str] | None = None
 
     def scope(self, name: str) -> _Scope:
         if name not in self.scopes:
@@ -420,25 +477,35 @@ class _Run:
         if all(label != seen for seen, _ in self.values):
             self.values.append((label, shown))
 
-    def remaining(self) -> float:
-        left = self.deadline - monotonic()
-        if left <= 0:
-            raise TimeoutError
-        return left
+    def names(self) -> frozenset[str]:
+        """The words of the character's and the user's names, which max_repeat leaves out; none without macros."""
+        if self._names is None:
+            expand = self.expand
+            filled = [expand(macro) for macro in _NAME_MACROS] if expand is not None else []
+            self._names = frozenset(word for name in filled if "{{" not in name for word in tokenize(name))
+        return self._names
 
     def count(self, folded: str, needle: str) -> int:
         target = _fold(needle)
         if not target:
             return 0
         pattern = regex.escape(target)
-        if regex.match(r"\w", target[0]):
+        # A whole word starts and ends at a boundary, except at a Han or kana character, which runs on without spaces.
+        if _word_edge(target[0]):
             pattern = r"(?<!\w)" + pattern
-        if regex.match(r"\w", target[-1]):
+        if _word_edge(target[-1]):
             pattern += r"(?!\w)"
-        return sum(1 for _ in regex.finditer(pattern, folded, timeout=self.remaining()))
+        return self.matches(pattern, folded)
 
     def matches(self, pattern: str, text: str) -> int:
-        return sum(1 for _ in regex.finditer(pattern, text, timeout=self.remaining()))
+        """How many times *pattern* matches in *text*, spending the run's regex budget; TimeoutError once it is gone."""
+        if self.regex_budget <= 0:
+            raise TimeoutError
+        started = monotonic()
+        try:
+            return sum(1 for _ in regex.finditer(pattern, text, timeout=self.regex_budget))
+        finally:
+            self.regex_budget -= monotonic() - started
 
     def text_arg(self, raw: str, *, pattern: bool) -> str:
         if self.expand is None or "{{" not in raw:
@@ -506,12 +573,12 @@ class _Run:
 def evaluate(src: str, inputs: ConditionInputs, *, expand: Expand | None = None) -> ConditionResult:
     """Run condition *src* over *inputs*. *expand* fills the macros in its text arguments.
 
-    A blank script passes. A script that does not validate, a regex that runs past the shared deadline, or a failed macro
-    expansion does not pass, and ``error`` says why.
+    A blank script passes. A script does not pass, and ``error`` says why, when it does not validate, its regexes spend more
+    than their shared budget, or a macro expansion fails.
     """
     if not src.strip():
         return ConditionResult(passed=True)
-    run = _Run(src.strip(), inputs, expand, monotonic() + REGEX_DEADLINE_SECONDS)
+    run = _Run(src.strip(), inputs, expand)
     try:
         return ConditionResult(passed=bool(run.eval(_parsed(src))), values=tuple(run.values))
     except TimeoutError:

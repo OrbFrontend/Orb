@@ -73,6 +73,10 @@ reads it with its own evaluator, and only the parts below are allowed.
 
 - Numbers, `+ - * / %`, comparisons `< <= > >= == !=` (they chain, as in
   `0 < words < 100`), `and`, `or`, `not` and parentheses.
+- The condition, and each side of `and`, `or` and `not`, is a check: a
+  comparison, or `contains`, `starts_with` or `ends_with`. A number on its own
+  is refused: write `count("just") > 0`, not `count("just")`. A condition that
+  reads no metric or function, such as `1 < 2`, is refused too.
 - Dividing by zero gives 0, so `words / prev.words > 1.5` does not run the
   fragment before there is a previous reply. `%` by zero gives 0 too.
 - Text in quotes is allowed only as a function's argument. In plain quotes,
@@ -93,7 +97,7 @@ rewrite fragment. A prefix reads another text:
 | (none) | The reply |
 | `prev.` | The previous reply, or empty before the first. In a group chat it is the previous reply, whoever spoke it |
 | `user.` | The user's message for this turn |
-| `dialogue.` | The quoted parts of the reply |
+| `dialogue.` | The quoted parts of the reply; in a reply that does not quote its speech, the parts outside its `*action*` blocks |
 | `narration.` | The rest of the reply |
 
 ### Metrics
@@ -107,7 +111,7 @@ Every text has these:
 | `paragraphs` | Paragraphs, split on blank lines |
 | `sentences` | Sentences |
 | `longest_paragraph` | The longest paragraph's words |
-| `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count) |
+| `max_repeat` | How often the most repeated content word appears (common words such as "the" and "she" do not count, nor do the words of `{{char}}`'s and `{{user}}`'s names; `count("{{char}}")` counts the name) |
 
 Two more read something other than one text:
 
@@ -123,12 +127,13 @@ A function reads the reply, or the text its prefix names, as in
 
 | Function | Value |
 |---|---|
-| `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash |
+| `count("a", "b", ...)` | How many times the texts appear, ignoring case. A text that starts or ends with a letter or digit matches only whole words there, so `"just"` does not count "justice"; `"—"` counts every dash. A Han or kana character has no word edge, so `"好き"` counts inside a sentence |
 | `contains("a", "b", ...)` | Whether any of the texts appears, by the same rule |
 | `matches(r"pattern")` | How many times the regular expression matches. Case counts unless the pattern says `(?i)` |
 | `starts_with("a", ...)`, `ends_with("a", ...)` | Whether the text, without surrounding whitespace, starts or ends with any of them, ignoring case. They also look past quote marks, `*`, `_` and brackets at the edge, so `ends_with("?")` holds for a reply ending `"Coming?"`, and `ends_with("*")` still sees the asterisk |
 
-`’` and `'` count as the same character in `count` and `contains`.
+Curly and straight quotes count as the same: `’` and `‘` as `'`, `“` and `”` as `"`, in
+every function except `matches`.
 
 ### Macros
 
