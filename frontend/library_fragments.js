@@ -437,7 +437,7 @@ function _conditionRowHtml(d) {
       <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:var(--fs-xs)">syntax guide</a></label>
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
-      <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
+      <div class="field-hint">Set a rule that the reply or chat history must meet. Leave blank to skip this check.</div>
       <div class="field-hint" id="interactive-frag-condition-meaning" style="display:none"></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;

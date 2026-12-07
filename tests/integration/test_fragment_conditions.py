@@ -32,38 +32,58 @@ def test_metrics_parts_and_count_boundaries():
     assert _run('ai(0).ends_with("KEPT ON.") and ai(0).starts_with("she")').passed
     # and/or short-circuit, so the report lists only what was read.
     assert _run('ai(0).words > 1 or ai(0).count("rain") > 0').values == (("ai(0).words", "23"),)
-    assert condition_report("ai(0).words  >  1", _run("ai(0).words > 1")) == "word count of draft (23) is over 1"
+    assert condition_report("ai(0).words  >  1", _run("ai(0).words > 1")) == "the draft has more than 1 word (found 23)"
 
 
 @pytest.mark.parametrize(
     ("src", "said"),
     [
-        ("240 < ai(0).words", "word count of this reply is over 240"),
-        ("0 < ai(0).words < 100", "word count of this reply is over 0 and under 100"),
-        ("-(ai(0).words + 1) < -1_000", "-(word count of this reply + 1) is under -1000"),
+        ("240 < ai(0).words", "this reply has more than 240 words"),
+        ("0 < ai(0).words < 100", "this reply has more than 0 and fewer than 100 words"),
+        ("-(ai(0).words + 1) < -1_000", "-(the word count for this reply + 1) is less than -1000"),
         (
             "ai(0).dialogue.words < 0.15 * ai(0).words",
-            "word count of this reply's dialogue is under 0.15 × word count of this reply",
+            "the word count for the dialogue in this reply is less than 0.15 times the word count for this reply",
         ),
-        ("(ai(0).words - ai(1).words) * 2 > 10", "(word count of this reply - word count of previous reply) × 2 is over 10"),
-        ('ai(1, 5).count("a", "b") > 1', 'combined count of "a", "b" in previous 5 replies is over 1'),
-        ("user(0).dialogue.echo > 4", "longest word run this reply shares with latest user message's dialogue is over 4"),
-        ('ai(0, 3).ends_with("?")', 'each of this reply and 3 replies before it ends with "?"'),
-        ('ai(1, 2).dialogue.ends_with("?")', 'each of previous 2 replies ends with "?" in its dialogue'),
+        (
+            "(ai(0).words - ai(1).words) * 2 > 10",
+            "(the word count for this reply - the word count for the previous reply) times 2 is more than 10",
+        ),
+        ("replies % 4 + 1 > 2", "(the remainder after dividing the number of earlier replies by 4) + 1 is more than 2"),
+        ("ai(1, 3).sentences >= 5", "the combined text of the previous 3 replies has at least 5 sentences"),
+        ("ai(0).longest_paragraph > 150", "the longest paragraph in this reply has more than 150 words"),
+        ("ai(0).max_repeat > 4", "the most-used content word in this reply appears more than 4 times"),
+        ('ai(0).count("{{char}}") > 3', '"{{char}}" appears more than 3 times in this reply'),
+        ('ai(1, 5).count("a", "b") > 1', 'the combined count of "a" and "b" in the previous 5 replies is more than 1'),
+        (r'ai(0).matches(r"\bword\b") >= 2', r'the pattern r"\bword\b" matches at least 2 times in this reply'),
+        ("ai(1).narration.echo > 2", "this reply shares more than 2 words in a row with the narration in the previous reply"),
+        (
+            "user(0).dialogue.echo > 4",
+            "this reply shares more than 4 words in a row with the dialogue in the latest user message",
+        ),
+        (
+            "ai(1, 3).echo == 5",
+            "the longest sequence of words this reply shares with any of the previous 3 replies is exactly 5 words long",
+        ),
+        ('ai(0, 3).ends_with("?")', 'this reply and the previous 3 replies all end with "?"'),
+        ('ai(1, 2).dialogue.ends_with("?")', 'the previous 2 replies all end their dialogue with "?"'),
+        ('not ai(1, 2).dialogue.ends_with("?", "!")', 'the previous 2 replies do not all end their dialogue with "?" or "!"'),
         # not is pushed inward, so the English never says "not" over a clause it can negate.
-        ('not user(0, 2).contains("OOC")', 'none of last 3 user messages contains "OOC"'),
+        ('not user(0, 2).contains("OOC")', 'the combined text of the last 3 user messages does not contain "OOC"'),
         (
             'not (ai(0).words > 5 or ai(2).contains("x", "y"))',
-            'word count of this reply is at most 5 and reply 2 back does not contain any of "x", "y"',
+            'this reply has at most 5 words and the 2nd reply before this one does not contain any of "x" or "y"',
         ),
         # A group joined the other way keeps its parentheses, also once negation flips it.
         (
             "ai(0).words > 1 and replies > 2 or replies % 4 == 0",
-            "(word count of this reply is over 1 and number of earlier replies is over 2) or number of earlier replies mod 4 is 0",
+            "(this reply has more than 1 word and the chat has more than 2 earlier replies) "
+            "or the number of earlier replies is divisible by 4",
         ),
         (
             "replies > 2 and not (ai(1).words > 1 and 0 < ai(2).words < 9)",
-            "number of earlier replies is over 2 and (word count of previous reply is at most 1 or not (word count of reply 2 back is over 0 and under 9))",
+            "the chat has more than 2 earlier replies and (the previous reply has at most 1 word "
+            "or the 2nd reply before this one has at most 0 or at least 9 words)",
         ),
     ],
 )
@@ -71,10 +91,36 @@ def test_describe_says_the_condition_in_english(src, said):
     assert describe(src) == said
 
 
+def test_chain_renders_each_operand_once():
+    src = "not (0 < (0 < replies < 3) <= 1)"
+    result = _run(src, messages=[("assistant", "Hi")])
+    assert not result.passed and not result.error
+    assert condition_report(src, result) == (
+        "not (0 is less than (the chat has more than 0 and fewer than 3 earlier replies (found 1)), which is at most 1)"
+    )
+
+
+@pytest.mark.parametrize(("literal", "passed"), [(r'"\\bcat\\b"', True), (r'r"\\bcat\\b"', False)])
+def test_regex_description_preserves_literal(literal, passed):
+    src = f"ai(0).matches({literal}) > 0"
+    assert _run(src, "cat").passed is passed
+    assert describe(src) == f"the pattern {literal} matches more than 0 times in this reply"
+
+
+def test_character_count_includes_the_separator_between_messages():
+    src = "ai(0, 1).chars == 4"
+    result = _run(src, "a", [("assistant", "b")])
+    assert result.passed
+    assert (
+        condition_report(src, result)
+        == "the combined text of the draft and the previous reply has exactly 4 characters (found 4)"
+    )
+
+
 def test_every_name_in_the_vocabulary_has_english():
     vocab = condition_vocabulary()
     for metric in vocab["metrics"]:
-        assert describe(f"ai(1).{metric} > 1").startswith(("count", "word", "character", "paragraph", "sentence", "longest"))
+        assert "the previous reply" in describe(f"ai(1).{metric} > 1")
     for function in vocab["functions"]:
         assert "this reply" in describe(
             f'ai(0).{function}("x") > 0' if function in ("count", "matches") else f'ai(0).{function}("x")'
@@ -86,8 +132,8 @@ def test_report_shows_each_value_once_beside_what_it_measures():
     src = "ai(0).words > 1.5 * ai(1).words or ai(0).words > 2 and ai(1).echo > 2"
     report = condition_report(src, _run(src, "Gaze. The rain kept on.", messages))
     assert report == (
-        "word count of draft (5) is over 1.5 × word count of previous reply (6) or "
-        '(word count of draft is over 2 and longest word run draft shares with previous reply (4, "the rain kept on") is over 2)'
+        "the word count for the draft (5) is more than 1.5 times the word count for the previous reply (6) or "
+        '(the draft has more than 2 words and the draft shares more than 2 words in a row with the previous reply (found 4, "the rain kept on"))'
     )
 
 

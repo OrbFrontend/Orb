@@ -45,13 +45,13 @@ The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 
 | Condition | Runs when |
 |---|---|
-| `ai(1).echo > 8` | The reply copies a run of 8 words from the previous reply; the value quotes it |
-| `ai(1, 5).echo > 8` | The reply copies a run of 8 words from any of the five replies before it |
+| `ai(1).echo > 8` | The reply shares more than 8 words in a row with the previous reply |
+| `ai(1, 5).echo > 8` | The reply shares more than 8 words in a row with any of the previous five replies |
 | `user(0).echo > 6` | The reply parrots the user's message |
 | `user(0).dialogue.echo > 4` | The reply repeats the user's spoken lines back |
 | `ai(0, 3).ends_with("?")` | Four replies in a row end on a question |
 | `replies > 10` | The chat is past its opening |
-| `replies % 4 == 0` | Every fourth reply |
+| `replies % 4 == 0` | The number of earlier replies is divisible by four (including zero) |
 
 **Leaks and format**
 
@@ -119,7 +119,7 @@ Every message, range and part has these:
 | Metric | Value |
 |---|---|
 | `words` | Words, counted as the Compress History preview counts them: each Han or kana character is one word |
-| `chars` | Characters, without leading or trailing whitespace |
+| `chars` | Characters after trimming outer whitespace. A range includes the two newline characters between consecutive nonempty texts |
 | `paragraphs` | Paragraphs, split on blank lines |
 | `sentences` | Sentences |
 | `longest_paragraph` | The longest paragraph's words |
@@ -160,16 +160,16 @@ English, with the values it read this turn beside what they measure. It calls
 around it does:
 
 ```text
-The draft is too long. It tripped this length check, which fires when a draft runs over the word limit:
-word count of draft (312) is over 240
+The length check triggered because the draft has more than 240 words (found 312).
 
 Shorten it to that word limit or fewer and use at most 4 paragraphs.
 ```
 
-`ai(1).words > 1.5 * ai(0).words` reads `word count of previous reply (250) is over
-1.5 × word count of draft (160)`; an echo or `max_repeat` value quotes its words, as
-in `(8, "the rain kept falling on the old roof")`. A value that `and` or `or` did
-not need to read is left out.
+`ai(1).words > 1.5 * ai(0).words` reads `the word count for the previous reply (250)
+is more than 1.5 times the word count for the draft (160)`. The values for `echo`
+and `max_repeat` quote the matching text. For example, an echo might show
+`(found 8, "the rain kept falling on the old roof")`. Only values the condition read
+appear in the description.
 
 The condition says when the fragment runs, not what the reply should become, so
 word the Description around it as a check the draft failed.
@@ -182,7 +182,7 @@ is told. In a fragment without a condition, `{{condition}}` is empty.
 All of a condition's patterns share 500 ms of matching per check.
 
 The form checks a condition as you type. It shows the condition in plain
-English, as in *Runs when word count of this reply is over 240.*, or why it
+English, as in *Runs when this reply has more than 240 words.*, or why it
 cannot run, and it refuses to save one that cannot. Typing a name suggests the speakers,
 parts, metrics and functions that fit there; Tab or Enter takes one. A condition
 from a character card is stored as written; if it cannot run, or a pattern runs
