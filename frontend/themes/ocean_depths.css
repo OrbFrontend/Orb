@@ -69,15 +69,15 @@ body { background:
 
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding-top: 16px !important; }
 .sidebar-header h1 { font-family: var(--od-display) !important; font-style: italic; font-weight: 700 !important;
-  font-size: 34px !important; line-height: 1 !important; letter-spacing: 0 !important; color: var(--od-glow) !important; }
-.sidebar-header .theme-label { font-family: var(--od-label) !important; font-size: 10px !important;
+  font-size: var(--fs-6xl) !important; line-height: 1 !important; letter-spacing: 0 !important; color: var(--od-glow) !important; }
+.sidebar-header .theme-label { font-family: var(--od-label) !important; font-size: var(--fs-2xs) !important;
   letter-spacing: .18em !important; color: var(--text-muted) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn) { border-radius: 999px !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { background: var(--od-glass-hover) !important;
   color: var(--od-glow) !important; }
 
 .sidebar-section { border-bottom: none !important; }
-.sidebar-section-header { font-family: var(--od-label) !important; font-size: 10.5px !important; font-weight: 500 !important;
+.sidebar-section-header { font-family: var(--od-label) !important; font-size: var(--fs-2xs) !important; font-weight: 500 !important;
   letter-spacing: .2em !important; color: var(--text-muted) !important; }
 .sidebar-section-header:not(.stuck) { background: transparent !important; }
 .sidebar-section-header.stuck { background: #0a4652 !important; box-shadow: none !important; }
@@ -97,7 +97,7 @@ body { background:
 
 #chat-header, #doc-header { background: transparent !important; border: none !important; box-shadow: none !important; }
 #chat-header .chat-title, #doc-header .doc-title { font-family: var(--od-display) !important; font-style: italic;
-  font-size: 25px !important; font-weight: 700 !important; line-height: 1.15 !important; color: var(--text-primary) !important; }
+  font-size: var(--fs-4xl) !important; font-weight: 700 !important; line-height: 1.15 !important; color: var(--text-primary) !important; }
 #chat-header .chat-avatar { box-shadow: 0 0 0 1.5px var(--od-glow) !important; outline: 1px solid var(--od-ring-strong);
   outline-offset: 4px; }
 #chat-header .chat-actions .btn, #doc-header .btn { background: transparent !important;
@@ -176,7 +176,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 .message { margin-bottom: 10px !important; }
 .message:last-child { margin-bottom: 0 !important; }
-.message .msg-role { font-family: var(--od-label); font-size: 10.5px !important; font-weight: 500 !important;
+.message .msg-role { font-family: var(--od-label); font-size: var(--fs-2xs) !important; font-weight: 500 !important;
   letter-spacing: .2em !important; color: var(--od-glow) !important; margin-bottom: 7px !important; padding-inline: 4px; }
 .message .msg-role::before { content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%;
   background: var(--od-glow); box-shadow: 0 0 0 3px rgba(95,245,220,0.18); }
@@ -214,14 +214,14 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Workflow and Inspector docks: glass cards, group names as sonar readings ── */
 
-.inspector-title { font-family: var(--od-display) !important; font-style: italic; font-size: 20px !important;
+.inspector-title { font-family: var(--od-display) !important; font-style: italic; font-size: var(--fs-3xl) !important;
   font-weight: 700 !important; text-transform: none !important; letter-spacing: 0 !important; color: var(--text-primary) !important; }
 .tools-divider { margin: 16px 4px 8px !important; gap: 8px !important; }
 .tools-divider:first-child { margin-top: 6px !important; }
 .tools-divider::after { display: none; }
 .tools-divider::before { flex: none !important; width: 6px; height: 6px !important; border-radius: 50%;
   background: var(--od-glow) !important; box-shadow: 0 0 0 3px rgba(95,245,220,0.18); }
-.tools-divider span { font-family: var(--od-label); font-size: 10.5px !important; letter-spacing: .2em !important;
+.tools-divider span { font-family: var(--od-label); font-size: var(--fs-2xs) !important; letter-spacing: .2em !important;
   color: var(--od-glow) !important; }
 .tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important; border-radius: 16px !important;
   background: var(--od-glass) !important; }
@@ -239,7 +239,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   border-radius: 22px !important; box-shadow: none !important; }
 .modal h2, .modal h3 { font-family: var(--od-display) !important; font-style: italic; font-weight: 700 !important;
   color: var(--text-primary) !important; }
-.modal > h2 { font-size: 24px !important; line-height: 1.2; border-bottom: none !important; }
+.modal > h2 { font-size: var(--fs-4xl) !important; line-height: 1.2; border-bottom: none !important; }
 .conv-history-item { border-bottom: none !important; border-radius: 12px; }
 .conv-history-item + .conv-history-item { margin-top: 2px; }
 .toast { background: var(--od-glow) !important; color: var(--od-ink) !important; border: none !important;

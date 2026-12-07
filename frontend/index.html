@@ -30,7 +30,7 @@
     </div>
     <div class="sidebar-scroll">
       <div class="sidebar-section chat-only">
-        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="worlds-section" data-wf-action="sidebar:toggleSection">Worlds<span id="worlds-active-count" style="display:none;margin-left:6px;font-size:11px;font-weight:600;color:var(--accent);background:var(--accent-muted,color-mix(in srgb,var(--accent) 18%,transparent));padding:1px 6px;border-radius:8px;"></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="worlds-section" data-wf-action="sidebar:toggleSection">Worlds<span id="worlds-active-count" style="display:none;margin-left:6px;font-size:var(--fs-xs);font-weight:600;color:var(--accent);background:var(--accent-muted,color-mix(in srgb,var(--accent) 18%,transparent));padding:1px 6px;border-radius:8px;"></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
         <div class="sidebar-section-body collapsed" id="worlds-section">
           <div class="btn-row" style="margin-bottom:8px;gap:8px">
             <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="lorebook:create">+ Create</button>
@@ -49,7 +49,7 @@
             <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="library:create">+ Create</button>
             <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="library:import">⬆ Import PNG</button>
           </div>
-          <button class="btn btn-block" style="margin-bottom:8px;padding:6px 0;font-size:12px;font-weight:600;" data-wf-action="browser:open">🔍 Browse</button>
+          <button class="btn btn-block" style="margin-bottom:8px;padding:6px 0;font-size:var(--fs-sm);font-weight:600;" data-wf-action="browser:open">🔍 Browse</button>
           <input type="file" id="import-file-input" accept=".png" style="display:none" data-wf-action="library:importFile" data-wf-on="change">
           <div id="char-list"></div>
         </div>
@@ -260,7 +260,7 @@ Write a haiku about the sea.&lt;|im_end|&gt;
       <div id="tools-list"></div>
       <div class="phrase-bank-foot">
         <button class="btn btn-sm btn-block" data-wf-action="settings:phraseBank" style="margin-bottom: 8px;">📚 Phrase Bank</button>
-        <div style="font-size: 11px; color: var(--text-muted); text-align: center;">Manage banned/overused phrases</div>
+        <div style="font-size: var(--fs-xs); color: var(--text-muted); text-align: center;">Manage banned/overused phrases</div>
       </div>
     </div>
     <div id="tools-pane-secondary" class="hidden"><div id="tools-list-secondary"></div></div>
@@ -273,7 +273,7 @@ Write a haiku about the sea.&lt;|im_end|&gt;
       <button type="button" class="tab-button" id="inspector-tab-state" data-inspector-tab="state">State</button>
     </div>
     <div id="inspector-pane-main">
-      <div id="inspector-content"><div style="color:var(--text-muted);font-size:12px;">Send a message to see director output</div></div>
+      <div id="inspector-content"><div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see director output</div></div>
       <div id="inspector-workflow-content"></div>
     </div>
     <div id="inspector-pane-state" class="hidden"><div id="state-panel-content"></div></div>

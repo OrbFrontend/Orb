@@ -2,22 +2,22 @@
 .char-browser-search-row { display: flex; gap: 8px; margin-bottom: 16px; align-items: stretch; }
 .char-browser-tags-row { margin-bottom: 12px; }
 .char-browser-search { position: relative; flex: 1 1 65%; }
-.char-browser-sort { flex: 1 1 35%; padding: 8px 12px; font-size: 13px; background: var(--bg-deep);
+.char-browser-sort { flex: 1 1 35%; padding: 8px 12px; font-size: var(--fs-md); background: var(--bg-deep);
   border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-primary); outline: none;
   transition: border-color .15s; cursor: pointer; }
 .char-browser-sort:focus { border-color: var(--accent-dim); }
-.char-browser-search input { width: 100%; height: 100%; padding: 8px 12px 8px 36px; font-size: 13px; background: var(--bg-deep);
+.char-browser-search input { width: 100%; height: 100%; padding: 8px 12px 8px 36px; font-size: var(--fs-md); background: var(--bg-deep);
   border: 1px solid var(--border); border-radius: var(--radius); color: var(--text-primary); outline: none;
   transition: border-color .15s; }
 .char-browser-search input:focus { border-color: var(--accent-dim); }
 .char-browser-search .search-icon { position: absolute; left: 10px; top: 50%; transform: translateY(-50%);
-  font-size: 14px; pointer-events: none; }
+  font-size: var(--fs-lg); pointer-events: none; }
 .view-toggle { display: flex; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; }
 
 /* The mode glyph is a drawn icon (icons.js), so the row keeps its alignment
    under every theme font instead of riding the font's own metrics. */
 .view-toggle-btn { --ui-icon-size: 13px; display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px;
-  font-size: 11px; background: var(--bg-elevated); border: none; color: var(--text-muted); cursor: pointer;
+  font-size: var(--fs-xs); background: var(--bg-elevated); border: none; color: var(--text-muted); cursor: pointer;
   transition: all .15s; }
 .view-toggle-btn:hover { background: var(--bg-hover); }
 .view-toggle-btn.active { background: var(--accent-dim); color: var(--on-accent); }
@@ -29,10 +29,10 @@
 .char-browser-card:hover { background: var(--bg-hover); }
 .char-browser-avatar { width: 60px; height: 60px; border-radius: 50%; background: var(--bg-elevated);
   border: 2px solid var(--border); overflow: hidden; display: flex; align-items: center; justify-content: center;
-  font-size: 24px; color: var(--text-muted); transition: border-color .15s; }
+  font-size: var(--fs-4xl); color: var(--text-muted); transition: border-color .15s; }
 .char-browser-card:hover .char-browser-avatar { border-color: var(--accent-dim); }
 .char-browser-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.char-browser-card-name { font-size: 12px; font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden;
+.char-browser-card-name { font-size: var(--fs-sm); font-weight: 500; text-align: center; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; width: 100%; }
 /* Rows span the search box's width; avatars sit 8px from every side of a row's hover fill. */
 .char-browser-list { display: flex; flex-direction: column; gap: 4px; }
@@ -42,12 +42,12 @@
 .char-browser-list-item:hover { background: var(--bg-hover); }
 .char-browser-list-avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--bg-elevated);
   border: 1px solid var(--border); overflow: hidden; display: flex; align-items: center; justify-content: center;
-  font-size: 16px; color: var(--text-muted); flex-shrink: 0; }
+  font-size: var(--fs-xl); color: var(--text-muted); flex-shrink: 0; }
 .char-browser-list-avatar img { width: 100%; height: 100%; object-fit: cover; }
-.char-browser-list-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden;
+.char-browser-list-name { font-size: var(--fs-md); font-weight: 500; white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
 .char-browser-list-info { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center;
   gap: 4px; }
-.char-browser-list-tags { font-size: 11px; color: var(--text-muted); white-space: nowrap; overflow: hidden;
+.char-browser-list-tags { font-size: var(--fs-xs); color: var(--text-muted); white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; }
-.char-browser-empty { text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: 13px; }
+.char-browser-empty { text-align: center; padding: 40px 20px; color: var(--text-muted); font-size: var(--fs-md); }

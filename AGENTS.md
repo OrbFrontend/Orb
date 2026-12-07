@@ -41,6 +41,7 @@ Write tests conservatively, only write high-impact ones.
 ## Frontend conventions
 
 - Use vanilla ES modules and keep shared state in `state.js`.
+- Size text only with the type scale steps in `css/tokens.css` (`--fs-*`, `--font-prose-size`). Do not add literal sizes; the type scale check rejects them.
 - Give each new top-level module a layer in `scripts/check_frontend_layers.py`. A module imports only its own layer or lower; invert the dependency rather than import upward.
 - Export only what another module imports; the layer check rejects every other export except the `workflow_api.js` facade.
 - Keep streaming behavior in the stream modules and route chat generation through the shared stream helper.

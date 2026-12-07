@@ -29,5 +29,9 @@ echo "Running theme selector check..."
 python scripts/check_themes.py
 
 echo ""
+echo "Running type scale check..."
+python scripts/check_type_scale.py
+
+echo ""
 echo "Running frontend Biome check..."
 node_modules/.bin/biome check frontend/

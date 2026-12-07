@@ -36,7 +36,7 @@ html { height: 100%; }
   }
   .inspector-inner, .tools-inner, .asst-inner { width: 100%; }
   #chat-header .chat-actions .btn { width: var(--mobile-header-button-size); height: var(--mobile-header-button-size);
-    padding: 0; justify-content: center; font-size: 15px; }
+    padding: 0; justify-content: center; font-size: var(--fs-lg); }
   #chat-header .chat-actions .btn-label { display: none; }
   #main { width: 100%; }
   .char-item-actions { opacity: 1; }
@@ -66,7 +66,7 @@ html { height: 100%; }
   /* The toggle takes the whole row and its modes share it, so the last one is
      never clipped by the modal's edge. */
   .view-toggle { flex: 1 1 auto; }
-  .view-toggle-btn { flex: 1 1 0; justify-content: center; padding: 7px 8px; font-size: 12px; }
+  .view-toggle-btn { flex: 1 1 0; justify-content: center; padding: 7px 8px; font-size: var(--fs-sm); }
   .char-browser-search-row { flex-direction: column; gap: 10px; margin-bottom: 12px; }
   .char-browser-search, .char-browser-sort { flex: 1 1 auto; width: 100%; }
   .char-browser-grid, .char-browser-list { max-height: 52vh; overflow-y: auto; }
@@ -109,7 +109,7 @@ html { height: 100%; }
   #lorebook-drawer:has(.lb-editor[data-has-selection="true"]) .lb-editor { display: flex; }
   #lorebook-drawer .lb-back-btn { display: inline-flex; align-items: center; justify-content: center; }
   #lorebook-drawer .lb-entry-item { padding: 10px 10px; }
-  #lorebook-drawer .lb-entry-name { font-size: 14px; }
+  #lorebook-drawer .lb-entry-name { font-size: var(--fs-lg); }
   #lorebook-drawer .lb-editor-header { flex-wrap: wrap; row-gap: 6px; }
   #lorebook-drawer .lb-entry-name-input { flex: 1 1 60%; }
   #lorebook-drawer .lb-keyword-footer { flex-wrap: wrap; row-gap: 6px; }
@@ -129,16 +129,16 @@ html { height: 100%; }
   #chat-messages { padding-inline: 12px; }
   #chat-messages[data-avatars="on"] { --msg-avatar-shift: 0px; }
   #chat-header .chat-actions { gap: 4px; }
-  .modal h2 { font-size: 16px; }
+  .modal h2 { font-size: var(--fs-xl); }
 
   /* A phone is too narrow for four icon-and-label modes in a line, so each mode
      stacks its icon over its label rather than losing either. */
   .view-toggle-btn { flex-direction: column; gap: 3px; padding: 6px 4px; }
   .char-browser-grid { grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 10px; }
   .char-browser-card { gap: 6px; padding: 10px 6px; }
-  .char-browser-avatar { width: 52px; height: 52px; font-size: 20px; }
+  .char-browser-avatar { width: 52px; height: 52px; font-size: var(--fs-3xl); }
   .char-browser-list-item { gap: 10px; }
-  .char-browser-list-avatar { width: 36px; height: 36px; font-size: 14px; }
+  .char-browser-list-avatar { width: 36px; height: 36px; font-size: var(--fs-lg); }
   .msg-toolbar { flex-wrap: wrap; }
   .magic-input-wrap { order: 1; flex-basis: 100%; max-width: none; }
 }

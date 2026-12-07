@@ -59,17 +59,17 @@ body { background: var(--vw-desk) !important; }
 /* ── Sidebar: the shop sign ── */
 
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding: 16px 18px 10px !important; }
-.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 30px !important;
+.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: var(--fs-5xl) !important;
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .16em !important; color: var(--vw-stamp) !important; }
 .sidebar-header-top { margin-bottom: 10px !important; padding-bottom: 20px;
   background: var(--vw-rule) left bottom / 160px 14px no-repeat; }
-.sidebar-header .theme-label { font-size: 10px !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
+.sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--vw-oak) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }
 .sidebar-section-header { background: var(--vw-board) !important; font-family: var(--font-display) !important;
-  font-size: 12px !important; font-weight: 700 !important; letter-spacing: .18em !important;
+  font-size: var(--fs-sm) !important; font-weight: 700 !important; letter-spacing: .18em !important;
   color: var(--text-secondary) !important; padding-block: 9px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--vw-stamp) !important; }
 .sidebar-section .ep-group, .sidebar-portrait-head, .sidebar-portrait-title { border: none !important; }
@@ -85,7 +85,7 @@ body { background: var(--vw-desk) !important; }
 /* ── Chat header: the sign's lettering over a star rule ── */
 
 #chat-header, #doc-header { background: transparent !important; border: none !important; }
-#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: 22px !important;
+#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: var(--fs-3xl) !important;
   font-weight: 700 !important; line-height: 1.15 !important; text-transform: uppercase; letter-spacing: .14em;
   color: var(--vw-stamp) !important; }
 @media (min-width: 901px) {
@@ -152,7 +152,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 /* The hover toolbar already reserves a row under each message, so messages add no margin of their own. */
 .message { margin-bottom: 0 !important; }
 .message:last-child { margin-bottom: 0 !important; }
-.message .msg-role { margin: 0 4px 6px !important; font-family: var(--font-display); font-size: 12px !important;
+.message .msg-role { margin: 0 4px 6px !important; font-family: var(--font-display); font-size: var(--fs-sm) !important;
   font-weight: 700 !important; letter-spacing: .2em !important; color: var(--vw-stamp) !important; }
 .message .msg-role :is(.msg-num, .swipe-nav, .swipe-counter, .msg-rewriting) { font-family: var(--font-ui);
   font-weight: 400; letter-spacing: .06em; color: var(--text-muted) !important; }
@@ -182,12 +182,12 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Workflow and Inspector docks: flat planks, group names stamped in capitals ── */
 
-.inspector-title { font-family: var(--font-display); font-size: 15px !important; font-weight: 700 !important;
+.inspector-title { font-family: var(--font-display); font-size: var(--fs-lg) !important; font-weight: 700 !important;
   letter-spacing: .18em !important; color: var(--vw-stamp) !important; }
 .tools-divider { margin: 14px 2px 6px !important; }
 .tools-divider:first-child { margin-top: 4px !important; }
 .tools-divider::before, .tools-divider::after { display: none; }
-.tools-divider span { font-family: var(--font-display); font-weight: 700; font-size: 12px !important;
+.tools-divider span { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-sm) !important;
   letter-spacing: .2em !important; color: var(--vw-stamp) !important; }
 .tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important; border-radius: 10px !important;
   background: var(--vw-card) !important; }
@@ -204,7 +204,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .modal, .modal-crop { background: var(--vw-board) !important; border: 1.5px solid var(--vw-frame) !important;
   border-radius: 8px !important; outline: 5px solid var(--vw-board); outline-offset: 0; }
 .modal h2, .modal h3 { font-family: var(--font-display) !important; font-weight: 700 !important; color: var(--vw-stamp) !important; }
-.modal > h2 { font-size: 20px !important; line-height: 1.2; text-transform: uppercase; letter-spacing: .14em;
+.modal > h2 { font-size: var(--fs-3xl) !important; line-height: 1.2; text-transform: uppercase; letter-spacing: .14em;
   border-bottom: none !important; padding-bottom: 20px !important;
   background: var(--vw-rule) left bottom 2px / 160px 14px no-repeat; }
 .conv-history-item { border-bottom: none !important; border-radius: 8px; }

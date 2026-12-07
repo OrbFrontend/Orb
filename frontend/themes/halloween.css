@@ -66,18 +66,18 @@ body { background: var(--hw-board) !important; }
 /* ── Sidebar: the billing ── */
 
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding: 18px 16px 10px !important; }
-.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 30px !important;
+.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: var(--fs-5xl) !important;
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .14em !important; color: var(--hw-moon) !important; }
 .sidebar-header-top { margin-bottom: 10px !important; padding-bottom: 22px;
   background: var(--hw-rule) left bottom / 160px 16px no-repeat; }
-.sidebar-header .theme-label { font-size: 10px !important; letter-spacing: .16em !important;
+.sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important;
   color: var(--text-muted) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--hw-pumpkin) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }
 .sidebar-section-header { background: var(--hw-tile) !important; font-family: var(--font-display) !important;
-  font-size: 13px !important; font-weight: 700 !important; letter-spacing: .16em !important;
+  font-size: var(--fs-md) !important; font-weight: 700 !important; letter-spacing: .16em !important;
   color: var(--text-secondary) !important; padding-block: 10px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--hw-pumpkin) !important; }
 .sidebar-section-header.stuck { box-shadow: 0 8px 12px -6px rgba(0,0,0,0.7) !important; }
@@ -102,13 +102,13 @@ body { background: var(--hw-board) !important; }
   /* The rule starts under the title, clear of the avatar's moon ring. */
   #chat-header { background-position: left 76px bottom 4px !important; }
 }
-#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: 26px !important;
+#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: var(--fs-4xl) !important;
   font-weight: 700 !important; line-height: 1.1 !important; text-transform: uppercase; letter-spacing: .08em;
   color: var(--hw-pumpkin) !important; }
 #chat-header .chat-avatar { width: 44px; height: 44px; box-shadow: 0 0 0 2px var(--hw-moon), 0 0 0 5px var(--hw-tile),
   0 0 0 6px var(--hw-ember) !important; }
 #chat-header .chat-actions .btn, #doc-header .btn { background: transparent !important; color: var(--text-secondary) !important;
-  text-transform: uppercase; letter-spacing: .1em; font-size: 11px !important; font-weight: 600 !important; }
+  text-transform: uppercase; letter-spacing: .1em; font-size: var(--fs-xs) !important; font-weight: 600 !important; }
 #chat-header .chat-actions .btn:not(:disabled):hover, #doc-header .btn:not(:disabled):hover,
 #chat-header .chat-actions .btn.btn-active, #doc-header .btn.btn-active {
   background: var(--hw-pumpkin) !important; color: var(--hw-ink) !important; }
@@ -181,7 +181,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .message:last-child { margin-bottom: 0 !important; }
 .message .msg-role { width: fit-content; position: relative; z-index: 1; margin: 0 0 -9px 14px !important;
   padding: 4px 16px 4px 10px; background: var(--hw-print), var(--hw-pumpkin); color: var(--hw-ink) !important;
-  font-family: var(--font-display); font-size: 12px !important; font-weight: 700 !important; letter-spacing: .16em !important;
+  font-family: var(--font-display); font-size: var(--fs-sm) !important; font-weight: 700 !important; letter-spacing: .16em !important;
   transform: rotate(-1.2deg);
   clip-path: polygon(0 0, 100% 0, calc(100% - 5px) 22%, 100% 41%, calc(100% - 4px) 63%, 100% 80%, calc(100% - 6px) 100%,
     0 100%); }
@@ -221,12 +221,12 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 /* ── Workflow and Inspector docks: plum tiles, group names in pumpkin capitals ── */
 
-.inspector-title { font-family: var(--font-display); font-size: 16px !important; font-weight: 700 !important;
+.inspector-title { font-family: var(--font-display); font-size: var(--fs-xl) !important; font-weight: 700 !important;
   text-transform: uppercase; letter-spacing: .14em !important; color: var(--hw-pumpkin) !important; }
 .tools-divider { margin: 14px 2px 6px !important; }
 .tools-divider:first-child { margin-top: 4px !important; }
 .tools-divider::before, .tools-divider::after { display: none; }
-.tools-divider span { font-family: var(--font-display); font-weight: 700; font-size: 12px !important;
+.tools-divider span { font-family: var(--font-display); font-weight: 700; font-size: var(--fs-sm) !important;
   letter-spacing: .18em !important; color: var(--hw-pumpkin) !important; }
 .tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important; border-radius: 8px !important;
   background: var(--hw-card) !important; }
@@ -244,7 +244,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   box-shadow: 0 30px 70px rgba(0,0,0,0.75), 0 0 0 1px rgba(232,113,26,0.18) !important; }
 .modal h2, .modal h3 { font-family: var(--font-display) !important; font-weight: 700 !important;
   color: var(--hw-pumpkin) !important; }
-.modal > h2 { font-size: 21px !important; line-height: 1.2; text-transform: uppercase; letter-spacing: .1em;
+.modal > h2 { font-size: var(--fs-3xl) !important; line-height: 1.2; text-transform: uppercase; letter-spacing: .1em;
   border-bottom: none !important; padding-bottom: 22px !important;
   background: var(--hw-rule) left bottom 2px / 160px 16px no-repeat; }
 .conv-history-item { border-bottom: none !important; border-radius: 6px; }

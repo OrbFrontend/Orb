@@ -259,7 +259,7 @@ function charFormTabs(prefix, d, isEdit, worlds = []) {
       <div class="field">
         <label>Tags</label>
         <div class="lb-chip-wrap" id="${prefix}-tag-wrap" data-wf-action="library:focusTags" data-prefix="${prefix}"></div>
-        <div style="font-size:11px;color:var(--text-muted);margin-top:4px">, or Enter to add · Backspace to remove</div>
+        <div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px">, or Enter to add · Backspace to remove</div>
       </div>
       <div class="field"><label>Linked Lorebook</label>
         <select id="${prefix}-world-id">
@@ -291,13 +291,13 @@ function charFormTabs(prefix, d, isEdit, worlds = []) {
           <button class="btn btn-sm" data-wf-action="library:pickExpressionsZip" data-prefix="${prefix}">Upload .zip</button>
           <button class="btn btn-sm" data-wf-action="library:clearExpressions" data-char-id="${escAttr(d.id)}">Clear</button>
         </div>
-        <div id="${prefix}-expr-status" style="font-size:11px;color:var(--text-muted);margin-top:4px"></div>
+        <div id="${prefix}-expr-status" style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:4px"></div>
       </div>`
           : ""
       }
       ${
         d.character_book
-          ? `<div style="font-size:11px;color:var(--text-muted);margin-top:8px">Imported card contains an embedded lorebook (${(d.character_book.entries || []).length} entries). It will be imported as a new lorebook unless you select one above.</div>`
+          ? `<div style="font-size:var(--fs-xs);color:var(--text-muted);margin-top:8px">Imported card contains an embedded lorebook (${(d.character_book.entries || []).length} entries). It will be imported as a new lorebook unless you select one above.</div>`
           : ""
       }
     </div>`
@@ -315,7 +315,7 @@ function showCharCreateModal() {
            title="Click to set avatar" style="cursor:pointer">${NO_AVATAR_ICON}</div>
       <div style="flex:1">
         <div class="field" style="margin-bottom:4px">
-          <input id="cc-name" placeholder="Character name…" style="font-size:18px;font-weight:600;width:100%">
+          <input id="cc-name" placeholder="Character name…" style="font-size:var(--fs-2xl);font-weight:600;width:100%">
         </div>
         <div class="modal-char-hint">New character · click portrait to set avatar</div>
       </div>
@@ -464,9 +464,9 @@ export async function showCharEditModal(idOrData) {
       </div>
       <div style="flex:1">
         <div class="field" style="margin-bottom:6px">
-          <input id="ce-name" value="${esc(c.name)}" style="font-size:18px;font-weight:600;width:100%">
+          <input id="ce-name" value="${esc(c.name)}" style="font-size:var(--fs-2xl);font-weight:600;width:100%">
         </div>
-        ${c.creator ? `<div style="font-size:12px;color:var(--text-muted);margin-bottom:6px">by ${esc(c.creator)}</div>` : ""}
+        ${c.creator ? `<div style="font-size:var(--fs-sm);color:var(--text-muted);margin-bottom:6px">by ${esc(c.creator)}</div>` : ""}
         <div class="char-tags" id="ce-header-tags"${c.tags?.length ? "" : " hidden"}>${_charTagsHtml(c.tags)}</div>
       </div>
     </div>

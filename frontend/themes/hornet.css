@@ -57,17 +57,17 @@ body { background: var(--wp-board) !important; }
 
 /* Text on the section titles' 16px line, boxes on the rows' 8px gutter. */
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding: 15px 8px 18px 16px !important; }
-.sidebar-header h1 { font-family: var(--font-ui) !important; font-weight: 700 !important; font-size: 34px !important;
+.sidebar-header h1 { font-family: var(--font-ui) !important; font-weight: 700 !important; font-size: var(--fs-6xl) !important;
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .02em !important; color: var(--wp-yellow) !important; }
 .sidebar-header-top { margin-bottom: 18px !important; }
-.sidebar-header .theme-label { font-size: 10px !important; letter-spacing: .18em !important; color: var(--text-muted) !important; }
+.sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .18em !important; color: var(--text-muted) !important; }
 .sidebar-header .theme-select { font-weight: 700; text-transform: uppercase; letter-spacing: .08em;
   color: var(--text-primary) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--wp-yellow) !important;
   background: transparent !important; }
 
 .sidebar-section { border-bottom: none !important; }
-.sidebar-section-header { background: var(--wp-tile-bg) !important; font-size: 13px !important; font-weight: 700 !important;
+.sidebar-section-header { background: var(--wp-tile-bg) !important; font-size: var(--fs-md) !important; font-weight: 700 !important;
   letter-spacing: .12em !important; color: var(--text-primary) !important; padding-block: 11px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--wp-yellow) !important; }
 .sidebar-section-header.stuck { box-shadow: 0 8px 12px -6px rgba(0,0,0,0.7) !important; }
@@ -88,7 +88,7 @@ body { background: var(--wp-board) !important; }
   #chat-header, #doc-header { padding: 14px 18px 20px !important;
     background: var(--wp-barcode) left 18px bottom 6px / 86px 4px no-repeat !important; }
 }
-#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-ui) !important; font-size: 30px !important;
+#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-ui) !important; font-size: var(--fs-5xl) !important;
   font-weight: 700 !important; line-height: 1.05 !important; text-transform: uppercase; letter-spacing: .01em;
   color: var(--wp-yellow) !important; }
 #chat-header .chat-avatar { width: 42px; height: 42px; box-shadow: var(--wp-tile); }
@@ -101,7 +101,7 @@ body { background: var(--wp-board) !important; }
 /* ── Controls: flat tiles, uppercase labels, hover inverts to yellow ── */
 
 .btn { background: var(--bg-elevated) !important; border: none !important; font-family: var(--font-ui) !important;
-  font-weight: 700 !important; text-transform: uppercase; letter-spacing: .08em; font-size: 11px !important;
+  font-weight: 700 !important; text-transform: uppercase; letter-spacing: .08em; font-size: var(--fs-xs) !important;
   color: var(--text-primary) !important; box-shadow: 0 3px 8px rgba(0,0,0,0.4) !important;
   transition: background .1s, color .1s !important; }
 .btn:not(:disabled):hover { background: var(--wp-yellow) !important; color: var(--wp-ink) !important; }
@@ -153,7 +153,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .message:last-child { margin-bottom: 0 !important; }
 .message .msg-role { width: fit-content; position: relative; z-index: 1; margin: 0 0 -8px 12px !important;
   padding: 4px 10px; background: var(--wp-yellow); color: var(--wp-ink) !important; font-family: var(--font-ui);
-  font-size: 11px !important; font-weight: 700 !important; letter-spacing: .14em !important;
+  font-size: var(--fs-xs) !important; font-weight: 700 !important; letter-spacing: .14em !important;
   box-shadow: 0 4px 10px rgba(0,0,0,0.45); }
 .message .msg-role :is(.msg-num, .swipe-nav, .swipe-nav button, .swipe-counter, .msg-rewriting) { color: var(--wp-ink) !important; }
 .message .msg-role .msg-rewriting .dot { background: var(--wp-ink) !important; }
@@ -182,7 +182,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .modal, .modal-crop { background: var(--wp-tile-bg) !important; border: none !important; box-shadow: var(--wp-tile-high) !important; }
 .modal h2, .modal h3 { font-family: var(--font-ui) !important; font-weight: 700 !important; text-transform: uppercase;
   color: var(--wp-yellow) !important; }
-.modal > h2 { font-size: 26px !important; line-height: 1.05; letter-spacing: .01em; border-bottom: none !important;
+.modal > h2 { font-size: var(--fs-4xl) !important; line-height: 1.05; letter-spacing: .01em; border-bottom: none !important;
   padding-bottom: 16px !important; background: var(--wp-barcode) left bottom / 86px 4px no-repeat; }
 .conv-history-item { border-bottom: none !important; }
 .conv-history-item + .conv-history-item { margin-top: 2px; }

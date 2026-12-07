@@ -83,7 +83,7 @@ export function refreshCharacters() {
 export function renderCharacters() {
   if (!S.characters.length) {
     $("char-list").innerHTML =
-      '<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">No characters yet.</div>';
+      '<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:4px 0;">No characters yet.</div>';
     return;
   }
   $("char-list").innerHTML = S.characters

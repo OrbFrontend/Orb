@@ -18,7 +18,7 @@ body { background: linear-gradient(180deg, #566b83 0%, #435a76 40%, #374f6c 100%
 .ui-dock.open { border-left: 1px solid #404040 !important; }
 .sidebar-header, #chat-header { background: linear-gradient(90deg, #33507a 0%, #45658f 100%) !important;
   border-bottom: 1px solid #22344e !important; }
-.sidebar-header h1 { color: #ffffff !important; font-size: 16px !important; font-weight: normal !important;
+.sidebar-header h1 { color: #ffffff !important; font-size: var(--fs-xl) !important; font-weight: normal !important;
   letter-spacing: 0; text-shadow: 1px 1px 0 rgba(0,0,0,0.4) !important; }
 #chat-header, #chat-header .chat-title { color: #ffffff !important; }
 #chat-header .btn, #chat-header .burger-menu-item, #chat-header .ui-sidebar-toggle { color: #1a1a1a !important; }

@@ -1,16 +1,16 @@
 button { font-family: var(--font-ui); cursor: pointer; border: none; outline: none; background: none;
   color: var(--text-primary); }
-.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: 12px; font-weight: 500;
+.btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; font-size: var(--fs-sm); font-weight: 500;
   border-radius: var(--radius); background: var(--bg-elevated); border: 1px solid var(--border); transition: all .15s; }
 .btn:hover { background: var(--bg-hover); border-color: var(--border-light); }
 .btn-accent { background: var(--accent-dim); border-color: var(--accent); color: var(--on-accent); }
 .btn-accent:hover { background: var(--accent); }
 .btn-active { background: var(--accent-glow); border-color: var(--accent-dim); color: var(--accent); }
 .btn-active:hover { background: var(--accent-dim); border-color: var(--accent); color: var(--on-accent); }
-.btn-sm { padding: 5px 10px; font-size: 12px; }
+.btn-sm { padding: 5px 10px; font-size: var(--fs-sm); }
 .btn-icon { background: none; border: none; cursor: pointer; color: var(--text-secondary); padding: 2px; display: inline-flex; align-items: center; justify-content: center; }
 .btn-icon:hover { color: var(--text-primary); }
-.btn-xs { padding: 2px 6px; font-size: 11px; }
+.btn-xs { padding: 2px 6px; font-size: var(--fs-xs); }
 
 /* Square SVG buttons stay centred across theme fonts. Size with
    --btn-square-size / --ui-icon-size instead of positional transforms. */
@@ -38,7 +38,7 @@ button { font-family: var(--font-ui); cursor: pointer; border: none; outline: no
 .tog input:focus-visible + .tog-slider { outline: 2px solid var(--accent); outline-offset: 1px; }
 input, textarea, select {
   font-family: var(--font-ui); background: var(--bg-deep); color: var(--text-primary); border: 1px solid var(--border);
-  border-radius: var(--radius); padding: 7px 10px; font-size: 13px; outline: none; width: 100%;
+  border-radius: var(--radius); padding: 7px 10px; font-size: var(--fs-md); outline: none; width: 100%;
   transition: border-color .15s, box-shadow .15s;
 }
 /* Pinned: each engine draws a native box at its own size (WebKit 12px, Chromium 13px). */
@@ -68,7 +68,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 }
 /* Top-aligned, so an inline textarea leaves no descender gap below it and fields stack at their margins. */
 textarea { resize: vertical; min-height: 60px; unicode-bidi: plaintext; vertical-align: top; }
-label { display: block; font-size: 11px; font-weight: 500; color: var(--text-secondary); margin-bottom: 4px;
+label { display: block; font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); margin-bottom: 4px;
   text-transform: uppercase; letter-spacing: .5px; }
 
 /* Clear the stacked-label margin so labels and controls centre on the same line. */
@@ -79,8 +79,8 @@ label { display: block; font-size: 11px; font-weight: 500; color: var(--text-sec
 /* Controls size to their content so every row's control shares one right edge. */
 .setting-row > select, .setting-row > input:not([type="checkbox"]):not([type="radio"]) { width: auto; max-width: 100%; }
 .field { margin-bottom: 10px; }
-.field-warning { font-size: 11px; color: #c8a84b; margin-top: 4px; line-height: 1.4; }
-.field-hint { font-size: 11px; color: var(--text-muted); margin: -4px 0 10px; line-height: 1.4; }
+.field-warning { font-size: var(--fs-xs); color: #c8a84b; margin-top: 4px; line-height: 1.4; }
+.field-hint { font-size: var(--fs-xs); color: var(--text-muted); margin: -4px 0 10px; line-height: 1.4; }
 
 /* Inside a field the hint sits under its own control, not a field's margin. */
 .field > .field-hint { margin: 4px 0 0; }
@@ -99,7 +99,7 @@ label { display: block; font-size: 11px; font-weight: 500; color: var(--text-sec
    .field-row, which stacks on phones. */
 .access-password-row { display: flex; gap: 8px; margin: 8px 0; }
 .tab-lock-banner { display: none; background: var(--red); color: #fff; padding: 10px 16px; align-items: center;
-  justify-content: center; gap: 10px; font-size: 13px; font-weight: 500; }
+  justify-content: center; gap: 10px; font-size: var(--fs-md); font-weight: 500; }
 #main.tab-locked .tab-lock-banner { display: flex; }
 #main.tab-locked
   :is(
@@ -109,4 +109,4 @@ label { display: block; font-size: 11px; font-weight: 500; color: var(--text-sec
   pointer-events: none; opacity: 0.45;
 }
 #main.tab-locked #stop-btn { pointer-events: auto; opacity: 1; }
-.tab-lock-icon { font-size: 16px; }
+.tab-lock-icon { font-size: var(--fs-xl); }

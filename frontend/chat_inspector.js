@@ -470,7 +470,7 @@ function _renderInspectorMain() {
        ${currentMoodsHtml()}
        ${_buildReasoningHtml()}
        ${currentDecisionsHtml()}
-       <div style="color:var(--text-muted);font-size:12px;display:flex;align-items:center;gap:8px">
+       <div style="color:var(--text-muted);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
          <span class="typing-indicator"><span></span><span></span><span></span></span> Director thinking…
        </div>`;
     });
@@ -505,7 +505,7 @@ function _renderInspectorMain() {
        ${decHtml}
        ${fbHtml}
        ${stateHtml}
-       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:12px;">Send a message to see director output</div>`}`;
+       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see director output</div>`}`;
     });
     return;
   }

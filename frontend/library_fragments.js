@@ -35,7 +35,7 @@ export function renderMoodFragments() {
   const addBtn = `<button class="btn btn-block btn-sm" data-wf-action="fragments:addMood" style="margin-top:6px">+ Add Mood Fragment</button>`;
   if ((!S.moodFragments || S.moodFragments.length === 0) && !cardHtml) {
     $("frag-list").innerHTML =
-      `<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">No mood fragments</div>${addBtn}`;
+      `<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:4px 0;">No mood fragments</div>${addBtn}`;
     return;
   }
 
@@ -65,17 +65,17 @@ export function renderMoodFragments() {
 function _moodFragFormHtml(d, lockId) {
   return `<div class="align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:11px;color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
         <input id="frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="terse"></div>
-      <div class="field"><label>Label <span style="font-size:11px;color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
         <input id="frag-label" value="${escAttr(d.label)}" placeholder="Terse"></div>
     </div>
-    <div class="field"><label>Description <span style="font-size:11px;color:var(--text-muted)">(tells the Director when to activate)</span></label>
+    <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(tells the Director when to activate)</span></label>
       <input id="frag-desc" value="${escAttr(d.description)}" placeholder="The scene is finalizing and deserves a spontaneous haiku."></div>
-    <div class="field"><label>Prompt Text <span style="font-size:11px;color:var(--text-muted)">(injected into the writer context when this mood is active)</span></label>
+    <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into the writer context when this mood is active)</span></label>
       <textarea id="frag-text" rows="4" placeholder="Write the reply like a haiku, strictly following haiku format (5-7-5).">${esc(d.prompt_text)}</textarea></div>
     <div class="field">
-      <label>Negative Prompt <span style="font-size:11px;color:var(--text-muted)">(injected if this fragment is removed next turn)</span></label>
+      <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected if this fragment is removed next turn)</span></label>
       <textarea id="frag-neg" rows="3" placeholder="Stop writing like it's a haiku.">${esc(d.negative_prompt || "")}</textarea>
     </div>
     <div class="field-row">
@@ -215,7 +215,7 @@ export function renderInteractiveFragments() {
   const cardHtml = _cardInteractiveSidepanelHtml();
   const addBtn = `<button class="btn btn-block btn-sm" data-wf-action="fragments:addInteractive" style="margin-top:6px">+ Add Interactive Fragment</button>`;
   if ((!S.interactiveFragments || S.interactiveFragments.length === 0) && !cardHtml) {
-    el.innerHTML = `<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">No interactive fragments</div>${addBtn}`;
+    el.innerHTML = `<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:4px 0;">No interactive fragments</div>${addBtn}`;
     return;
   }
 
@@ -434,7 +434,7 @@ function _conditionRowHtml(d) {
   const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
   const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
   return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
-      <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:11px">syntax guide</a></label>
+      <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:var(--fs-xs)">syntax guide</a></label>
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-hint">Runs only when this expression is true. Exact, no model call — empty = always run.</div>
@@ -549,7 +549,7 @@ function _renderConditionSuggest() {
   box.querySelector(".cb-list").innerHTML = items
     .map(
       (it, i) =>
-        `<div class="cb-option${i === active ? " active" : ""}" data-condition-pick="${i}"><span class="cb-option-text">${esc(it.name)}</span><span style="color:var(--text-muted);font-size:11px">${esc(it.kind)}</span></div>`,
+        `<div class="cb-option${i === active ? " active" : ""}" data-condition-pick="${i}"><span class="cb-option-text">${esc(it.name)}</span><span style="color:var(--text-muted);font-size:var(--fs-xs)">${esc(it.kind)}</span></div>`,
     )
     .join("");
   box.hidden = !items.length;
@@ -789,15 +789,15 @@ function _interactiveFragFormHtml(d, lockId) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[d.field_type] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
   return `<div class="ifrag-form align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:11px;color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
         <input id="interactive-frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="${escAttr(ex.id)}"></div>
-      <div class="field"><label>Label <span style="font-size:11px;color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
         <input id="interactive-frag-label" value="${escAttr(d.label)}" placeholder="${escAttr(ex.label)}"></div>
       <div class="field field-narrow"><label>Cooldown</label>
         <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Turns to wait before this fragment can fire again"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:11px;color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
+      <div class="field"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
         <input id="interactive-frag-inj-label" value="${escAttr(d.injection_label)}" placeholder="${escAttr(ex.injection_label)}"></div>
       <div class="field"><label>Field Type</label>
         <select id="interactive-frag-type" data-wf-action="fragments:exampleType" data-wf-on="change">
@@ -813,7 +813,7 @@ function _interactiveFragFormHtml(d, lockId) {
     </div>
     ${_stateSectionHtml(d)}
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
-      <label>Description <span id="interactive-frag-desc-hint" style="font-size:11px;color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
+      <label>Description <span id="interactive-frag-desc-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
       <textarea id="interactive-frag-desc" rows="4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
     ${_conditionRowHtml(d)}
     ${_gateRowHtml(d)}

@@ -54,20 +54,20 @@ body { background:
 /* ── Sidebar: the greeting ── */
 
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding: 22px 14px 14px !important; }
-.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: 34px !important;
+.sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: var(--fs-6xl) !important;
   line-height: 1 !important; letter-spacing: 0 !important; color: var(--xm-teal) !important; padding: 0 30px;
   background: url("/static/themes/assets/christmas-sprig.svg") left center / 26px auto no-repeat; position: relative; }
 .sidebar-header h1::after { content: ""; position: absolute; right: 0; top: 50%; width: 26px; height: 22px;
   transform: translateY(-50%) scaleX(-1); background: url("/static/themes/assets/christmas-sprig.svg") center / contain no-repeat; }
 .sidebar-header-top { margin-bottom: 14px !important; padding-bottom: 18px;
   background: url("/static/themes/assets/christmas-lights.svg") left bottom / 120px 16px repeat-x; }
-.sidebar-header .theme-label { font-size: 10px !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
+.sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--xm-teal) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }
 .sidebar-section + .sidebar-section { box-shadow: 0 -1px 0 var(--border) inset; }
-.sidebar-section-header { background: var(--xm-tile) !important; font-size: 11px !important; font-weight: 600 !important;
+.sidebar-section-header { background: var(--xm-tile) !important; font-size: var(--fs-xs) !important; font-weight: 600 !important;
   letter-spacing: .14em !important; color: var(--xm-pine) !important; padding-block: 12px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--xm-teal) !important; }
 .sidebar-section-header.stuck { box-shadow: 0 8px 12px -8px rgba(92,74,60,0.25) !important; }
@@ -85,7 +85,7 @@ body { background:
 /* ── Chat header: the greeting line, baubles hanging beside it ── */
 
 #chat-header, #doc-header { background: transparent !important; border: none !important; box-shadow: none !important; }
-#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: 28px !important;
+#chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: var(--fs-5xl) !important;
   font-weight: 700 !important; line-height: 1.15 !important; color: var(--xm-teal) !important; }
 @media (min-width: 901px) {
   #chat-header, #doc-header { padding: 14px 20px 16px !important; }
@@ -151,10 +151,10 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 
 .message { margin-bottom: 26px !important; }
 .message:last-child { margin-bottom: 0 !important; }
-.message .msg-role { font-family: var(--font-display); font-size: 16px !important; font-weight: 700 !important;
+.message .msg-role { font-family: var(--font-display); font-size: var(--fs-xl) !important; font-weight: 700 !important;
   text-transform: none !important; letter-spacing: 0 !important; color: var(--xm-teal) !important; margin: 0 6px 10px !important; }
 .message .msg-role :is(.msg-num, .swipe-nav, .swipe-counter, .msg-rewriting) { font-family: var(--font-ui);
-  font-size: 11px; font-weight: 400; letter-spacing: .04em; color: var(--text-muted) !important; }
+  font-size: var(--fs-xs); font-weight: 400; letter-spacing: .04em; color: var(--text-muted) !important; }
 .message.user .msg-role { color: var(--xm-brick) !important; }
 .message .msg-body { position: relative; background: var(--xm-tile) !important; border: none !important;
   border-radius: 14px !important; box-shadow: var(--xm-lift) !important; padding: 18px 22px 16px !important;
@@ -187,7 +187,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .modal, .modal-crop { background: var(--xm-tile) !important; border: none !important; border-radius: 16px !important;
   box-shadow: var(--xm-lift-high) !important; }
 .modal h2, .modal h3 { font-family: var(--font-display) !important; font-weight: 700 !important; color: var(--xm-teal) !important; }
-.modal > h2 { font-size: 26px !important; line-height: 1.15; border-bottom: none !important; padding-bottom: 22px !important;
+.modal > h2 { font-size: var(--fs-4xl) !important; line-height: 1.15; border-bottom: none !important; padding-bottom: 22px !important;
   background: url("/static/themes/assets/christmas-lights.svg") left bottom / 120px 16px repeat-x; }
 .conv-history-item { border-bottom: none !important; border-radius: 12px; }
 .conv-history-item + .conv-history-item { margin-top: 2px; }

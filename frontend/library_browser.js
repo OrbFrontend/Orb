@@ -98,7 +98,7 @@ async function showCharacterBrowserModal({ view } = {}) {
     <div class="modal-title-row">
       <div>
         <h2>Character Library</h2>
-        <div id="char-browser-count" style="font-size:11px;color:var(--text-muted)">${browserCountLabel()}</div>
+        <div id="char-browser-count" style="font-size:var(--fs-xs);color:var(--text-muted)">${browserCountLabel()}</div>
       </div>
       <div class="modal-title-actions">
         <div class="view-toggle" id="char-browser-view-toggle">

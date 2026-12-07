@@ -168,7 +168,7 @@ async function initAll() {
             await loadMoodFragments();
           } catch (e) {
             $("frag-list").innerHTML =
-              '<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">Failed to load mood fragments</div>';
+              '<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:4px 0;">Failed to load mood fragments</div>';
             throw e;
           }
         }),

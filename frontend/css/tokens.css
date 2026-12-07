@@ -9,3 +9,27 @@
   --font-mono: 'Menlo', 'Consolas', 'Courier New', monospace; --font-prose-size: 16px; --radius: 6px;
   --sidebar-width: 300px; --inspector-width: 340px;
 }
+
+/* Type scale. Every font-size names one of these steps; scripts/check_type_scale.py rejects any other value.
+   UI steps are fixed pixels. Prose follows --font-prose-size, which each theme sets. The em steps size text
+   relative to its surroundings, such as markdown headings and inline code inside a message. A theme may retune a
+   step's value, but it may not add steps. */
+:where(:root) {
+  --fs-2xs: 10px; /* caps labels, badges */
+  --fs-xs: 11px; /* meta, hints, counts */
+  --fs-sm: 12px; /* secondary UI text, buttons, empty states */
+  --fs-md: 13px; /* default UI text, inputs */
+  --fs-lg: 14px; /* emphasized rows, panel titles, small glyph buttons */
+  --fs-xl: 16px; /* section headings, glyph buttons */
+  --fs-2xl: 18px; /* app and modal titles */
+  --fs-3xl: 20px; /* large glyphs, feature names */
+  --fs-4xl: 24px; /* display headings, avatar initials */
+  --fs-5xl: 28px;
+  --fs-6xl: 32px; /* hero glyphs, theme wordmarks */
+  --fs-prose-sm: calc(var(--font-prose-size) - 1px); /* the composer, a step under the messages it writes */
+  --fs-em-xs: .75em;
+  --fs-em-sm: .875em;
+  --fs-em-lg: 1.125em;
+  --fs-em-xl: 1.25em;
+  --fs-em-2xl: 1.5em;
+}

@@ -1,5 +1,5 @@
 .gen-status { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px;
-  padding-inline: 12px; background: var(--bg-primary); border-top: 1px solid var(--border); font-size: 12px;
+  padding-inline: 12px; background: var(--bg-primary); border-top: 1px solid var(--border); font-size: var(--fs-sm);
   color: var(--text-secondary); overflow: hidden; transition: height .3s ease, opacity .3s ease, border-top .3s ease; }
 .gen-status.hidden { height: 0; opacity: 0; border-top-color: transparent; }
 .gen-status-content { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; overflow: hidden;

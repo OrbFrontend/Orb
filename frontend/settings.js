@@ -549,7 +549,7 @@ export function renderToolsPanel() {
   if (secEl) {
     secEl.innerHTML =
       buildWorkflowToggleRows() ||
-      `<div style="color:var(--text-muted);font-size:12px;padding:8px 0;">No workflows registered.</div>`;
+      `<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:8px 0;">No workflows registered.</div>`;
   }
 }
 

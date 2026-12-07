@@ -173,7 +173,7 @@ function showPersonaEditModal(personaId) {
     </div>
     <label class="modal-checkbox-label">
       <input type="checkbox" id="persona-active-checkbox" ${!personaId || personaId === S.activePersonaId ? "checked" : ""} style="width:14px;height:14px;margin:0;flex-shrink:0">
-      <span style="font-size:13px;text-transform:none;letter-spacing:0;font-weight:400">Set as default persona after saving</span>
+      <span style="font-size:var(--fs-md);text-transform:none;letter-spacing:0;font-weight:400">Set as default persona after saving</span>
     </label>
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="personas:delete" data-persona-id="${personaId}">Delete</button>` : ""}

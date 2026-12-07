@@ -247,7 +247,8 @@ function renderDocuments() {
   if (searchInp && searchInp.value !== _docSearch) searchInp.value = _docSearch;
 
   if (!S.documents.length) {
-    list.innerHTML = '<div style="color:var(--text-muted);font-size:12px;padding:4px 0;">No documents yet.</div>';
+    list.innerHTML =
+      '<div style="color:var(--text-muted);font-size:var(--fs-sm);padding:4px 0;">No documents yet.</div>';
     return;
   }
 

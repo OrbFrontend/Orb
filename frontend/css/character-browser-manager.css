@@ -16,23 +16,23 @@
 
 /* The tool's own name is the one non-uppercase heading here: the eyebrow and the
    field labels are chrome, this is content. */
-.lib-tool-name { margin: 3px 0 0; font-family: var(--font-ui); font-size: 13px; font-weight: 500; letter-spacing: 0;
+.lib-tool-name { margin: 3px 0 0; font-family: var(--font-ui); font-size: var(--fs-md); font-weight: 500; letter-spacing: 0;
   text-transform: none; color: var(--text-primary); }
 .lib-tool-heading .lib-manager-note { margin-top: 5px; }
 .lib-tool-body { display: flex; flex-direction: column; gap: 16px; margin-top: 16px; }
-.lib-manager-note { margin: 0; font-family: var(--font-ui); font-size: 11px; line-height: 1.55;
+.lib-manager-note { margin: 0; font-family: var(--font-ui); font-size: var(--fs-xs); line-height: 1.55;
   color: var(--text-muted); }
 
 /* A tool whose markup carries no ids wraps its control in the label instead.
    The wrapper sheds the global label's margin; its caption span takes the look. */
 label.lib-manager-field { margin: 0; }
 .lib-manager-field > label, .lib-manager-field-label {
-  display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: 11px;
+  display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 6px; font-size: var(--fs-xs);
   letter-spacing: .08em; color: var(--text-secondary);
 }
 
 /* Numbers are mono everywhere in this panel; prose never is. */
-.lib-manager-count { font-family: var(--font-mono); font-size: 11px; text-transform: none; letter-spacing: 0;
+.lib-manager-count { font-family: var(--font-mono); font-size: var(--fs-xs); text-transform: none; letter-spacing: 0;
   color: var(--text-muted); }
 
 /* 64 chips is several rows tall inside a 600px modal, so the editor scrolls
@@ -47,7 +47,7 @@ label.lib-manager-field { margin: 0; }
 
 /* Inside the run block every gap comes from the flex column. */
 .lib-manager-run .lib-manager-actions { margin-top: 0; }
-.lib-manager-status { font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.lib-manager-status { font-size: var(--fs-sm); line-height: 1.4; color: var(--text-secondary); }
 
 /* A status line on the action row reports on the button beside it. It takes
    the free width, so a progress label or an error never grows the card. */
@@ -56,12 +56,12 @@ label.lib-manager-field { margin: 0; }
 
 /* A `label` element, so the global uppercase label rule has to be undone — and
    it would otherwise inherit into the hint text as well. */
-.lib-manager-toggle { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: 12px; font-weight: 400;
+.lib-manager-toggle { display: flex; align-items: flex-start; gap: 8px; margin: 0; font-size: var(--fs-sm); font-weight: 400;
   text-transform: none; letter-spacing: 0; cursor: pointer; }
 .lib-manager-toggle[hidden] { display: none; }
 .lib-manager-toggle input { width: 13px; height: 13px; margin: 2px 0 0; flex-shrink: 0; }
 .lib-manager-toggle-text { min-width: 0; }
-.lib-manager-toggle-label { display: block; font-size: 12px; line-height: 1.3; color: var(--text-primary); }
+.lib-manager-toggle-label { display: block; font-size: var(--fs-sm); line-height: 1.3; color: var(--text-primary); }
 .lib-manager-toggle .lib-manager-note { display: block; margin-top: 3px; }
 
 /* Whatever a running tool locks has to look locked. Several themes force their
@@ -82,7 +82,7 @@ label.lib-manager-field { margin: 0; }
   overflow: hidden; }
 .lib-progress-fill { height: 100%; width: 0; background: var(--accent-dim); transition: width .2s; }
 .lib-progress-line {
-  font-family: var(--font-mono); font-size: 11px; color: var(--text-muted);
+  font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-muted);
   /* One card's name and tags on one line — a long name must not reflow the panel. */
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }

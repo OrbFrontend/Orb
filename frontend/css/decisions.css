@@ -7,7 +7,7 @@
 
 .decision-section { margin-top: 4px; }
 .decision-section .frag-divider { padding: 0; margin: 14px 0 6px; }
-.decision-hint { font-size: 11px; color: var(--text-muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
+.decision-hint { font-size: var(--fs-xs); color: var(--text-muted); font-weight: 400; letter-spacing: 0; text-transform: none; }
 /* Type and resolution, then Runs/Inject/knob as a group that wraps to its own line when the row runs out. */
 .decision-section .decision-controls { flex-wrap: wrap; }
 .decision-section .decision-controls > .field:first-child { flex: 0 1 110px; min-width: 0; }
@@ -18,12 +18,12 @@
 .decision-routing > .decision-knob { flex: 0 0 104px; }
 /* Macro chips insert at the caret of the template box above them. */
 .decision-macros { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
-.decision-macro { padding: 1px 6px; font-family: var(--font-mono); font-size: 11px; line-height: 1.5;
+.decision-macro { padding: 1px 6px; font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.5;
   color: var(--text-muted); background: var(--bg-primary); border: 1px solid transparent; border-radius: var(--radius);
   transition: color .15s, border-color .15s; }
 .decision-macro:hover { color: var(--text-primary); border-color: var(--border-light); }
 .decision-status, .decision-problem {
-  font-size: 11px; line-height: 1.45; border-left: 2px solid; padding: 2px 0 2px 8px; margin: 6px 0;
+  font-size: var(--fs-xs); line-height: 1.45; border-left: 2px solid; padding: 2px 0 2px 8px; margin: 6px 0;
 }
 .decision-status { color: var(--dec-warn); }
 .decision-problem { color: var(--red); }
@@ -41,7 +41,7 @@
 .decision-head-text { grid-area: text; }
 .decision-head-output { grid-area: output; }
 .decision-option-head, .decision-cell-label {
-  font-size: 11px; font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: .5px;
+  font-size: var(--fs-xs); font-weight: 500; line-height: 1.4; text-transform: uppercase; letter-spacing: .5px;
   color: var(--text-secondary);
 }
 .decision-option-row { padding: var(--dec-card-pad); margin-bottom: 6px; background: var(--bg-primary);
@@ -58,7 +58,7 @@
 
 /* As tall as a one-line box, so the name and buttons center on the first line beside them. */
 .decision-key-cell { grid-area: key; display: flex; align-items: center; min-width: 0; min-height: 32px; }
-.decision-key-fixed { flex: 1; font-family: var(--font-mono); font-size: 13px; color: var(--text-primary); }
+.decision-key-fixed { flex: 1; font-family: var(--font-mono); font-size: var(--fs-md); color: var(--text-primary); }
 .decision-key-input { flex: 1; min-width: 0; padding-inline: 8px; font-family: var(--font-mono); }
 .decision-drag-handle {
   grid-area: grip; --ui-icon-size: 14px; display: flex; align-items: center; justify-content: center; height: 32px;
@@ -115,13 +115,13 @@
 
 /* ── Judge lane ───────────────────────────────────────────────────────────── */
 
-.judge-note { font-size: 11px; line-height: 1.5; color: var(--text-muted); margin-bottom: 10px; }
+.judge-note { font-size: var(--fs-xs); line-height: 1.5; color: var(--text-muted); margin-bottom: 10px; }
 .endpoint-test { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
 .endpoint-test .btn { flex-shrink: 0; }
 .endpoint-test-results, .judge-status { font-family: var(--font-mono); color: var(--text-muted); overflow-wrap: anywhere; }
-.endpoint-test-results { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11px; }
+.endpoint-test-results { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: var(--fs-xs); }
 .endpoint-test-results > span { white-space: nowrap; }
-.judge-status { font-size: 11px; }
+.judge-status { font-size: var(--fs-xs); }
 .endpoint-test-ok { color: var(--accent); }
 .endpoint-test-fail { color: var(--red); }
 .judge-status-warn { color: var(--dec-warn); }
@@ -137,16 +137,16 @@
   transform: rotate(90deg); }
 .decision-eval > summary, .decision-skipped-row { padding-left: 16px; }
 .decision-eval > summary > .reasoning-summary-arrow { margin-left: -16px; }
-.decision-eval-name { font-size: 12px; font-weight: 400; color: var(--text-primary); }
-.decision-meta, .decision-skipped-sizes { font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); }
+.decision-eval-name { font-size: var(--fs-sm); font-weight: 400; color: var(--text-primary); }
+.decision-meta, .decision-skipped-sizes { font-size: var(--fs-xs); font-family: var(--font-mono); color: var(--text-muted); }
 .decision-eval-body { padding: 4px 0 0 16px; }
-.decision-reason { font-size: 11px; line-height: 1.45; color: var(--dec-warn); margin-bottom: 6px; }
-.decision-guidance { font-size: 11px; line-height: 1.5; color: var(--text-secondary); margin: 6px 0;
+.decision-reason { font-size: var(--fs-xs); line-height: 1.45; color: var(--dec-warn); margin-bottom: 6px; }
+.decision-guidance { font-size: var(--fs-xs); line-height: 1.5; color: var(--text-secondary); margin: 6px 0;
   white-space: pre-wrap; }
 .decision-guidance-empty { color: var(--text-muted); font-style: italic; }
 .decision-dist { margin: 6px 0; }
 .decision-dist-row { display: grid; grid-template-columns: 76px 1fr 34px; gap: 6px; align-items: center;
-  font-size: 11px; font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 2px; }
+  font-size: var(--fs-xs); font-family: var(--font-mono); color: var(--text-muted); margin-bottom: 2px; }
 .decision-dist-selected { color: var(--accent); }
 .decision-dist-key { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .decision-dist-bar { display: block; height: 5px; background: var(--bg-elevated); border-radius: 3px; overflow: hidden;
@@ -155,11 +155,11 @@
 .decision-dist-selected .decision-dist-bar > span { background: var(--accent); }
 .decision-dist-value { text-align: right; }
 .decision-state { margin-top: 8px; }
-.decision-state > summary { font-size: 11px; text-transform: uppercase; letter-spacing: .4px; color: var(--text-muted);
+.decision-state > summary { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .4px; color: var(--text-muted);
 }
 .decision-skipped { margin-top: 8px; }
 .decision-skipped-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
-.decision-skipped-name { font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.decision-skipped-name { font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
 .decision-skipped-failed .decision-skipped-name { color: var(--dec-warn); }
 .decision-skipped-sizes { color: var(--dec-warn); margin-top: 2px; }
 .decision-skipped-row > :is(.decision-meta, .decision-skipped-sizes) { flex-basis: 100%; }

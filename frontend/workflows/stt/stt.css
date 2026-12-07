@@ -1,6 +1,6 @@
 .stt-mic { touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 .stt-mic.stt-busy { animation: pulse 1.2s ease-in-out infinite; }
-.stt-language { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-secondary); }
+.stt-language { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--text-secondary); }
 .stt-language select { flex: 1; min-width: 0; }
 
 @media (pointer: coarse) {

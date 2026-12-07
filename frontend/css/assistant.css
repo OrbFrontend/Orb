@@ -5,7 +5,7 @@
 .asst-title { margin-bottom: 0; }
 /* A size container: the full new text takes a share of the log's height, and a wide log shows diffs in columns. */
 .asst-log { flex: 1 1 0; min-height: 0; overflow-y: auto; container-type: size; display: flex; flex-direction: column;
-  gap: 10px; margin-right: -2px; padding-right: 2px; font-size: 13px; line-height: 1.55; scroll-behavior: auto; }
+  gap: 10px; margin-right: -2px; padding-right: 2px; font-size: var(--fs-md); line-height: 1.55; scroll-behavior: auto; }
 .asst-log > * { flex-shrink: 0; }
 /* What a closed panel still says on every button that opens it: a run going, and edits waiting for Apply. */
 #app { counter-reset: asst-pending var(--asst-pending, 0); }
@@ -13,7 +13,7 @@
 .asst-launch-mark { display: none; position: absolute; top: -4px; right: -4px; min-width: 8px; height: 8px;
   border-radius: 999px; background: var(--accent); pointer-events: none; }
 #app:is([data-asst-running], [data-asst-pending]) .asst-launch-mark { display: inline-block; }
-#app[data-asst-pending] .asst-launch-mark { min-width: 16px; height: 16px; padding: 0 4px; font-size: 10px;
+#app[data-asst-pending] .asst-launch-mark { min-width: 16px; height: 16px; padding: 0 4px; font-size: var(--fs-2xs);
   font-weight: 600; line-height: 16px; text-align: center; color: var(--bg-primary); }
 #app[data-asst-pending] .asst-launch-mark::after { content: counter(asst-pending); }
 #app[data-asst-running] .asst-launch-mark { animation: asst-pulse 1.2s ease-in-out infinite; }
@@ -21,7 +21,7 @@
 @media (prefers-reduced-motion: reduce) {
   #app[data-asst-running] .asst-launch-mark, .asst-tool-running .asst-tool-name, .asst-status::before { animation: none; }
 }
-.asst-empty { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-muted); }
+.asst-empty { display: flex; align-items: center; gap: 6px; font-size: var(--fs-sm); color: var(--text-muted); }
 .asst-empty > span { flex: 1; min-width: 0; }
 .asst-suggest-edit { flex: none; display: flex; padding: 2px; border: 0; border-radius: 3px; background: none;
   --ui-icon-size: 14px; color: var(--text-muted); cursor: pointer; transition: color .15s; }
@@ -37,7 +37,7 @@
 .asst-suggest-grip:hover { color: var(--text-secondary); background: var(--bg-hover); }
 .asst-suggest-grip:active { cursor: grabbing; }
 .asst-suggest-text { flex: 1; min-width: 0; min-height: 0; field-sizing: content; resize: none; padding: 7px 10px;
-  border-radius: calc(var(--radius) * 2); font-size: 12px; line-height: 1.4; }
+  border-radius: calc(var(--radius) * 2); font-size: var(--fs-sm); line-height: 1.4; }
 .asst-suggest-remove { --btn-square-size: 22px; flex: none; margin-top: 4px; color: var(--text-muted); }
 .asst-suggest-remove:hover { color: var(--red); }
 .asst-suggest-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: 4px; padding-top: 8px;
@@ -45,10 +45,10 @@
 .asst-suggest-foot .asst-edit-actions { margin-left: auto; }
 .asst-suggestions { display: flex; flex-direction: column; gap: 6px; }
 .asst-suggestion { padding: 8px 12px; border: 1px solid var(--border); border-radius: calc(var(--radius) * 2);
-  font-size: 12px; line-height: 1.4; text-align: left; color: var(--text-secondary); background: var(--bg-surface);
+  font-size: var(--fs-sm); line-height: 1.4; text-align: left; color: var(--text-secondary); background: var(--bg-surface);
   transition: border-color .15s, color .15s; }
 .asst-suggestion:hover, .asst-suggestion:focus-visible { border-color: var(--accent-dim); color: var(--text-primary); }
-.asst-sep { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: 11px; color: var(--text-muted);
+.asst-sep { display: flex; align-items: center; gap: 8px; margin-top: 4px; font-size: var(--fs-xs); color: var(--text-muted);
   overflow-wrap: anywhere; }
 .asst-sep::before, .asst-sep::after { content: ""; flex: 1; min-width: 8px; height: 1px; background: var(--border); }
 /* The reader's turns sit in bubbles at the right; the assistant's answers read as plain text across the panel. */
@@ -59,7 +59,7 @@
 .asst-request { position: relative; align-self: flex-end; max-width: 85%; }
 /* The text a request was sent with selected: one quoted line above the reader's own words. */
 .asst-selection { margin-bottom: 4px; padding-left: 6px; border-left: 2px solid var(--accent-dim); overflow: hidden;
-  text-overflow: ellipsis; white-space: nowrap; font-size: 11px; color: var(--text-muted); }
+  text-overflow: ellipsis; white-space: nowrap; font-size: var(--fs-xs); color: var(--text-muted); }
 .asst-request .asst-user { max-width: none; }
 .asst-request-edit { position: absolute; right: 100%; top: 50%; translate: 0 -50%; margin-right: 6px; padding: 2px;
   display: flex; border: 0; background: none; --ui-icon-size: 15px; color: var(--text-muted); cursor: pointer; opacity: 0;
@@ -86,7 +86,7 @@
 .asst-reply .msg-body :is(p, ul, ol) { margin-bottom: .5em; }
 .asst-reply .msg-body > :last-child { margin-bottom: 0; }
 .asst-reply .msg-body :is(ul, ol) { padding-left: 18px; }
-.asst-tool { font-size: 11px; color: var(--text-secondary); overflow-wrap: anywhere; }
+.asst-tool { font-size: var(--fs-xs); color: var(--text-secondary); overflow-wrap: anywhere; }
 /* A run's calls read as one block: consecutive lines sit closer than the log's other rows. */
 .asst-tool + .asst-tool { margin-top: -6px; }
 .asst-tool-note { color: var(--text-muted); font-style: italic; }
@@ -108,11 +108,11 @@
 .asst-tool-args dt { color: var(--text-muted); font-family: var(--font-mono); }
 .asst-tool-args dd { margin: 0; white-space: pre-wrap; font-family: var(--font-mono); }
 .asst-tool-failed :is(.asst-tool-name, .asst-tool-text) { color: var(--red); }
-.asst-outcome { display: flex; align-items: baseline; gap: 8px; font-size: 11px; color: var(--text-muted);
+.asst-outcome { display: flex; align-items: baseline; gap: 8px; font-size: var(--fs-xs); color: var(--text-muted);
   overflow-wrap: anywhere; }
 .asst-outcome .btn { flex-shrink: 0; }
 .asst-outcome-error { color: var(--red); }
-.asst-status { flex: 0 0 auto; min-height: 14px; margin-bottom: -4px; padding: 0 4px; font-size: 11px;
+.asst-status { flex: 0 0 auto; min-height: 14px; margin-bottom: -4px; padding: 0 4px; font-size: var(--fs-xs);
   color: var(--accent); }
 .asst-status:not(:empty)::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 6px;
   border-radius: 50%; background: currentColor; vertical-align: 1px; animation: asst-pulse 1.2s ease-in-out infinite; }
@@ -131,9 +131,9 @@
 .asst-compose:focus-within { border-color: var(--accent-dim); box-shadow: 0 0 0 3px var(--accent-glow); }
 .asst-compose textarea, .asst-compose textarea:is(:hover, :focus) { display: block; min-height: 0; max-height: 30vh;
   padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important;
-  box-shadow: none !important; resize: none; overflow-y: auto; font-size: 13px; line-height: 1.5; }
+  box-shadow: none !important; resize: none; overflow-y: auto; font-size: var(--fs-md); line-height: 1.5; }
 .asst-compose-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.asst-scope { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: 11px;
+.asst-scope { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; font-size: var(--fs-xs);
   color: var(--text-muted); cursor: default; }
 .asst-scope > * { flex: 0 0 auto; white-space: pre; }
 .asst-scope-quote, .asst-scope-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -147,15 +147,15 @@
 /* The options the gear opens, between the head and the log: thinking and skills, a rule, then the tool groups the model may use. */
 .asst-options { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 8px;
   padding: 10px 12px; border: 1px solid var(--border); border-radius: calc(var(--radius) * 2);
-  background: var(--bg-surface); font-size: 12px; }
+  background: var(--bg-surface); font-size: var(--fs-sm); }
 .asst-option { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 0;
   text-transform: none; letter-spacing: normal; color: var(--text-secondary); cursor: pointer; user-select: none; }
 .asst-option:has(input:checked) { color: var(--text-primary); }
-.asst-options-label { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); font-size: 11px;
+.asst-options-label { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); font-size: var(--fs-xs);
   color: var(--text-muted); text-transform: uppercase; letter-spacing: .6px; }
-.asst-url input { flex: 1 1 auto; min-width: 0; max-width: 60%; font-size: 12px; }
+.asst-url input { flex: 1 1 auto; min-width: 0; max-width: 60%; font-size: var(--fs-sm); }
 .asst-prompt-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.asst-instructions { flex: 0 0 auto; min-height: 96px; resize: vertical; font-size: 12px; line-height: 1.5; }
+.asst-instructions { flex: 0 0 auto; min-height: 96px; resize: vertical; font-size: var(--fs-sm); line-height: 1.5; }
 .asst-send { --ui-icon-size: 16px; flex: 0 0 auto; display: grid; place-items: center; width: 28px; height: 28px;
   margin-left: auto; padding: 0; border-radius: min(50%, calc(var(--radius) * 2)); background: var(--accent-dim);
   color: var(--on-accent); transition: background .15s, opacity .15s; }
@@ -170,15 +170,15 @@
 .asst-send.asst-stop .asst-stop-icon { display: block; }
 /* A proposed edit: escaped before/after text, with Apply and Cancel outside any model-rendered markup. */
 .asst-proposal { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px;
-  border: 1px solid var(--accent-dim); border-radius: calc(var(--radius) * 2); background: var(--bg-surface); font-size: 12px; overflow-wrap: anywhere; }
+  border: 1px solid var(--accent-dim); border-radius: calc(var(--radius) * 2); background: var(--bg-surface); font-size: var(--fs-sm); overflow-wrap: anywhere; }
 .asst-proposal-head { font-weight: 500; color: var(--text-primary); }
-.asst-diff-label { font-size: 11px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .6px; }
+.asst-diff-label { font-size: var(--fs-xs); color: var(--text-muted); text-transform: uppercase; letter-spacing: .6px; }
 /* A diff is shown whole, already shortened to the context around each change; the full new text scrolls. */
 .asst-diff, .asst-diff-text { white-space: pre-wrap; color: var(--text-secondary); unicode-bidi: plaintext; }
 .asst-diff-text { max-height: 50cqh; overflow-y: auto; }
 .asst-diff-split { display: none; grid-template-columns: 1fr 1fr; gap: 10px; }
 .asst-diff-side { min-width: 0; }
-.asst-diff-side-label { font-size: 11px; color: var(--text-muted); }
+.asst-diff-side-label { font-size: var(--fs-xs); color: var(--text-muted); }
 @container (min-width: 560px) {
   .asst-diff-split { display: grid; }
   .asst-diff-inline { display: none; }
@@ -187,11 +187,11 @@
 .asst-diff del { color: var(--text-muted); text-decoration: line-through;
   text-decoration-color: color-mix(in srgb, var(--red) 55%, transparent); }
 .asst-gap { color: var(--text-muted); }
-.asst-diff-full summary { cursor: pointer; font-size: 11px; color: var(--text-muted); }
-.asst-proposal-target { font-size: 12px; color: var(--text-secondary); }
+.asst-diff-full summary { cursor: pointer; font-size: var(--fs-xs); color: var(--text-muted); }
+.asst-proposal-target { font-size: var(--fs-sm); color: var(--text-secondary); }
 .asst-diff-size { text-transform: none; letter-spacing: 0; }
 .asst-edit { display: flex; flex-direction: column; gap: 4px; }
-.asst-proposal-note { font-size: 11px; color: var(--text-muted); }
+.asst-proposal-note { font-size: var(--fs-xs); color: var(--text-muted); }
 .asst-edit:is(.asst-edit-stale, .asst-edit-missing) .asst-proposal-note { color: var(--red); }
 .asst-proposal:not(.asst-proposal-live) { border-color: var(--border); }
 .asst-proposal-actions { display: flex; gap: 6px; flex-wrap: wrap; }
@@ -204,7 +204,7 @@
 .asst-edit-delete.asst-edit-pending .asst-edit-actions .btn-accent { background: var(--red); border-color: var(--red); }
 .asst-revise { width: 100%; box-sizing: border-box; min-height: 6lh; max-height: 50cqh; resize: vertical; padding: 6px;
   border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-deep);
-  color: var(--text-primary); font: inherit; font-size: 12px; }
+  color: var(--text-primary); font: inherit; font-size: var(--fs-sm); }
 .asst-outcome-applied { color: var(--accent); }
 .asst-diff-list { margin: 0; padding-left: 16px; }
 .asst-diff-list li { margin-bottom: 2px; }
@@ -212,4 +212,4 @@ ol.asst-diff-text { margin: 0; padding-left: 20px; white-space: normal; }
 
 .asst-image { margin: 12px 0 0; }
 .asst-image img { width: 100%; max-height: 420px; object-fit: contain; }
-.asst-image figcaption { margin-top: 8px; font-size: 12px; }
+.asst-image figcaption { margin-top: 8px; font-size: var(--fs-sm); }

@@ -2,7 +2,7 @@
 .inspector-inner::-webkit-scrollbar { width: 4px; }
 .inspector-inner::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
 /* One 24px row for every panel's title, the height of the Assistant's head buttons, so the titles share a line. */
-.inspector-title { display: flex; align-items: center; min-height: 24px; font-size: 11px; font-weight: 500;
+.inspector-title { display: flex; align-items: center; min-height: 24px; font-size: var(--fs-xs); font-weight: 500;
   text-transform: uppercase; letter-spacing: .8px; color: var(--text-muted); margin-bottom: 8px; }
 
 /* Shared Inspector sections: separate content with space; reserve frames for controls. */
@@ -15,11 +15,11 @@ summary.inspector-head::-webkit-details-marker { display: none; }
 
 /* A static section's chevron column, so every title starts at the same x. */
 .inspector-head-slot { width: 10px; flex-shrink: 0; }
-.inspector-head h4 { margin: 0; font-size: 11px; font-weight: 700; color: var(--text-secondary);
+.inspector-head h4 { margin: 0; font-size: var(--fs-xs); font-weight: 700; color: var(--text-secondary);
   text-transform: uppercase; letter-spacing: .5px; }
 
 /* A one-number section carries it here instead of in a body. */
-.inspector-meta { margin-left: auto; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);
+.inspector-meta { margin-left: auto; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-secondary);
   font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* Flush with the chevron, so text gets the panel's full width; markers such as the
@@ -31,14 +31,14 @@ summary.inspector-head::-webkit-details-marker { display: none; }
 /* Own summary only: a section that nests its own disclosures (Decisions) would
    otherwise turn every arrow inside it the moment the section opened. */
 details.inspector-block[open] > summary .reasoning-summary-arrow { transform: rotate(90deg); }
-.inspect-subhead { margin: 12px 0 6px; font-size: 11px; font-weight: 600; color: var(--text-secondary); }
+.inspect-subhead { margin: 12px 0 6px; font-size: var(--fs-xs); font-weight: 600; color: var(--text-secondary); }
 .inspect-subhead:first-child { margin-top: 0; }
-.inspect-empty { font-size: 12px; color: var(--text-muted); }
+.inspect-empty { font-size: var(--fs-sm); color: var(--text-muted); }
 
 /* ── Content roles ── */
 
 /* Raw text a turn sent or received: mono across the full width, scrolling past its cap. */
-.inspect-raw { font-family: var(--font-mono); font-size: 11px; line-height: 1.55; color: var(--text-secondary);
+.inspect-raw { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.55; color: var(--text-secondary);
   white-space: pre-wrap; overflow-wrap: anywhere; max-height: var(--raw-box-height, 200px); overflow-y: auto; scroll-behavior: auto; resize: vertical; }
 .inspect-raw:not(:first-child) { margin-top: 8px; }
 .reasoning-section .inspect-raw { max-height: var(--reasoning-box-height, 140px); }
@@ -49,18 +49,18 @@ details.inspector-block[open] > summary .reasoning-summary-arrow { transform: ro
 
 /* Readable output (feedback, state changes): a label over its value, spaced apart. */
 .feedback-row + .feedback-row { margin-top: 12px; }
-.feedback-row-label { display: block; font-size: 11px; font-weight: 500; text-transform: uppercase;
+.feedback-row-label { display: block; font-size: var(--fs-xs); font-weight: 500; text-transform: uppercase;
   letter-spacing: .4px; color: var(--text-muted); margin-bottom: 4px; }
 
 /* Set like the raw text blocks, so a turn's output reads as one voice. */
-.feedback-row-value { font-family: var(--font-mono); font-size: 11px; line-height: 1.55; color: var(--text-secondary); }
+.feedback-row-value { font-family: var(--font-mono); font-size: var(--fs-xs); line-height: 1.55; color: var(--text-secondary); }
 .feedback-row-value ul { margin: 0; padding-left: 16px; }
 .feedback-row-value li { margin-bottom: 2px; }
 
 /* ── Chips: the one framed token, in sections and on a reply's collapsed line ── */
 
 .inspect-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
-.inspect-chip { padding: 4px 6px; font-family: var(--font-mono); font-size: 11px; color: var(--text-secondary);
+.inspect-chip { padding: 4px 6px; font-family: var(--font-mono); font-size: var(--fs-xs); color: var(--text-secondary);
   background: none; border: 1px solid var(--border); border-radius: 3px; white-space: nowrap; }
 button.inspect-chip { cursor: pointer; }
 button.inspect-chip:not(.active):hover { color: var(--text-primary); }
@@ -68,7 +68,7 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
 .inspect-chip.resting { border-style: dashed; opacity: .65; text-decoration: line-through; }
 
 /* A status: small, uppercase, rounded. */
-.inspect-chip.pill { padding: 3px 6px; font-family: inherit; font-size: 11px; font-weight: 700;
+.inspect-chip.pill { padding: 3px 6px; font-family: inherit; font-size: var(--fs-xs); font-weight: 700;
   text-transform: uppercase; letter-spacing: .5px; border-radius: 999px; }
 .inspect-chip.warn { color: var(--dec-warn, #c8a84b); border-color: currentColor; }
 .inspect-chip.danger { color: var(--red); border-color: var(--red); }
@@ -77,47 +77,47 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
 
 .latency-breakdown { display: grid; gap: 6px; max-width: 480px; }
 .latency-group-head, .latency-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content;
-  align-items: baseline; gap: 12px; padding: 3px 8px; font-size: 11px; line-height: 1.5; }
+  align-items: baseline; gap: 12px; padding: 3px 8px; font-size: var(--fs-xs); line-height: 1.5; }
 .latency-group-head { font-weight: 600; color: var(--text-secondary); }
 .latency-group-total, .latency-row dd { font-family: var(--font-mono); text-align: right;
   font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--text-primary); }
-.latency-total-label { font-family: var(--font-ui); font-size: 10px; font-weight: 400; color: var(--text-muted); }
+.latency-total-label { font-family: var(--font-ui); font-size: var(--fs-2xs); font-weight: 400; color: var(--text-muted); }
 .latency-rows { margin: 0; }
 .latency-row { color: var(--text-secondary); border-radius: 3px; }
 .latency-row:nth-child(odd) { background: var(--bg-hover); }
 .latency-row dt { min-width: 0; overflow-wrap: anywhere; }
 .latency-row dd { margin: 0; }
-.latency-status { display: block; margin-top: 2px; font-size: 10px; color: var(--text-muted); }
+.latency-status { display: block; margin-top: 2px; font-size: var(--fs-2xs); color: var(--text-muted); }
 
 /* ── Reasoning ── */
 
 .reasoning-stepper { display: flex; align-items: flex-start; }
 .reasoning-dot-col { display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.reasoning-enabled-label { display: flex; align-items: center; gap: 2px; font-size: 11px; color: var(--text-muted);
+.reasoning-enabled-label { display: flex; align-items: center; gap: 2px; font-size: var(--fs-xs); color: var(--text-muted);
   font-family: var(--font-mono); cursor: pointer; -webkit-user-select: none; user-select: none; white-space: nowrap; }
 .reasoning-enabled-label input[type="checkbox"] { width: 10px; height: 10px; margin: 0; cursor: pointer; }
 .reasoning-dot { width: 18px; height: 18px; border-radius: 50%; display: flex; align-items: center;
-  justify-content: center; font-size: 11px; font-weight: 700; font-family: var(--font-mono); cursor: pointer;
+  justify-content: center; font-size: var(--fs-xs); font-weight: 700; font-family: var(--font-mono); cursor: pointer;
   transition: background .2s, border-color .2s; padding: 0; flex-shrink: 0; line-height: 1; }
 .reasoning-rail-line { width: 20px; height: 2px; flex-shrink: 0; transition: background .3s; margin-top: 8px; }
-.reasoning-pass-label { font-size: 11px; color: var(--text-muted); margin-left: 8px; margin-top: 3px;
+.reasoning-pass-label { font-size: var(--fs-xs); color: var(--text-muted); margin-left: 8px; margin-top: 3px;
   letter-spacing: .04em; font-family: var(--font-mono); }
 
 /* An input, so unlike the text above it, it keeps the frame every textarea has. */
 .reasoning-prefill { display: block; margin-top: 6px; min-height: 0; padding: 6px 8px; font-family: var(--font-mono);
-  font-size: 11px; line-height: 1.55; }
+  font-size: var(--fs-xs); line-height: 1.55; }
 
 /* ── State tab ── */
 
-.state-empty { color: var(--text-muted); font-size: 12px; padding: 4px 0; }
-.state-note { font-size: 12px; line-height: 1.4; color: var(--text-secondary); margin-bottom: 8px; }
+.state-empty { color: var(--text-muted); font-size: var(--fs-sm); padding: 4px 0; }
+.state-note { font-size: var(--fs-sm); line-height: 1.4; color: var(--text-secondary); margin-bottom: 8px; }
 .state-frag { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px 10px; margin-bottom: 10px; }
 .state-frag.full { border-color: var(--red); }
 .state-frag.read-only { opacity: .75; }
 .state-frag-head { display: flex; align-items: center; min-height: 20px; justify-content: space-between; gap: 8px; }
-.state-frag-label { font-size: 12px; font-weight: 600; color: var(--text-primary); min-width: 0;
+.state-frag-label { font-size: var(--fs-sm); font-weight: 600; color: var(--text-primary); min-width: 0;
   overflow-wrap: anywhere; }
-.state-frag-desc { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted);
+.state-frag-desc { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted);
   margin: 2px 0 6px; }
 .state-entry { border-top: 1px solid var(--border); padding: 6px 0; }
 
@@ -128,12 +128,12 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
   background: var(--accent);
 }
 .feedback-row.user-note::before { top: 0; bottom: 0; left: -8px; }
-.state-entry-text { font-size: 13px; white-space: pre-wrap; word-break: break-word; }
+.state-entry-text { font-size: var(--fs-md); white-space: pre-wrap; word-break: break-word; }
 .state-entry-foot, .state-editor-foot {
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px; margin-top: 4px;
 }
 .state-entry-meta {
-  font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted);
+  font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted);
 }
 .state-editor-foot { justify-content: flex-end; }
 .state-entry-actions, .state-frag-actions { display: flex; gap: 6px; justify-content: flex-end; }
@@ -143,20 +143,20 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
 .state-history { list-style: none; margin: 8px 0 0; padding: 6px 0 0; border-top: 1px dashed var(--border);
   max-height: var(--state-history-height, 240px); overflow-y: auto; resize: vertical; }
 .state-history-row { margin-bottom: 6px; }
-.state-history-meta { font-size: 11px; text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
-.state-history-text { font-size: 12px; color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; }
+.state-history-meta { font-size: var(--fs-xs); text-transform: uppercase; letter-spacing: .5px; color: var(--text-muted); }
+.state-history-text { font-size: var(--fs-sm); color: var(--text-secondary); white-space: pre-wrap; word-break: break-word; }
 
 /* ── Inspector: this turn's state changes ── */
 
 .state-change-op { font-weight: 600; color: var(--text-primary); }
-.state-change-detail { font-size: 11px; color: var(--text-muted); }
+.state-change-detail { font-size: var(--fs-xs); color: var(--text-muted); }
 .state-rejected .feedback-row-label { color: var(--red); }
 
 /* ── In-chat Inspector: one reply's turn details, above its text ── */
 
 /* Themes that paint .msg-body with something other than --bg-surface repeat it here. */
 .msg-inspect { margin: 0 0 6px; border: 1px solid var(--border); border-radius: var(--radius);
-  background: var(--bg-surface); font-size: 12px; }
+  background: var(--bg-surface); font-size: var(--fs-sm); }
 
 /* Centred, so the title stays in the middle when the chips wrap. */
 .msg-inspect > summary { list-style: none; display: flex; align-items: center; gap: 8px; min-width: 0;
@@ -165,11 +165,11 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
 /* A chip-high strut, so a summary without chips is as tall as one with them.
    It mirrors .inspect-chip's font, padding and border; the margin cancels the gap. */
 .msg-inspect > summary::after { content: "\200b"; width: 0; margin-left: -8px; padding-block: 4px;
-  border-block: 1px solid transparent; font-family: var(--font-mono); font-size: 11px;
+  border-block: 1px solid transparent; font-family: var(--font-mono); font-size: var(--fs-xs);
   text-box: trim-both cap alphabetic; }
 .msg-inspect > summary::-webkit-details-marker { display: none; }
 .msg-inspect[open] > summary .reasoning-summary-arrow { transform: rotate(90deg); }
-.msg-inspect-title { flex-shrink: 0; font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: .8px;
+.msg-inspect-title { flex-shrink: 0; font-size: var(--fs-xs); font-weight: 500; text-transform: uppercase; letter-spacing: .8px;
   color: var(--text-muted); }
 
 /* The collapsed line; the open body shows it all, so it steps aside. */
