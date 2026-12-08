@@ -359,6 +359,7 @@ class _TextServer(LLMClient):
         self.opens = opens
         self.chunks = chunks
         self.prompt = ""
+        self.body: dict = {}
 
     async def _reasoning_format(self, server_root, *, model):
         return _THINK
@@ -372,6 +373,7 @@ class _TextServer(LLMClient):
 
     async def _stream_completion(self, url, body):
         self.prompt = body["prompt"]
+        self.body = body
         for chunk in self.chunks:
             yield {"content": chunk}
         yield {"content": "", "stop": True}
@@ -426,6 +428,16 @@ async def test_text_mode_continues_an_assistant_opening_in_the_span_it_leaves_op
     assert server.prompt.endswith(f"<|im_start|>assistant\n{opens}{opening}")
     assert "".join(e["delta"] for e in events if e["type"] == "reasoning") == reasoning
     assert "".join(e["delta"] for e in events if e["type"] == "content") == content
+
+
+async def test_text_mode_asks_the_server_to_render_the_think_tags():
+    # llama.cpp streams a special token as an empty piece unless it is preserved: a template whose close tag is one (Qwen4's
+    # </think>) would otherwise leave the whole reply classified as reasoning.
+    server = _TextServer("<think>\n", _THOUGHT_THEN_REPLY)
+
+    [_ async for _ in server._complete_text([{"role": "user", "content": "Hi"}], "m", **reasoning_cfg(True))]
+
+    assert server.body["preserved_tokens"] == ["<think>", "</think>"]
 
 
 async def test_a_section_block_below_the_history_moves_into_the_writer_request(client, llm_mock):

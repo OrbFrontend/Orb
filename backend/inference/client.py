@@ -1097,6 +1097,8 @@ class LLMClient:
         body["stream"] = True
         if model:
             body["model"] = model
+        if delimiters := text_completion.preserved_tokens(fmt):
+            body["preserved_tokens"] = delimiters
         if grammar is not None:
             # Caller-supplied raw GBNF wins over the schema-derived grammar: a prefilled call continues mid-JSON, where
             # json_schema (which constrains a fresh, complete object) would reject the remainder.

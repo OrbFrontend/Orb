@@ -222,6 +222,21 @@ def make_splitter(fmt: ReasoningFormat, *, start: SplitterStart = "auto", trim_l
     return ThinkSplitter(fmt.tags, start=start, trim_lead=trim_lead)
 
 
+_TOKEN_LIKE = re.compile(r"<[^<>\s]+>")
+
+
+def preserved_tokens(fmt: ReasoningFormat) -> list[str]:
+    """The delimiter tokens a ``/completion`` stream must render for :func:`make_splitter` to see them.
+
+    llama.cpp streams a special token as an empty piece unless the request lists it in ``preserved_tokens``, so a template
+    whose close tag is a special token (Qwen4's ``</think>``) would otherwise leave the whole reply classified as reasoning.
+    The server keeps only entries that tokenize to one token and ignores the rest; older servers ignore the field.
+    """
+    if fmt.channel:
+        return [_ONYX_MESSAGE, *_ONYX_BREAKS]
+    return list(dict.fromkeys(tok for tag in fmt.tags for tok in _TOKEN_LIKE.findall(tag)))
+
+
 def reasoning_enabled(params: Mapping[str, Any]) -> bool:
     """Read the per-call reasoning flag from ``reasoning_cfg``-style params.
 
