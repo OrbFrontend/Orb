@@ -24,6 +24,7 @@ from ....core import (
     RESERVED_FRAGMENT_IDS,
     STATE_FIELD_TYPE,
     STATE_MAX_ENTRIES_CEILING,
+    STRICT_MAX_RETRIES,
     FragmentStage,
     fragment_stage,
     outcome_keys_of,
@@ -109,6 +110,12 @@ _SLUG_CHARS = 48
 
 Switch = bool | None
 _SWITCH = "true or false; left out, it stays as it is."
+_STRICT_HELP = (
+    "recast, rewrite: after each edit check {gate} again, and edit again while it still holds (and any other strict "
+    f"gate does), up to {STRICT_MAX_RETRIES} more times."
+)
+_CONDITION_STRICT_HELP = _STRICT_HELP.format(gate="the condition")
+_GATE_QUESTION_STRICT_HELP = _STRICT_HELP.format(gate="the gate_question")
 _Outcome = Annotated[str, StringConstraints(max_length=TEXT_CAPS["outcome_meaning"])]
 _OptionName = Annotated[str, StringConstraints(min_length=1, max_length=_OPTION_CHARS)]
 _TYPE_HELP = (
@@ -259,6 +266,8 @@ def interactive_projection(
     if field_type in REPLY_EDIT_FIELD_TYPES:
         data["gate_question"] = clip(row["gate_question"], cap)
         data["gate_replies"] = row["gate_replies"]
+        data["condition_strict"] = bool(row["gate_script_strict"])
+        data["gate_question_strict"] = bool(row["gate_question_strict"])
     if field_type == DECISION_FIELD_TYPE:
         data["decision"] = decision_projection(row, cap, rules, listing=listing)
     else:
@@ -365,6 +374,8 @@ class _InteractiveCreate(ToolArguments):
     )
     gate_question: str = _text(4000, "recast, rewrite: a yes/no question for the Judge; the edit runs only on yes.")
     gate_replies: int = Field(default=0, ge=0, le=10, description="With a gate: earlier replies the Judge sees.")
+    condition_strict: bool = Field(default=False, description=_CONDITION_STRICT_HELP)
+    gate_question_strict: bool = Field(default=False, description=_GATE_QUESTION_STRICT_HELP)
     cooldown_turns: int = _cooldown()
     enabled: bool = Field(default=True, description="false creates it switched off.")
 
@@ -445,6 +456,8 @@ class _InteractiveSet(ToolArguments):
     gate_replies: int = Field(
         default=-1, ge=-1, le=10, description="With a gate: earlier replies the Judge sees; -1 leaves it."
     )
+    condition_strict: Switch = Field(default=None, description=f"{_CONDITION_STRICT_HELP} {_SWITCH}")
+    gate_question_strict: Switch = Field(default=None, description=f"{_GATE_QUESTION_STRICT_HELP} {_SWITCH}")
     position: int = Field(
         default=0,
         ge=0,
@@ -587,6 +600,10 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         condition = args.condition.strip()
         if condition and field_type not in EDITOR_FIELD_TYPES:
             raise ToolFailure("condition is for a recast, rewrite or feedback fragment only. Nothing was created.")
+        if args.condition_strict and (field_type not in REPLY_EDIT_FIELD_TYPES or not condition):
+            raise ToolFailure("condition_strict is for a recast or rewrite fragment with a condition. Nothing was created.")
+        if args.gate_question_strict and not gate:
+            raise ToolFailure("gate_question_strict needs a gate_question. Nothing was created.")
         if problem := validate_condition(condition):
             raise ToolFailure(f"That condition would not run: {problem} {_CONDITION_SKILL} Nothing was created.")
         payload: dict[str, Any] = {
@@ -600,6 +617,8 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             "gate_question": gate,
             "gate_replies": args.gate_replies,
             "gate_script": condition,
+            "gate_script_strict": args.condition_strict,
+            "gate_question_strict": args.gate_question_strict,
             **{key: value or None for key, value in state.items()},
         }
         return await create_interactive(payload, args.label)
@@ -714,6 +733,16 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
                     "one. Nothing was changed."
                 )
             wanted["gate_replies"] = args.gate_replies
+        for column, value, name, gate, text in (
+            ("gate_script_strict", args.condition_strict, "condition_strict", "condition", row["gate_script"]),
+            ("gate_question_strict", args.gate_question_strict, "gate_question_strict", "gate question", row["gate_question"]),
+        ):
+            if value and (field_type not in REPLY_EDIT_FIELD_TYPES or not (text or "").strip()):
+                raise ToolFailure(
+                    f"{name} is for a recast or rewrite fragment with a {gate}; edit_interactive_fragment adds one. "
+                    "Nothing was changed."
+                )
+            wanted.update(_flag(column, value))
         mode = state.get("state_mode", row["state_mode"] if row["field_type"] == STATE_FIELD_TYPE else None)
         update = state.get("state_update", row["state_update"] if row["field_type"] == STATE_FIELD_TYPE else None)
         applies = required_applies(field_type, mode, update)
@@ -821,6 +850,8 @@ def _said(changes: Mapping[str, Any]) -> str:
     names = {"decision_resolution": "resolution", "decision_inject": "inject", "decision_threshold": "threshold"}
     names["decision_confidence_floor"] = "min confidence"
     names["gate_replies"] = "gate replies"
+    names["gate_script_strict"] = "condition strict"
+    names["gate_question_strict"] = "gate question strict"
 
     def value(key: str, item: Any) -> str:
         if isinstance(item, bool):

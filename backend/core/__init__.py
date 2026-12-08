@@ -29,6 +29,7 @@ from .fragment_stages import (
     EDITOR_FIELD_TYPES,
     FRAGMENT_STAGES,
     REPLY_EDIT_FIELD_TYPES,
+    STRICT_MAX_RETRIES,
     FragmentStage,
     fragment_stage,
     is_director_fragment,

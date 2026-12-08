@@ -77,16 +77,28 @@
 .decision-options-foot > .decision-hint { line-height: 1.5; }
 .decision-cell-label { display: none; }
 
-/* The gate's question box is taller than its History number: labels share a
-   bottom line (a wrapping one grows upward) and the controls share a top line.
-   A hidden History leaves its auto column empty, so the question spans the row. */
-.align-controls .field-row.ifrag-gate-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0;
-  margin-bottom: 10px; }
-.ifrag-gate-row > .field { display: contents; }
-.ifrag-gate-row > .field > label { grid-row: 1; align-self: end; }
-.ifrag-gate-row > .field > :not(label) { grid-row: 2; align-self: start; }
-.ifrag-gate-row > .field-narrow > * { width: 88px; margin-left: 8px; box-sizing: border-box; }
-.ifrag-gate-note { margin: -6px 0 10px; }
+/* An Editor fragment's gates, set apart by space: each one's title, History and Strict on one head line above its control. */
+.ifrag-gates { margin-bottom: 10px; }
+.ifrag-gates > .frag-divider { margin: 16px 0 10px; }
+.ifrag-gate + .ifrag-gate { margin-top: 20px; }
+.ifrag-gate-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; min-height: 22px; margin-bottom: 6px; }
+.ifrag-gate-head > label:first-child { flex: 1 1 auto; margin: 0; }
+.ifrag-gate-link { margin-left: 6px; font-size: var(--fs-xs); font-weight: 400; text-transform: none; letter-spacing: 0;
+  color: var(--accent-dim); }
+.ifrag-gate-link:hover { color: var(--accent); }
+.ifrag-gate-sub { color: var(--text-muted); }
+.ifrag-gate-history { display: flex; align-items: center; gap: 6px; }
+.ifrag-gate-history > label { margin: 0; }
+.ifrag-gate-history > input { width: 64px; padding-block: 2px; }
+.ifrag-gate textarea { min-height: 0; }
+/* Centred on the head line like the title beside it, and lettered like a field label. */
+.ifrag-strict { align-self: center; margin: 0; gap: 6px; font-size: var(--fs-xs); font-weight: 500; line-height: 1;
+  text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); }
+.ifrag-strict:has(:checked) { color: var(--text-primary); }
+.ifrag-strict:has(:disabled) { opacity: .45; cursor: default; }
+.ifrag-gate-meaning { color: var(--text-secondary); }
+.ifrag-gate .field-hint { margin: 6px 0 0; }
+.ifrag-gate .field-warning { margin-top: 6px; }
 /* Wide enough for its "No limit" placeholder beside the spinner, at every width. */
 .ifrag-form .field-row > .field-narrow.ifrag-state-max { flex-basis: 108px; }
 
@@ -95,7 +107,6 @@
   .ifrag-form .field-row { display: flex; gap: 8px; }
   .ifrag-form .field-row > .field > label > span { display: block; }
   .ifrag-form .field-row > .field-narrow { flex-basis: 76px; }
-  .ifrag-gate-row > .field-narrow > * { width: 76px; }
   .decision-section .field-row > .field:first-child { flex: .7 1 0; min-width: 0; }
   .decision-section .field-row > .field:nth-child(2) { flex: 1.3 1 0; min-width: 0; }
   .decision-routing, .decision-routing:has(> .decision-knob) { flex-basis: 100%; }

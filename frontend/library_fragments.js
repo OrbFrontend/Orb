@@ -162,6 +162,8 @@ async function toggleMoodFragmentEnabled(id, newEnabled) {
 const EDITOR_LANE_FIELD_TYPES = new Set(["feedback", "recast", "rewrite"]);
 // Editor edits of the reply, which a Judge question can gate.
 const GATED_FIELD_TYPES = new Set(["recast", "rewrite"]);
+// Mirrors backend STRICT_MAX_RETRIES.
+const STRICT_MAX_RETRIES = 3;
 
 const INTERACTIVE_LANES = [
   {
@@ -421,6 +423,7 @@ function _syncGateHistory() {
     const el = document.getElementById(id);
     if (el) el.style.display = asked ? "" : "none";
   }
+  _syncStrict("interactive-frag-gate-strict", "interactive-frag-gate");
 }
 
 document.addEventListener("input", (e) => {
@@ -430,15 +433,31 @@ document.addEventListener("input", (e) => {
 const CONDITION_GUIDE = "https://orbfrontend.github.io/Orb/features/fragment-conditions/";
 const CONDITION_TYPE_PROBLEM = "Condition must be text.";
 
+// The Strict box in a gate card's head; *gated* says whether the fragment's type can edit again at all. An empty gate
+// has nothing to be strict about, so its box starts unchecked and stays disabled until the gate has text.
+function _strictToggleHtml(id, checked, gate, gated, set) {
+  return `<label class="modal-checkbox-label ifrag-strict" id="${id}-wrap" style="${gated ? "" : "display:none"}"
+      title="After each edit, check the ${gate} again, and edit again while it still triggers (up to ${STRICT_MAX_RETRIES} retries).">
+      <input type="checkbox" id="${id}" ${checked && set ? "checked" : ""} ${set ? "" : "disabled"}> Strict</label>`;
+}
+
+function _syncStrict(boxId, inputId) {
+  const box = document.getElementById(boxId);
+  if (box) box.disabled = !document.getElementById(inputId)?.value.trim();
+}
+
 function _conditionRowHtml(d) {
   const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
   const script = malformed ? JSON.stringify(d.gate_script) : d.gate_script || "";
-  return `<div class="field" id="interactive-frag-condition-row" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
-      <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" style="font-size:var(--fs-xs)">syntax guide</a></label>
+  return `<div class="ifrag-gate" id="interactive-frag-condition-row">
+      <div class="ifrag-gate-head">
+        <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" class="ifrag-gate-link">syntax guide</a></label>
+        ${_strictToggleHtml("interactive-frag-condition-strict", d.gate_script_strict, "condition", GATED_FIELD_TYPES.has(d.field_type), !!script.trim())}
+      </div>
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
-      <div class="field-hint">Set a rule that the reply or chat history must meet. Leave blank to skip this check.</div>
-      <div class="field-hint" id="interactive-frag-condition-meaning" style="display:none"></div>
+      <div class="field-hint">An exact rule the reply or chat history must meet. Leave empty to skip this check.</div>
+      <div class="field-hint ifrag-gate-meaning" id="interactive-frag-condition-meaning" style="display:none"></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
 }
@@ -466,6 +485,7 @@ async function _conditionCheck(input, script) {
 }
 
 function _checkConditionSoon(input) {
+  _syncStrict("interactive-frag-condition-strict", input.id);
   clearTimeout(_conditionCheckTimer);
   const seq = ++_conditionCheckSeq;
   const script = input.value.trim();
@@ -659,17 +679,28 @@ document.addEventListener("mousedown", (e) => {
 
 function _gateRowHtml(d) {
   const hidden = (d.gate_question || "").trim() ? "" : "display:none";
-  return `<div id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
-      <div class="field-row ifrag-gate-row">
-        <div class="field"><label for="interactive-frag-gate">Judge gate (yes/no question)</label>
-          <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea></div>
-        <div class="field field-narrow" id="interactive-frag-gate-history" style="${hidden}"><label for="interactive-frag-gate-replies">History</label>
-          <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}" title="Previous replies to send to the Judge"></div>
+  return `<div class="ifrag-gate" id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+      <div class="ifrag-gate-head">
+        <label for="interactive-frag-gate">Judge gate <span class="ifrag-gate-sub">(yes/no question)</span></label>
+        <span class="ifrag-gate-history" id="interactive-frag-gate-history" style="${hidden}" title="Previous replies to send to the Judge">
+          <label for="interactive-frag-gate-replies">History</label>
+          <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}"></span>
+        ${_strictToggleHtml("interactive-frag-gate-strict", d.gate_question_strict, "Judge gate", true, !!(d.gate_question || "").trim())}
       </div>
-      <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft — empty = always run.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History = how many earlier replies it also sees.</span></div>
-      <div class="field-warning ifrag-gate-note" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
+      <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
+      <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft. Leave empty to skip this check.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History is how many earlier replies it also sees.</span></div>
+      <div class="field-warning" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
         No Judge endpoint is configured, so this fragment runs every turn.
       </div>
+    </div>`;
+}
+
+// Both gates of an Editor fragment, grouped under one heading.
+function _gatesSectionHtml(d) {
+  return `<div class="ifrag-gates" id="interactive-frag-gates" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+      <div class="frag-divider">When it runs</div>
+      ${_conditionRowHtml(d)}
+      ${_gateRowHtml(d)}
     </div>`;
 }
 
@@ -693,10 +724,15 @@ function updateInteractiveFragmentExample(fieldType) {
   // Decision definitions use their own question and outcome fields.
   const descRow = document.getElementById("interactive-frag-desc-row");
   if (descRow) descRow.style.display = isDecision ? "none" : "";
-  const gateRow = document.getElementById("interactive-frag-gate-row");
-  if (gateRow) gateRow.style.display = GATED_FIELD_TYPES.has(fieldType) ? "" : "none";
-  const conditionRow = document.getElementById("interactive-frag-condition-row");
-  if (conditionRow) conditionRow.style.display = EDITOR_LANE_FIELD_TYPES.has(fieldType) ? "" : "none";
+  const show = (elId, on) => {
+    const el = document.getElementById(elId);
+    if (el) el.style.display = on ? "" : "none";
+  };
+  show("interactive-frag-gates", EDITOR_LANE_FIELD_TYPES.has(fieldType));
+  // A feedback fragment edits nothing, so it has no Judge gate and nothing to be strict about.
+  for (const elId of ["interactive-frag-gate-row", "interactive-frag-condition-strict-wrap"]) {
+    show(elId, GATED_FIELD_TYPES.has(fieldType));
+  }
   _repaintGateNote();
   _syncStateControls();
   const decisionSection = document.getElementById("decision-section");
@@ -835,8 +871,7 @@ function _interactiveFragFormHtml(d, lockId) {
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
       <label>Description <span id="interactive-frag-desc-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
       <textarea id="interactive-frag-desc" rows="4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
-    ${_conditionRowHtml(d)}
-    ${_gateRowHtml(d)}
+    ${_gatesSectionHtml(d)}
     <div class="field-row" id="interactive-frag-required-row" style="${_requiredApplies(d.field_type, d.state_mode, d.state_update) ? "" : "display:none"}">
       <div class="field" style="align-self:flex-end;padding-bottom:4px">
         <label class="modal-checkbox-label">
@@ -871,6 +906,11 @@ function _readInteractiveFragForm() {
     gate_question: gate,
     gate_replies: gate ? parseInt(document.getElementById("interactive-frag-gate-replies").value, 10) || 0 : 0,
     gate_script: condition,
+    gate_script_strict:
+      GATED_FIELD_TYPES.has(fieldType) &&
+      !!condition &&
+      document.getElementById("interactive-frag-condition-strict").checked,
+    gate_question_strict: !!gate && document.getElementById("interactive-frag-gate-strict").checked,
   };
   if (fieldType === "state") {
     base.state_mode = _stateSelectValue("mode");

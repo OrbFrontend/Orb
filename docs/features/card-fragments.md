@@ -71,7 +71,9 @@ Valid interactive field types are `string`, `array`, `state`, `feedback`,
 
 A `recast` or `rewrite` fragment may take a [gate](recast-fragments.md#gating):
 `gate_question`, the Judge's yes/no question, and `gate_replies`, the previous
-replies it sees (0 to 10). Older cards' `post_processing` type, with its
+replies it sees (0 to 10). `gate_script_strict: true` and
+`gate_question_strict: true` make its condition or Judge gate
+[strict](recast-fragments.md#strict). Older cards' `post_processing` type, with its
 `post_processing_gate` and `post_processing_gate_replies` keys, reads as
 `recast`.
 

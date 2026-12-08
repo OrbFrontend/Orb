@@ -334,6 +334,8 @@ class InteractiveFragmentCreate(_DecisionFields, _StateFields):
     gate_question: str = ""
     gate_replies: int = Field(0, ge=0, le=10)
     gate_script: str = ""
+    gate_script_strict: bool = False
+    gate_question_strict: bool = False
 
 
 class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
@@ -349,6 +351,8 @@ class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
     gate_question: str | None = None
     gate_replies: int | None = Field(None, ge=0, le=10)
     gate_script: str | None = None
+    gate_script_strict: bool | None = None
+    gate_question_strict: bool | None = None
 
 
 class FragmentConditionCheck(BaseModel):

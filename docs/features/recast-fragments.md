@@ -57,7 +57,7 @@ whitespace, emptied `**` or `""` pairs, a marker taken from a pair that keeps
 other text, orphaned punctuation, a sentence end cut with its last clause, and
 the capital of a word that now opens the sentence. Malformed, missing,
 ambiguous, empty, and no-op patches are skipped while other valid patches still
-apply. Orb does not retry a fragment.
+apply. Orb does not retry a fragment unless it is [strict](#strict).
 
 The tool schema is frozen into the per-turn tool list whenever the Agent is on,
 so defining or toggling a fragment never rewrites it. In the built-in order it
@@ -143,6 +143,48 @@ remaining gated fragments run without asking.
 
 **Stop.** Stopping the turn cancels a pending gate request. Edits made before
 the Stop are kept, and no later fragment, Feedback, or workflow starts.
+
+### Strict
+
+Each gate has its own **Strict** box. A strict gate does not let the draft
+through while it still triggers: after each edit Orb checks it again, on the
+edited draft, and the Editor edits again while every strict gate still holds.
+A Judge gate that is not strict is asked only before the first edit. The
+condition costs nothing to check, so every retry checks it, strict or not: a
+draft it no longer holds on would not run the fragment, so that ends the
+retries too. Its Strict box makes it drive the retries itself. With both gates
+strict, the retries stop as soon as either one stops triggering.
+
+For example, with the condition `ai(0).contains("{{user}}")` and a strict
+Judge gate asking whether the reply controls {{user}}, an edit that drops
+{{user}} from the draft ends the retries without asking the Judge again.
+
+Each retry's Description gets a fresh `{{condition}}`, so the Editor sees the
+values its last edit left, such as *the draft has more than 300 words (found
+342)*.
+
+An edit that leaves the draft unchanged, because the model declined or none of
+its patches applied, is tried again without checking the gates again: the
+answers would be the same.
+
+A Strict box on an empty gate does nothing. The retries stop:
+
+- when a strict gate or the condition no longer triggers, which is the
+  normal end;
+- after 3 retries (4 edits in all), keeping the last one and adding a
+  `fragment_strict` entry (`"reason":"edit_limit"`) to the Inspector, so a
+  model that cannot meet the gate does not edit forever;
+- when the Judge cannot answer a strict re-check (any fail-open reason above),
+  since there is no verdict to act on, unless a strict condition still
+  triggers, which keeps the retries going;
+- when an edit call fails, or on Stop.
+
+A strict fragment's Judge re-checks share their own six-second allowance and
+do not spend the step's budget, so a strict fragment cannot leave the later
+fragments' gates without one, and a slow Judge adds at most six seconds to it.
+Re-check entries in the Inspector carry `"attempt"`, 2 for the first re-check;
+a lenient Judge gate adds no entry after the first. The fragment's cooldown
+starts once, on its first change.
 
 ### In the Inspector
 

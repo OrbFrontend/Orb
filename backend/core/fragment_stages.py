@@ -13,6 +13,8 @@ FRAGMENT_STAGES: tuple[FragmentStage, ...] = ("director", "state", "editor")
 REPLY_EDIT_FIELD_TYPES = frozenset(("recast", "rewrite"))
 # The Editor's fragments; each may carry a condition, which decides whether it runs.
 EDITOR_FIELD_TYPES = frozenset(("feedback", *REPLY_EDIT_FIELD_TYPES))
+# A strict reply-edit fragment's most edits after its first; uncapped, a model that cannot meet its gate would edit until Stop.
+STRICT_MAX_RETRIES = 3
 
 
 def fragment_stage(field_type: str) -> FragmentStage:

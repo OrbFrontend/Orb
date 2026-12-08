@@ -47,7 +47,7 @@ Its text replaces the draft. The draft is kept unchanged when:
 - the call fails, which is reported as *Rewrite "label" didn't finish.* while
   later fragments still run.
 
-Orb does not retry a fragment. The tool is already in the per-turn tool list
+Orb does not retry a fragment unless it is [strict](recast-fragments.md#strict). The tool is already in the per-turn tool list
 whenever the Agent is on, so adding or toggling a rewrite fragment never
 changes the cached tools.
 
@@ -59,4 +59,6 @@ Judge about the current draft, sharing the step's Judge budget. See
 [Recast Fragments: Gating](recast-fragments.md#gating) and
 [Fragment Conditions](fragment-conditions.md). Its Inspector entries are the
 same `fragment_condition` and `fragment_gate` records, and card JSON uses the
-same `gate_script`, `gate_question` and `gate_replies` keys.
+same `gate_script`, `gate_question`, `gate_replies`, `gate_script_strict` and
+`gate_question_strict` keys. A rewrite fragment's gates can be
+[strict](recast-fragments.md#strict) too.

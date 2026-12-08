@@ -387,7 +387,9 @@ def _as_file_before_profiles(path) -> None:
         conn.execute("ALTER TABLE profiles RENAME TO prompt_layouts")
         conn.execute("ALTER TABLE settings RENAME COLUMN active_profile_id TO active_prompt_layout_id")
         # 0101 rebuilds the library tables in its own shape, so the later migrations that extend them run again too.
-        conn.execute("DELETE FROM schema_migrations WHERE id IN ('0101_profiles', '0105_fragment_conditions')")
+        conn.execute(
+            "DELETE FROM schema_migrations WHERE id IN ('0101_profiles', '0105_fragment_conditions', '0106_fragment_strict_gates')"
+        )
         conn.execute("DROP TABLE orb_preset_meta")
         conn.execute(
             "CREATE TABLE orb_preset_meta (id INTEGER PRIMARY KEY CHECK (id = 1), included_domains TEXT NOT NULL,"

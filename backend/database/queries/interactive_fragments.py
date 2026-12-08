@@ -29,6 +29,8 @@ _BASE_WRITE_COLUMNS = (
     "gate_question",
     "gate_replies",
     "gate_script",
+    "gate_script_strict",
+    "gate_question_strict",
     *STATE_COLUMNS,
 )
 
@@ -101,6 +103,8 @@ async def create_interactive_fragment(data: dict, profile_id: str | None = None)
         payload.get("gate_question") or "",
         payload.get("gate_replies") or 0,
         payload.get("gate_script") or "",
+        1 if payload.get("gate_script_strict") else 0,
+        1 if payload.get("gate_question_strict") else 0,
         *(payload.get(column) for column in STATE_COLUMNS),
         *(payload.get(column) for column in DECISION_COLUMNS),
     )

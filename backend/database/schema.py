@@ -248,6 +248,10 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     -- Recast, rewrite and feedback only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
     -- always runs. Checked before the Judge gate.
     gate_script TEXT NOT NULL DEFAULT '',
+    -- Recast and rewrite only: 1 re-checks the condition after each edit and edits again while it still holds.
+    gate_script_strict INTEGER NOT NULL DEFAULT 0,
+    -- Recast and rewrite only: 1 asks the Judge gate again after each edit and edits again while it still answers yes.
+    gate_question_strict INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (profile_id, id)
 );
 

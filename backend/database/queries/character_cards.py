@@ -202,6 +202,10 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
                 "gate_question": _text(entry, "gate_question") if raw_type in REPLY_EDIT_FIELD_TYPES else "",
                 "gate_replies": (_int(entry, "gate_replies", 0, 0, 10) if raw_type in REPLY_EDIT_FIELD_TYPES else 0),
                 "gate_script": condition if isinstance(condition, str) else None,
+                **{
+                    key: int(raw_type in REPLY_EDIT_FIELD_TYPES and entry.get(key) is True)
+                    for key in ("gate_script_strict", "gate_question_strict")
+                },
             },
         )
         if raw_type == DECISION_FIELD_TYPE:

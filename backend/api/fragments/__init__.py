@@ -79,7 +79,7 @@ def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> d
 
 
 def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep a Judge gate on recast and rewrite fragments only, and a condition on those and feedback fragments.
+    """Keep a Judge gate and strictness on recast and rewrite fragments only, and a condition on those and feedback fragments.
 
     A type change away from them clears it, and a partial write to another type discards an incoming one. A condition that
     would not run is refused with the reason.
@@ -89,9 +89,13 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
         if "field_type" in payload:
             payload["gate_question"] = ""
             payload["gate_replies"] = 0
+            payload["gate_script_strict"] = False
+            payload["gate_question_strict"] = False
         else:
             payload.pop("gate_question", None)
             payload.pop("gate_replies", None)
+            payload.pop("gate_script_strict", None)
+            payload.pop("gate_question_strict", None)
     if field_type not in EDITOR_FIELD_TYPES:
         if "field_type" in payload:
             payload["gate_script"] = ""

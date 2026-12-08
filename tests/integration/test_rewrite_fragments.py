@@ -3,6 +3,7 @@
 import backend.database as dbmod
 from backend.pipeline import handle_magic_rewrite, handle_turn
 from backend.pipeline.passes.editor.prompts import draft_bounds
+from tests.integration.test_recast_fragments import _configure_judge, _Judge
 
 
 def test_draft_bounds_quote_exact_bounded_source_excerpts():
@@ -199,3 +200,73 @@ async def test_an_invalid_condition_is_refused_with_its_reason(client):
     assert response.status_code == 422 and response.json()["detail"].startswith("Condition: Bad pattern")
     response = await client.put("/api/interactive-fragments/length_guard", json={"gate_script": "__import__('os')"})
     assert response.status_code == 422 and "Unknown function" in response.json()["detail"]
+
+
+async def _strict_turn(
+    client, llm_mock, cid: str, rewrites: list[str], gates: dict | None = None
+) -> tuple[list[dict], list[dict]]:
+    await dbmod.create_conversation(cid, "strict", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True})
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "shorten",
+            "label": "Shorten",
+            "injection_label": "Shorten",
+            "description": "Too long: {{condition}}",
+            "field_type": "rewrite",
+            **(gates or {"gate_script": "ai(0).words > 3", "gate_script_strict": True}),
+        },
+    )
+    llm_mock.enqueue_writer("one two three four five six")
+    for text in rewrites:
+        llm_mock.enqueue_editor(_rewrite(text))
+    events = await _drain(handle_turn(cid, "hello"))
+    return events, [call for call in llm_mock.captured if call["pass"] == "editor"]
+
+
+async def test_a_strict_rewrite_edits_again_until_its_condition_stops_holding(client, llm_mock):
+    events, edit_calls = await _strict_turn(client, llm_mock, "conv-strict", ["one two three four five", "one two"])
+
+    # The retry sees its own last edit, and {{condition}} reads that edit's values.
+    assert [call["messages"][-2]["content"] for call in edit_calls] == [
+        "one two three four five six",
+        "one two three four five",
+    ]
+    assert "(found 5)" in edit_calls[1]["messages"][-1]["content"]
+    records = _records(events, "fragment_condition")
+    assert [(record["passed"], record.get("attempt")) for record in records] == [(1, None), (1, 2), (0, 3)]
+    assert not _records(events, "fragment_strict")
+    assistant = [m for m in await dbmod.get_messages("conv-strict") if m["role"] == "assistant"][-1]
+    assert assistant["content"] == "one two"
+
+
+async def test_a_strict_rewrite_stops_after_its_retries(client, llm_mock):
+    long = ["one two three four five", "one two three four", "a b c d e", "w x y z"]
+    events, edit_calls = await _strict_turn(client, llm_mock, "conv-strict-cap", [*long, "never used"])
+
+    assert len(edit_calls) == 4
+    assert _records(events, "fragment_strict") == [
+        {"fragment_id": "shorten", "label": "Shorten", "edits": 4, "reason": "edit_limit"}
+    ]
+    assistant = [m for m in await dbmod.get_messages("conv-strict-cap") if m["role"] == "assistant"][-1]
+    assert assistant["content"] == "w x y z"
+
+
+async def test_a_strict_judge_gate_retries_while_the_lenient_condition_still_holds(client, llm_mock, monkeypatch):
+    await _configure_judge(client)
+    judge = _Judge(monkeypatch, 0.9)
+    gates = {"gate_script": "ai(0).words > 3", "gate_question": "Is it long?", "gate_question_strict": True}
+    # The second edit changes nothing, so it is not judged again; the fourth leaves the condition unmet, which ends it.
+    rewrites = ["a b c d e", "a b c d e", "a b c d", "a b"]
+    events, edit_calls = await _strict_turn(client, llm_mock, "conv-strict-judge", rewrites, gates)
+
+    assert len(edit_calls) == 4 and len(judge.states) == 3
+    records = _records(events, "fragment_condition")
+    assert [(record["passed"], record.get("attempt")) for record in records] == [(1, None), (1, 2), (1, 4), (0, 5)]
+    # Each edit is told the values the draft it edits has.
+    found = ["(found 6)", "(found 5)", "(found 5)", "(found 4)"]
+    assert all(text in call["messages"][-1]["content"] for text, call in zip(found, edit_calls, strict=True))
+    assert not _records(events, "fragment_strict")
+    assistant = [m for m in await dbmod.get_messages("conv-strict-judge") if m["role"] == "assistant"][-1]
+    assert assistant["content"] == "a b"

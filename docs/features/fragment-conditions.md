@@ -241,7 +241,10 @@ The condition says when the fragment runs, not what the reply should become, so
 word the Description around it as a check the draft failed.
 
 The limit then lives only in the Condition: changing it changes what the Editor
-is told. In a fragment without a condition, `{{condition}}` is empty.
+is told. In a fragment without a condition, `{{condition}}` is empty. A
+[strict](recast-fragments.md#strict) recast or rewrite fragment reads the
+condition again after each edit, so each retry is told the values its last edit
+left.
 
 ## Limits and errors
 
@@ -270,6 +273,7 @@ any `fragment_gate` entry of the same fragment:
 with the item it rests on, such as
 `"any(ai(0).each_paragraph.words > 150)": "true (paragraph 2, 183, \"she looks up at the …\")"`;
 the items' own reads are not listed. A condition that could not run adds `error`.
+A strict fragment's re-checks add an entry each, marked with their `attempt`.
 
 Feedback fragments are checked together before the feedback step, on the
 final reply. Fragments whose conditions fail are left out of the step, and the

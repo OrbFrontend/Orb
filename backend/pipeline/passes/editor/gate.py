@@ -32,6 +32,7 @@ GATE_THRESHOLD = 0.5
 GATE_BUDGET_SECONDS = REQUEST_TIMEOUT_SECONDS
 GATE_RECORD_NAME = "fragment_gate"
 CONDITION_RECORD_NAME = "fragment_condition"
+STRICT_RECORD_NAME = "fragment_strict"
 
 # Validated against the configured Judge on fixed drafts: bare "Yes."/"No." put
 # a borderline two-action reply exactly on the cutoff, where it fires.
@@ -48,6 +49,16 @@ def gate_question(fragment: Mapping[str, Any]) -> str:
     """The fragment's gate text, or ``""`` when it runs every turn."""
     value = fragment.get("gate_question")
     return value.strip() if isinstance(value, str) else ""
+
+
+def strict_gates(fragment: Mapping[str, Any]) -> tuple[bool, bool]:
+    """Which of a recast or rewrite *fragment*'s gates, (condition, Judge), are strict: set so, and defined."""
+    script = fragment.get("gate_script")
+    has_script = isinstance(script, str) and bool(script.strip())
+    return (
+        has_script and bool(fragment.get("gate_script_strict")),
+        bool(gate_question(fragment)) and bool(fragment.get("gate_question_strict")),
+    )
 
 
 def condition_gate(

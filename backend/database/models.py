@@ -546,6 +546,9 @@ class InteractiveFragmentRow(TypedDict):
     gate_replies: int
     # Recast, rewrite and feedback only; '' = always, None = a malformed value on an imported card.
     gate_script: str | None
+    # Recast and rewrite only; 1 = re-check that gate after each edit and edit again while it still holds.
+    gate_script_strict: int
+    gate_question_strict: int
 
 
 class ProfileModels(TypedDict):
