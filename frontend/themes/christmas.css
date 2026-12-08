@@ -164,8 +164,9 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   border-radius: 12px 12px 0 0; filter: var(--xm-snow-shadow); pointer-events: none; }
 .message.user .msg-body { background: var(--xm-tile-alt) !important; }
 .message .msg-edit-area textarea { background: var(--xm-tile) !important; }
-.message .msg-body .quoted { color: #9a3b27 !important; }
-.message .msg-body em { color: #2f6b51 !important; }
+/* Dialogue and asides stay apart under protan, deutan and tritan vision using only hues already in the theme. */
+.message .msg-body .quoted { color: #b13e06 !important; }
+.message .msg-body em { color: #207582 !important; }
 .message .msg-body .quoted em { color: inherit !important; }
 .message .msg-body pre, .message .msg-body code.inline-code { background: var(--bg-deep) !important; border: none !important; }
 .message .msg-body blockquote { border-left: none !important; padding-left: 1.4em !important; color: var(--text-secondary); }

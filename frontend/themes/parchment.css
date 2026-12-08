@@ -7,3 +7,8 @@
 
 /* Hue offset 86 keeps pass colours at least 30 degrees from the paper surface and accent. */
 :root { --frag-lane-offset: 86; }
+
+/* Dialogue and asides stay apart under protan, deutan and tritan vision using only hues already in the theme. */
+.message .msg-body .quoted { color: #864e18 !important; }
+.message .msg-body em { color: #413437 !important; }
+.message .msg-body .quoted em { color: inherit !important; }

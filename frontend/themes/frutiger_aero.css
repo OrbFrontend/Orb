@@ -205,7 +205,10 @@ input[type="range"] { background: linear-gradient(180deg, #c9dfee, #e8f4fb) !imp
   border: 1px solid rgba(40,122,176,0.55) !important; border-radius: 12px !important;
   box-shadow: inset 0 1px 0 #ffffff, 0 2px 5px rgba(12,62,100,0.22) !important; }
 .message.user .msg-body { background: rgba(234,250,217,0.94) !important; border-color: rgba(84,152,50,0.7) !important; }
-.message .msg-body .quoted { color: #0a6ab0 !important; }
+/* Dialogue and asides stay apart under protan, deutan and tritan vision using only hues already in the theme. */
+.message .msg-body .quoted { color: #1b71bc !important; }
+.message .msg-body em { color: #a05b11 !important; }
+.message .msg-body .quoted em { color: inherit !important; }
 .message .msg-body pre, .message .msg-body code.inline-code {
   background: rgba(219,238,250,0.7) !important; border-color: rgba(120,184,222,0.6) !important;
 }

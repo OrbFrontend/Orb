@@ -2,7 +2,7 @@
    Red fills carry ink text; text-weight red is the deeper --accent so it reads on paper. Static paint only. */
 :root {
   --ink:#2b2221; --ink-2:#3a302e; --ink-rule:#5a4e4b; --paper-on-ink:#d9d1c4; --muted-on-ink:#a99e92;
-  --sig:#ff5442; --sig-hover:#ff7062; --sig-tint:#efcdc3; --quote:#861e12; --narration:#564b47;
+  --sig:#ff5442; --sig-hover:#ff7062; --sig-tint:#efcdc3; --quote:#61370d; --aside:#63626e;
   --msg-paper:#efebe3; --msg-ink:#211918;
   --shadow-hard:3px 3px 0 var(--ink); --shadow-pop:8px 8px 0 var(--sig);
 
@@ -155,7 +155,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   border-color: var(--ink) !important; box-shadow: inset -4px 0 0 var(--sig) !important; }
 .message.user .msg-edit-area textarea { background: var(--bg-elevated) !important; }
 .message .msg-body .quoted { color: var(--quote) !important; }
-.message .msg-body em { color: var(--narration) !important; }
+.message .msg-body em { color: var(--aside) !important; }
 .message .msg-body .quoted em { color: inherit !important; }
 .message .msg-body pre, .message .msg-body code.inline-code, .message .msg-body .code-block-btn {
   background: var(--bg-deep) !important; border: 1px solid var(--border-light) !important; }
