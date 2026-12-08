@@ -253,7 +253,21 @@
   border-radius: 10px; margin-left: 8px; flex-shrink: 0; }
 .phrase-bank-empty { color: var(--text-muted); text-align: center; padding: 30px 20px; font-size: var(--fs-sm); }
 
-/* Suggested: phrases mined from model replies, offered for one-click adding. */
+/* Suggested: phrases mined from model replies, offered for one-click adding. The section's
+   children join the modal's column so the cards scroll in their own pane, which gives up its
+   height before the group list above does; while it is open the list stops at half the view. */
+.phrase-suggest-section { display: contents; }
+.phrase-suggest-section > .modal-heading { flex-shrink: 0; padding-bottom: 0; }
+.phrase-suggest-toggle { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 0 5px; border: 0;
+  background: none; color: inherit; font: inherit; letter-spacing: inherit; text-transform: inherit; cursor: pointer; }
+.phrase-suggest-toggle:hover { color: var(--text-primary); }
+.phrase-suggest-arrow { --ui-icon-size: 10px; --ui-icon-stroke: 2.6; display: grid; place-items: center;
+  transition: transform .15s; }
+.phrase-suggest-toggle[aria-expanded="true"] .phrase-suggest-arrow { transform: rotate(90deg); }
+.phrase-suggest-count { margin-left: auto; color: var(--text-muted); font-weight: 600;
+  font-variant-numeric: tabular-nums; }
+.phrase-suggest-body { flex: 0 1000 auto; min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+.modal:has(.phrase-suggest-body:not([hidden])) .phrase-group-list { max-height: 50vh; }
 .phrase-suggest-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px;
   margin-bottom: 8px; font-size: var(--fs-xs); color: var(--text-muted); }
 .phrase-suggest-item { padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius);

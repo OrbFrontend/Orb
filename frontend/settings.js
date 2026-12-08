@@ -1,7 +1,7 @@
 import { registerActions } from "./actions.js";
 import { api, reloadPage } from "./api.js";
 import { expressionPlaybackEnabled } from "./expression_playback.js";
-import { CLOSE_ICON } from "./icons.js";
+import { CHEVRON_RIGHT_ICON, CLOSE_ICON } from "./icons.js";
 import { closeModal, confirmDelete, setModalDismiss, showModal, showSubConfirmModal } from "./modal.js";
 import { closeUtilityPanel, isUtilityPanelOpen, openUtilityPanel } from "./panels.js";
 import { loadAgentModelConfigs, loadEndpoints, loadJudgeConfig, renderEndpoints } from "./settings_models.js";
@@ -587,7 +587,7 @@ export async function showPhraseBankModal() {
       ${groupRows.length ? groupRows : '<div class="phrase-bank-empty">No phrase groups yet</div>'}
     </div>
 
-    <div id="phrase-suggest-section"></div>
+    <div id="phrase-suggest-section" class="phrase-suggest-section"></div>
   `);
   _loadSuggestions();
 }
@@ -595,8 +595,22 @@ export async function showPhraseBankModal() {
 // -- Suggested: phrases and shapes mined from model replies across every chat --
 
 const SUGGESTION_POLL_MS = 4000;
+const LS_SUGGESTIONS_OPEN = "ar-phrase-suggest-open";
 let _suggestions = new Map();
 let _suggestionLoad = 0;
+
+function _suggestionsOpen() {
+  return localStorage.getItem(LS_SUGGESTIONS_OPEN) !== "0";
+}
+
+function togglePhraseSuggestions(header) {
+  const open = header.getAttribute("aria-expanded") !== "true";
+  header.setAttribute("aria-expanded", String(open));
+  document.getElementById("phrase-suggest-body")?.toggleAttribute("hidden", !open);
+  try {
+    localStorage.setItem(LS_SUGGESTIONS_OPEN, open ? "1" : "0");
+  } catch {}
+}
 
 function _ordinal(n) {
   return ["1st", "2nd", "3rd"][n] || `${n + 1}th`;
@@ -653,13 +667,20 @@ async function _loadSuggestions() {
   // A newer load owns the section, or the modal has closed.
   if (load !== _suggestionLoad || !section) return;
   _suggestions = new Map(data.suggestions.map((s) => [s.id, s]));
+  const open = _suggestionsOpen();
+  const count = data.suggestions.length ? `<span class="phrase-suggest-count">${data.suggestions.length}</span>` : "";
   section.innerHTML = `
-    <div class="modal-heading" role="heading" aria-level="3">Suggested</div>
-    <div class="phrase-suggest-bar">
-      <span>${esc(_suggestionStatus(data))}</span>
-      <button class="btn btn-sm" data-wf-action="phrase-suggestion:refresh"${data.refreshing ? " disabled" : ""}>Find suggestions</button>
+    <div class="modal-heading" role="heading" aria-level="3">
+      <button type="button" class="phrase-suggest-toggle" aria-expanded="${open}" aria-controls="phrase-suggest-body"
+        data-wf-action="phrase-suggestion:toggle"><span class="phrase-suggest-arrow">${CHEVRON_RIGHT_ICON}</span>Suggested${count}</button>
     </div>
-    ${data.suggestions.map(_suggestionCard).join("")}`;
+    <div id="phrase-suggest-body" class="phrase-suggest-body"${open ? "" : " hidden"}>
+      <div class="phrase-suggest-bar">
+        <span>${esc(_suggestionStatus(data))}</span>
+        <button class="btn btn-sm" data-wf-action="phrase-suggestion:refresh"${data.refreshing ? " disabled" : ""}>Find suggestions</button>
+      </div>
+      ${data.suggestions.map(_suggestionCard).join("")}
+    </div>`;
   if (data.refreshing) setTimeout(() => load === _suggestionLoad && _loadSuggestions(), SUGGESTION_POLL_MS);
 }
 
@@ -1044,6 +1065,7 @@ registerActions("settings", {
 });
 
 registerActions("phrase-suggestion", {
+  toggle: (el) => togglePhraseSuggestions(el),
   refresh: (el) => refreshPhraseSuggestions(el),
   add: (el) => addPhraseSuggestion(el),
   dismiss: (el) => dismissPhraseSuggestion(el),
