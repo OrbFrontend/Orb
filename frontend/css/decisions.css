@@ -95,7 +95,7 @@
   text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); }
 .ifrag-strict:has(:checked) { color: var(--text-primary); }
 .ifrag-strict:has(:disabled) { opacity: .45; cursor: default; }
-.ifrag-gate-meaning { color: var(--text-secondary); }
+.ifrag-gates .ifrag-gates-summary { margin: 12px 0 0; }
 .ifrag-gate .field-hint { margin: 6px 0 0; }
 .ifrag-gate .field-warning { margin-top: 6px; }
 /* Wide enough for its "No limit" placeholder beside the spinner, at every width. */

@@ -414,16 +414,64 @@ function _judgeKnownUnconfigured() {
 function _repaintGateNote() {
   const note = document.getElementById("interactive-frag-gate-note");
   if (note) note.style.display = _judgeKnownUnconfigured() ? "" : "none";
+  _repaintGateSummary();
 }
+
+// What the condition means, from the server's check: null until a new form's first answer, "" when it could not say.
+let _conditionMeaning = null;
+
+/** The gates as they are set, said as what will happen: when the fragment runs and when a
+ * strict fragment edits again. Mirrors the backend's gate order and retry rules. */
+function _gateSummary({ gated, condition, meaning, question, judgeReady, strictCondition, strictJudge }) {
+  const holds = meaning || "the condition holds";
+  const judge = gated && !!question && judgeReady;
+  const reJudge = judge && strictJudge;
+  let when = "Runs on every reply";
+  if (condition && judge) when = `Runs when ${holds} and then the Judge says yes`;
+  else if (condition) when = `Runs when ${holds}`;
+  else if (judge) when = "Runs when the Judge says yes";
+  if (gated && ((condition && strictCondition) || reJudge)) {
+    const stop = condition && reJudge ? "either gate fails" : reJudge ? "the Judge says no" : "the condition fails";
+    when += `, and keeps editing until ${stop}`;
+  }
+  return `${when}.`;
+}
+
+function _repaintGateSummary() {
+  const el = document.getElementById("interactive-frag-gates-summary");
+  if (!el) return;
+  const value = (id) => document.getElementById(id)?.value.trim() || "";
+  const checked = (id) => !!document.getElementById(id)?.checked;
+  const condition = value("interactive-frag-condition");
+  const problem = document.getElementById("interactive-frag-condition-error")?.style.display !== "none";
+  // An unchecked or broken condition has nothing to say yet; its error says the rest.
+  if (condition && (_conditionMeaning === null || problem)) {
+    el.style.display = "none";
+    return;
+  }
+  el.textContent = _gateSummary({
+    gated: GATED_FIELD_TYPES.has(value("interactive-frag-type")),
+    condition,
+    meaning: _conditionMeaning,
+    question: value("interactive-frag-gate"),
+    judgeReady: !_judgeKnownUnconfigured(),
+    strictCondition: checked("interactive-frag-condition-strict"),
+    strictJudge: checked("interactive-frag-gate-strict"),
+  });
+  el.style.display = "";
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.closest?.("#interactive-frag-gates")) _repaintGateSummary();
+});
 
 // History only matters once there is a question to ask.
 function _syncGateHistory() {
   const asked = !!document.getElementById("interactive-frag-gate")?.value.trim();
-  for (const id of ["interactive-frag-gate-history", "interactive-frag-gate-history-hint"]) {
-    const el = document.getElementById(id);
-    if (el) el.style.display = asked ? "" : "none";
-  }
+  const history = document.getElementById("interactive-frag-gate-history");
+  if (history) history.style.display = asked ? "" : "none";
   _syncStrict("interactive-frag-gate-strict", "interactive-frag-gate");
+  _repaintGateSummary();
 }
 
 document.addEventListener("input", (e) => {
@@ -456,8 +504,6 @@ function _conditionRowHtml(d) {
       </div>
       <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
-      <div class="field-hint">An exact rule the reply or chat history must meet. Leave empty to skip this check.</div>
-      <div class="field-hint ifrag-gate-meaning" id="interactive-frag-condition-meaning" style="display:none"></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
 }
@@ -467,10 +513,8 @@ function _setConditionProblem(problem, meaning = "") {
   if (!el) return;
   el.textContent = problem;
   el.style.display = problem ? "" : "none";
-  const said = document.getElementById("interactive-frag-condition-meaning");
-  if (!said) return;
-  said.textContent = meaning ? `Runs when ${meaning}.` : "";
-  said.style.display = meaning ? "" : "none";
+  _conditionMeaning = meaning;
+  _repaintGateSummary();
 }
 
 // Live check: the server's own validator, so the form and the save agree. A newer keystroke drops an older answer.
@@ -498,9 +542,8 @@ function _checkConditionSoon(input) {
       const { problem, meaning } = await _conditionCheck(input, script);
       if (seq === _conditionCheckSeq && input.isConnected) _setConditionProblem(problem, meaning);
     } catch (_e) {
-      // Unreachable server: the save still checks it. The meaning was of an older script, so it goes.
-      const said = document.getElementById("interactive-frag-condition-meaning");
-      if (seq === _conditionCheckSeq && said) said.style.display = "none";
+      // Unreachable server: the save still checks it. The meaning was of an older script, so the summary says less.
+      if (seq === _conditionCheckSeq) _setConditionProblem("", "");
     }
   }, 300);
 }
@@ -688,19 +731,21 @@ function _gateRowHtml(d) {
         ${_strictToggleHtml("interactive-frag-gate-strict", d.gate_question_strict, "Judge gate", true, !!(d.gate_question || "").trim())}
       </div>
       <textarea id="interactive-frag-gate" class="autosize" style="--rows:2" data-gate-question placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
-      <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft. Leave empty to skip this check.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History is how many earlier replies it also sees.</span></div>
       <div class="field-warning" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
-        No Judge endpoint is configured, so this fragment runs every turn.
+        No Judge endpoint is configured, so the Judge question is skipped.
       </div>
     </div>`;
 }
 
 // Both gates of an Editor fragment, grouped under one heading.
+// A new form's summary waits for its condition's first check; one without a condition is filled in when it opens.
 function _gatesSectionHtml(d) {
+  _conditionMeaning = null;
   return `<div class="ifrag-gates" id="interactive-frag-gates" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="frag-divider">When it runs</div>
       ${_conditionRowHtml(d)}
       ${_gateRowHtml(d)}
+      <div class="field-hint ifrag-gates-summary" id="interactive-frag-gates-summary" style="display:none"></div>
     </div>`;
 }
 
