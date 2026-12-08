@@ -9,7 +9,7 @@ LLM Roleplaying and Creative Writing have a low floor and a high ceiling. Common
 
 ## Solution Overview
 
-A **Director** sits intercepts each user message, runs a short analytical pass to "read the room," then dynamically assembles prompt directives that shape the **Writer** model's writing before the actual roleplay generation happens.
+A **Director** intercepts each user message, runs a short analytical pass to "read the room," then dynamically assembles prompt directives that shape the **Writer** model's writing before the actual roleplay generation happens.
 
 A jev-style **Judge** quickly and deterministically answers a question or a decision based on the context. It can drive and support the Director.
 
