@@ -90,7 +90,7 @@ async def test_set_chat_world_sets_an_explicit_state_keeps_other_choices_and_rep
         set_world.arguments.model_validate({"world_id": library["world"], "attached": "toggle"})
     # In document mode a chat must be named.
     document = await _tools(mode="document", document_id=library["document"])
-    with pytest.raises(ToolFailure, match="No chat is in view"):
+    with pytest.raises(ToolFailure, match="This call sent no conversation_id, and no chat is in view"):
         await document["set_chat_world"].run(document["set_chat_world"].arguments(world_id=library["world"], attached=True))
 
 

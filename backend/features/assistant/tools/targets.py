@@ -49,11 +49,11 @@ CHARACTER_LIST_FIELDS: tuple[CharacterListField, ...] = get_args(CharacterListFi
 
 
 def chat_field() -> Any:
-    return Field(default="", max_length=ID_CHARS, description="Empty: the chat in view.")
+    return Field(default="", max_length=ID_CHARS, description="Empty: the chat in view; else from query_library.")
 
 
 def character_field() -> Any:
-    return Field(default="", max_length=ID_CHARS, description="Empty: the character in view.")
+    return Field(default="", max_length=ID_CHARS, description="Empty: the character in view; else from query_library.")
 
 
 def document_field() -> Any:
@@ -70,6 +70,14 @@ def entry_field() -> Any:
 
 def fragment_field() -> Any:
     return Field(min_length=1, max_length=ID_CHARS, description="The fragment, from list_fragments.")
+
+
+def unnamed(argument: str, absent: str, source: str) -> ToolFailure:
+    """A call that left *argument* empty where the view has nothing to stand in for it: *absent* says what the view lacks.
+
+    It says the call sent none, so the model looks at its own arguments instead of believing it named one.
+    """
+    return ToolFailure(f"This call sent no {argument}, and {absent}. Put {argument} in the arguments; {source}.")
 
 
 def open_in_view(conv: ConversationRow, view: ViewContext) -> None:
@@ -110,7 +118,7 @@ def chat_id(conversation_id: str, view: ViewContext) -> str:
     """The chat a tool names, else the one in view."""
     cid = conversation_id or view.conversation_id
     if not cid:
-        raise ToolFailure("No chat is in view. Name a conversation_id; query_library can find one.")
+        raise unnamed("conversation_id", "no chat is in view", "query_library shows the ids")
     return cid
 
 
@@ -151,7 +159,7 @@ async def document_of(document_id: str, view: ViewContext) -> DocumentRow:
     """The document a tool names, else the one in view, as it is saved."""
     document_id = document_id or view.document_id or ""
     if not document_id:
-        raise ToolFailure("No document is in view. Name a document_id; query_library shows the ids.")
+        raise unnamed("document_id", "no document is in view", "query_library shows the ids")
     document = await get_document(document_id)
     if document is None:
         raise ToolFailure(f"No document has the id {document_id}. query_library shows the ids.")
@@ -162,7 +170,7 @@ async def world_of(world_id: str, view: ViewContext) -> WorldRow:
     """The world a tool names, else the one open in the lorebook drawer."""
     wid = world_id or view.world_id
     if not wid:
-        raise ToolFailure("No world is open in the lorebook. Name a world_id; query_library shows the ids.")
+        raise unnamed("world_id", "no world is open in the lorebook", "query_library shows the ids")
     world = await get_world(wid)
     if world is None:
         raise ToolFailure(f"No world has the id {wid}. query_library shows the ids.")
@@ -175,7 +183,7 @@ async def entry_of(world_id: str, entry_id: int, view: ViewContext) -> tuple[Wor
     An entry named without a world is found in its own world; a world named with it must be that one.
     """
     if not entry_id and not view.entry_id:
-        raise ToolFailure("No lore entry is selected in the lorebook. Name an entry_id; list_lore_entries shows the ids.")
+        raise unnamed("entry_id", "no lore entry is selected in the lorebook", "list_lore_entries shows the ids")
     eid = entry_id or view.entry_id
     entry = await get_lorebook_entry(eid) if eid else None
     if entry is None:
@@ -227,9 +235,9 @@ async def character_of(character_id: str, view: ViewContext) -> CharacterCardRow
     if not card_id and view.group and view.conversation_id:
         conv = await get_conversation(view.conversation_id)
         cast = await cast_of(conv) if conv else []
-        raise ToolFailure(f"This is a group chat. Name one character_id from its cast: {json.dumps(cast)}")
+        raise unnamed("character_id", "the chat in view is a group chat", f"one from its cast: {json.dumps(cast)}")
     if not card_id:
-        raise ToolFailure("No character is in view. Name a character_id; query_library can find one.")
+        raise unnamed("character_id", "no character is in view", "query_library shows the ids")
     card = await get_character_card(card_id)
     if card is None:
         raise ToolFailure(f"No character has the id {card_id}. query_library shows the ids.")
