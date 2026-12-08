@@ -300,7 +300,7 @@ throughout.
 | Class | Tools | Behaviour |
 |---|---|---|
 | read | `read_context`, `read_character`, `query_library`, `read_skill`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
-| write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_active_persona`, `add_banned_phrase`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
+| write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_active_persona`, `add_banned_phrase`, `add_banned_pattern`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
 | confirm | `edit_character`, `edit_lore_entry`, `edit_persona`, `edit_message`, `edit_document`, `edit_mood_fragment`, `edit_interactive_fragment`, `edit_prompt_block`, `delete_character`, `delete_chat`, `delete_message`, `delete_world`, `delete_lore_entry`, `delete_banned_phrase`, `delete_prompt_block` | Stores a proposal and carries on; the user's Apply commits it after the run. |
 | handoff | `regenerate_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
 
@@ -318,7 +318,7 @@ switching one off removes a whole subject:
 | Worlds and lore (`lore`) | `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
 | Fragments (`fragments`) | The fragment reads, creates, setters and edits |
 | Prompt layout (`layout`) | `list_prompt_blocks`, `read_prompt_block`, `create_prompt_block`, `set_prompt_block`, `edit_prompt_block`, `delete_prompt_block` |
-| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `add_banned_phrase`, `delete_banned_phrase` |
+| Settings and phrase bank (`settings`) | `read_settings`, `set_pipeline_toggle`, `add_banned_phrase`, `add_banned_pattern`, `delete_banned_phrase` |
 | Documents (`documents`) | `read_document`, `create_document`, `edit_document` |
 | Images and speech (`media`) | `list_image_styles`, `view_image`, `create_image`, `illustrate_reply`, `generate_speech` |
 | Web (`web`) | `search_web`, `read_web_page` |
@@ -501,7 +501,12 @@ optional flag's schema is a plain `boolean` that is not required; a strict-schem
 with the entry's Selective flag, as the drawer does, so they always count or are
 cleared together; `add_banned_phrase` adds a literal group and does
 not add a phrase the bank already holds, and both results say when the switch
-that applies them is off.
+that applies them is off. `add_banned_pattern` adds a regex group through the
+route's own check, refuses a pattern that matches empty text or more than a
+quarter of a sample of plain prose run through the detector
+(`regex_breadth_problem`), and does not add a pattern the bank already holds; it
+reports the switch as `add_banned_phrase` does. Nothing bounds a pattern's
+backtracking, here or in the detector.
 
 A fragment create derives its id from the label, numbered past any id taken
 and, for an interactive fragment, past the reserved ids, and puts an

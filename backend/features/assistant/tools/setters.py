@@ -1,5 +1,5 @@
 """The assistant's setters: a lore entry's switches and keywords, a world's name and flags, the active persona, and the
-phrase bank.
+phrase bank's phrases and patterns.
 
 Each goes through its resource's own schema and writer and writes only what differs from what is stored. A setter names the
 state wanted, never a flip, so all but the phrase bank may run again and change nothing.
@@ -7,11 +7,13 @@ state wanted, never a flip, so all but the phrase bank may run again and change 
 
 from __future__ import annotations
 
+import asyncio
 import json
 from typing import Annotated, Any
 
 from pydantic import Field, StringConstraints, field_validator
 
+from ....analysis import regex_breadth_problem
 from ....database import (
     add_phrase_group,
     get_phrase_bank_rows,
@@ -30,6 +32,7 @@ _KEYWORD_CHARS = 100
 _KEYWORDS = 20
 _PHRASE_CHARS = 200
 _VARIANTS = 10
+_PATTERN_CHARS = 300
 
 # A flag a setter may leave as it is (None), turn on or turn off.
 Switch = bool | None
@@ -94,6 +97,35 @@ class _PhraseAdd(ToolArguments):
     )
 
     _blank = field_validator("phrase", "variants")(not_blank)
+
+
+class _PatternAdd(ToolArguments):
+    pattern: str = Field(
+        min_length=1,
+        max_length=_PATTERN_CHARS,
+        description="A Python regular expression, matched case-insensitively within each sentence of a reply.",
+    )
+
+    _blank = field_validator("pattern")(not_blank)
+
+
+async def _bank_added(group_id: int, label: str, host: AssistantHost) -> ToolOutput:
+    """The result of adding group *group_id*, noting when the switch that applies the phrase bank is off."""
+    switches = switch_summary(await get_settings(), host)
+    auditor = switches["output_auditor"]
+    check = switches["editor_audit_checks"].get("banned_phrases")
+    data: dict[str, Any] = {"added": True, "group_id": group_id}
+    if auditor is not True or check is False:
+        data["note"] = (
+            "The phrase bank is applied by the Output Auditor's banned-phrases check, which is not in effect now. "
+            "Tell the user; turn it on only if they ask."
+        )
+    return ToolOutput(
+        data,
+        f"Added {label} to the phrase bank.",
+        {"group_id": group_id},
+        committed=({"kind": "phrase_bank", "group_id": group_id},),
+    )
 
 
 def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[AssistantTool]:
@@ -238,21 +270,34 @@ def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
             data = {"added": False, "already_in_bank": already, "group_id": known[already[0].casefold()]}
             return ToolOutput(data, f"The phrase bank already has {json.dumps(already[0], ensure_ascii=False)}; nothing added.")
         group_id = await add_phrase_group(variants)
-        switches = switch_summary(await get_settings(), host)
-        auditor = switches["output_auditor"]
-        check = switches["editor_audit_checks"].get("banned_phrases")
-        data: dict[str, Any] = {"added": True, "group_id": group_id}
-        if auditor is not True or check is False:
-            data["note"] = (
-                "The phrase bank is applied by the Output Auditor's banned-phrases check, which is not in effect now. "
-                "Tell the user; turn it on only if they ask."
-            )
-        return ToolOutput(
-            data,
-            f"Added {json.dumps(variants[0], ensure_ascii=False)} to the phrase bank"
-            + (f" with {len(variants) - 1} variants." if len(variants) > 1 else "."),
-            {"group_id": group_id},
-            committed=({"kind": "phrase_bank", "group_id": group_id},),
+        label = json.dumps(variants[0], ensure_ascii=False)
+        return await _bank_added(group_id, label + (f" with {len(variants) - 1} variants" if len(variants) > 1 else ""), host)
+
+    @tools.add(
+        "write",
+        _PatternAdd,
+        "Add a regular expression to the phrase bank, for a family of wordings a list of phrases cannot cover; the Output "
+        "Auditor removes what it matches from replies. Use add_banned_phrase for plain phrases. A pattern that would catch "
+        "ordinary prose is refused, and one already in the bank is not added again.",
+    )
+    async def add_banned_pattern(args: _PatternAdd) -> ToolOutput:
+        try:
+            pattern = host.regex_phrase(args.pattern)
+        except HostRefusal as exc:
+            raise ToolFailure(f"{exc} Nothing was added.") from None
+        # Off the event loop: the probe runs the pattern as the detector would, backtracking and all.
+        problem = await asyncio.to_thread(regex_breadth_problem, pattern)
+        if problem:
+            raise ToolFailure(f"The pattern is too broad: {problem}. Narrow it to the wording meant. Nothing was added.")
+        known = next(
+            (row["id"] for row in await get_phrase_bank_rows() if row["kind"] == "regex" and row["pattern"] == pattern), None
         )
+        if known is not None:
+            data = {"added": False, "group_id": known}
+            return ToolOutput(
+                data, f"The phrase bank already has the pattern {json.dumps(pattern, ensure_ascii=False)}; nothing added."
+            )
+        group_id = await add_phrase_group([], "regex", pattern)
+        return await _bank_added(group_id, f"the pattern {json.dumps(pattern, ensure_ascii=False)}", host)
 
     return tools

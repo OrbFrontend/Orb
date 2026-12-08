@@ -208,3 +208,32 @@ def detect_cliches(text: str, phrase_bank: list[PhraseGroup], threshold: float =
         total_sentences=len(sentences),
         flagged_count=len(flagged),
     )
+
+
+# Ordinary prose with no stock phrasing, in the shapes replies take: narration, dialogue, first and second person.
+_PLAIN_PROSE = (
+    "She set her cup down and looked out at the rain. "
+    '"We leave at dawn," he said quietly. '
+    "The market was unusually quiet for a Tuesday. "
+    "I counted the coins twice before paying. "
+    "You hear the door open slowly behind you. "
+    "Mara folded the map and tucked it into her coat. "
+    '"Is the bridge still out?" '
+    "The dog trotted ahead, nose low to the ground. "
+    "Nobody answered his second knock. "
+    "They ate bread and cheese by the fire. "
+    "The letter in her hand was dated three weeks ago. "
+    "He laughed briefly and shook his head."
+)
+# The most of that prose a phrase-bank regex may catch before it counts as too broad to use.
+_BROAD_SHARE = 0.25
+
+
+def regex_breadth_problem(pattern: str) -> str | None:
+    """Why a compiling phrase-bank regex would catch ordinary prose rather than a phrase, or None when it would not."""
+    if re.compile(pattern, re.IGNORECASE).search("") is not None:
+        return "it matches empty text, so it can match anywhere"
+    result = detect_cliches(_PLAIN_PROSE, [{"kind": "regex", "pattern": pattern}])
+    if result.flagged_count > result.total_sentences * _BROAD_SHARE:
+        return f"it matches {result.flagged_count} of {result.total_sentences} sentences of ordinary prose"
+    return None

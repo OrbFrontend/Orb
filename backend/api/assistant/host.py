@@ -109,6 +109,13 @@ class ApiHost:
             raise HostRefusal(str(exc.detail)) from None
         return phrases
 
+    def regex_phrase(self, pattern: str) -> str:
+        try:
+            _, stored = deps.validate_phrase_group("regex", [], pattern)
+        except HTTPException as exc:
+            raise HostRefusal(str(exc.detail)) from None
+        return stored
+
     def checked_fragment_write(self, payload: dict[str, Any], existing: Mapping[str, Any] | None = None) -> dict[str, Any]:
         try:
             return checked_interactive_write(payload, existing)

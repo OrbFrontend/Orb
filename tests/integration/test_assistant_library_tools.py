@@ -84,6 +84,18 @@ async def test_world_and_phrase_bank_setters_write_only_what_differs(client, lib
     assert repeat.data["added"] is False and repeat.committed == ()
     assert len(await client.get_json("/api/phrase-bank")) == len(bank)
 
+    pattern = tools["add_banned_pattern"]
+    rx = r"\bshivers? (?:ran|went) down\b"
+    made = await pattern.run(pattern.arguments(pattern=rx))
+    assert made.data["added"] is True
+    rows = {row["id"]: row for row in await client.get_json("/api/phrase-bank")}
+    assert (rows[made.ids["group_id"]]["kind"], rows[made.ids["group_id"]]["pattern"]) == ("regex", rx)
+    assert (await pattern.run(pattern.arguments(pattern=rx))).committed == ()
+    for bad, problem in ((r"\bthe\b", "too broad"), (r"(?:shiver)?", "empty text"), ("(unclosed", "Invalid regular")):
+        with pytest.raises(ToolFailure, match=problem):
+            await pattern.run(pattern.arguments(pattern=bad))
+    assert len(await client.get_json("/api/phrase-bank")) == len(rows)
+
 
 async def test_a_started_chat_comes_from_the_route_writer_and_set_chat_writes_its_title_and_persona(client, library, db):
     await client.put_checked(f"/api/characters/{library['card']}", json={"first_mes": "Mara looks up."})

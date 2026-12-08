@@ -71,6 +71,10 @@ class Writes(Protocol):
         """A literal phrase group's variants as the phrase bank stores them; :class:`HostRefusal` when none is usable."""
         ...
 
+    def regex_phrase(self, pattern: str) -> str:
+        """A regex phrase group's pattern as the phrase bank stores it; :class:`HostRefusal` when it does not compile."""
+        ...
+
     def checked_fragment_write(self, payload: dict[str, Any], existing: Mapping[str, Any] | None = None) -> dict[str, Any]:
         """An interactive fragment write kept to its type's settings; :class:`HostRefusal` naming a decision's problems."""
         ...
