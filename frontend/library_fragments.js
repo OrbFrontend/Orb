@@ -73,10 +73,10 @@ function _moodFragFormHtml(d, lockId) {
     <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(tells the Director when to activate)</span></label>
       <input id="frag-desc" value="${escAttr(d.description)}" placeholder="The scene is finalizing and deserves a spontaneous haiku."></div>
     <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into the writer context when this mood is active)</span></label>
-      <textarea id="frag-text" rows="4" placeholder="Write the reply like a haiku, strictly following haiku format (5-7-5).">${esc(d.prompt_text)}</textarea></div>
+      <textarea id="frag-text" class="autosize" style="--rows:4" placeholder="Write the reply like a haiku, strictly following haiku format (5-7-5).">${esc(d.prompt_text)}</textarea></div>
     <div class="field">
       <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected if this fragment is removed next turn)</span></label>
-      <textarea id="frag-neg" rows="3" placeholder="Stop writing like it's a haiku.">${esc(d.negative_prompt || "")}</textarea>
+      <textarea id="frag-neg" class="autosize" style="--rows:3" placeholder="Stop writing like it's a haiku.">${esc(d.negative_prompt || "")}</textarea>
     </div>
     <div class="field-row">
       <div class="field"><label>Cooldown (turns)</label>
@@ -687,7 +687,7 @@ function _gateRowHtml(d) {
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}"></span>
         ${_strictToggleHtml("interactive-frag-gate-strict", d.gate_question_strict, "Judge gate", true, !!(d.gate_question || "").trim())}
       </div>
-      <textarea id="interactive-frag-gate" data-gate-question rows="2" placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
+      <textarea id="interactive-frag-gate" class="autosize" style="--rows:2" data-gate-question placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
       <div class="field-hint">Runs only when the Judge answers yes. It sees the user's message and the draft. Leave empty to skip this check.<span id="interactive-frag-gate-history-hint" style="${hidden}"> History is how many earlier replies it also sees.</span></div>
       <div class="field-warning" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
         No Judge endpoint is configured, so this fragment runs every turn.
@@ -870,7 +870,7 @@ function _interactiveFragFormHtml(d, lockId) {
     ${_stateSectionHtml(d)}
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
       <label>Description <span id="interactive-frag-desc-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
-      <textarea id="interactive-frag-desc" rows="4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
+      <textarea id="interactive-frag-desc" class="autosize" style="--rows:4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
     ${_gatesSectionHtml(d)}
     <div class="field-row" id="interactive-frag-required-row" style="${_requiredApplies(d.field_type, d.state_mode, d.state_update) ? "" : "display:none"}">
       <div class="field" style="align-self:flex-end;padding-bottom:4px">

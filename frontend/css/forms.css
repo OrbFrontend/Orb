@@ -68,6 +68,9 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 }
 /* Top-aligned, so an inline textarea leaves no descender gap below it and fields stack at their margins. */
 textarea { resize: vertical; min-height: 60px; unicode-bidi: plaintext; vertical-align: top; }
+/* Grows with its text from --rows lines (plus padding and border), then scrolls past a third of the screen. */
+textarea.autosize { field-sizing: content; min-height: calc(var(--rows, 3) * 1lh + 16px);
+  max-height: calc(var(--app-full-height, 100vh) / 3); }
 label { display: block; font-size: var(--fs-xs); font-weight: 500; color: var(--text-secondary); margin-bottom: 4px;
   text-transform: uppercase; letter-spacing: .5px; }
 

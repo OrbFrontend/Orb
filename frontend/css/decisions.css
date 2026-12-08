@@ -90,7 +90,6 @@
 .ifrag-gate-history { display: flex; align-items: center; gap: 6px; }
 .ifrag-gate-history > label { margin: 0; }
 .ifrag-gate-history > input { width: 64px; padding-block: 2px; }
-.ifrag-gate textarea { min-height: 0; }
 /* Centred on the head line like the title beside it, and lettered like a field label. */
 .ifrag-strict { align-self: center; margin: 0; gap: 6px; font-size: var(--fs-xs); font-weight: 500; line-height: 1;
   text-transform: uppercase; letter-spacing: .5px; color: var(--text-secondary); }
