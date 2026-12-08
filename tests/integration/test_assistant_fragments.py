@@ -63,8 +63,8 @@ async def test_a_mood_is_created_set_edited_and_deleted(client, db):
     with pytest.raises(ToolFailure, match="cannot be left empty"):
         await _propose(tools, "edit_mood_fragment", fragment_id="terse", field="label", text=" ")
 
-    # With the Director off the mood would do nothing; the result says so, and switches nothing.
-    await _write(tools, "set_pipeline_toggle", toggle="director", enabled=False)
+    # With Pre-Writer Fragments off the mood would do nothing; the result says so, and switches nothing.
+    await _write(tools, "set_pipeline_toggle", toggle="pre_writer", enabled=False)
     quiet = await _write(tools, "create_mood_fragment", **{**terse, "label": "Quiet"})
     assert "note" in quiet.data and quiet.committed == ({"kind": "mood_fragment", "fragment_id": "quiet"},)
     assert "note" not in (await _write(tools, "create_mood_fragment", **{**terse, "label": "Off", "enabled": False})).data

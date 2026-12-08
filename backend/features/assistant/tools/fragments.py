@@ -291,19 +291,28 @@ def mood_projection(row: MoodFragmentRow, cap: int, *, listing: bool = False) ->
     return data
 
 
-async def effect_note(field_type: str, settings: Settings, host: AssistantHost) -> str:
-    """What keeps a fragment of *field_type* (``mood`` for a mood) from taking effect now, or nothing."""
+async def effect_note(field_type: str, settings: Settings, host: AssistantHost, *, state_update: str = "") -> str:
+    """What keeps a fragment of *field_type* (``mood`` for a mood) from taking effect now, or nothing.
+
+    A state fragment's switch follows its *state_update*; without one, only the Agent is named.
+    """
     switches = switch_summary(settings, host)
     if field_type == DECISION_FIELD_TYPE:
         if not await host.judge_configured(settings):
             return "No Judge endpoint is set (Endpoints, Judge), so decisions are skipped until one is. Tell the user."
-        needs, switch = "", ""
+        needs, switch = "Decisions run under Pre-Writer Fragments", "pre_writer"
     elif field_type in ("mood", "string", "array"):
-        needs, switch = "The Director chooses moods and fills scene fields", "director"
-    elif field_type in REPLY_EDIT_FIELD_TYPES:
-        needs, switch = "The Editor runs recasts and rewrites", "editor"
+        needs, switch = "The Director chooses moods and fills scene fields under Pre-Writer Fragments", "pre_writer"
+    elif field_type in (*REPLY_EDIT_FIELD_TYPES, "feedback"):
+        needs, switch = "The Editor runs feedback, recasts and rewrites under Post-Writer Fragments", "post_writer"
+    elif state_update == "manual":
+        return ""
+    elif state_update == "before_writer":
+        needs, switch = "State set before the Writer updates under Pre-Writer Fragments", "pre_writer"
+    elif state_update == "after_reply":
+        needs, switch = "State updated after the reply updates under Post-Writer Fragments", "post_writer"
     else:
-        needs, switch = "The Agent runs state updates and feedback", "agent"
+        needs, switch = "The Agent runs state updates", "agent"
     if not switch or (state := switches[switch]) is True:
         return ""
     if isinstance(state, dict):
@@ -518,9 +527,10 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
     """The fragment creates and setters, in their stable order."""
     tools = ToolSet()
 
-    async def noted(data: dict[str, Any], field_type: str, enabled: object) -> dict[str, Any]:
+    async def noted(data: dict[str, Any], field_type: str, enabled: object, state_update: str | None = None) -> dict[str, Any]:
         """*data* with what keeps an enabled fragment from taking effect now, if anything does."""
-        note = await effect_note(field_type, await get_settings(), host) if enabled else ""
+        settings = await get_settings()
+        note = await effect_note(field_type, settings, host, state_update=state_update or "") if enabled else ""
         return {**data, "note": note} if note else data
 
     async def stage_place(row: InteractiveFragmentRow) -> int:
@@ -542,7 +552,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             raise ToolFailure("The fragment was not created.")
         ids = {"fragment_id": row["id"]}
         placed = {"stage": fragment_stage(row["field_type"]), "position": await stage_place(row)}
-        data = await noted({"created": True, **ids, **placed}, row["field_type"], row["enabled"])
+        data = await noted({"created": True, **ids, **placed}, row["field_type"], row["enabled"], row["state_update"])
         kind = FIELD_TYPE_NAMES.get(row["field_type"], row["field_type"])
         summary = f"Created {kind} fragment {quoted(row['label'])}."
         return ToolOutput(data, summary, ids, committed=({"kind": "interactive_fragment", **ids},))
@@ -793,7 +803,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         label, ids = f"interactive fragment {quoted(row['label'])}", {"fragment_id": row["id"]}
         if not changes and not moved:
             return ToolOutput(data, f"The {label} already had that; nothing changed.", ids)
-        data = await noted(data, after["field_type"], after["enabled"])
+        data = await noted(data, after["field_type"], after["enabled"], after["state_update"])
         said = _said({**changes, **({"position": data["fragment"]["position"]} if moved else {})})
         return ToolOutput(data, f"Set the {label}: {said}.", ids, committed=({"kind": "interactive_fragment", **ids},))
 

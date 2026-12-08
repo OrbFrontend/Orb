@@ -39,11 +39,6 @@ from .subject_repeats import repeat_scores
 logger = logging.getLogger(__name__)
 
 
-def reply_edits_active(reply_edit_fragments: Sequence[Mapping[str, Any]], settings: Settings, *, agent_on: bool) -> bool:
-    """Return whether fragment-defined Editor work should run this turn: the Agent and the Editor on, and a fragment enabled."""
-    return agent_on and bool(settings.get("editor_reply_edits_enabled", 1)) and bool(reply_edit_fragments)
-
-
 def apply_find_replace_patches(draft: str, patches: object, *, label: str = "", narration_only: bool = False) -> str:
     """Apply valid exact patches sequentially, skipping every unsafe entry.
 

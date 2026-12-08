@@ -345,7 +345,7 @@ async def test_character_and_settings_projections_leave_out_everything_not_allow
     assert SECRET not in encoded and "endpoint" not in encoded and "model" not in encoded
     assert summary["switches"]["agent"] is False
     assert summary["switches"]["agentic_lorebook"] == {"stored": True, "effective": False}
-    assert summary["switches"]["director"] == {"stored": True, "effective": False}
+    assert summary["switches"]["pre_writer"] == {"stored": True, "effective": False}
     assert set(summary["samplers"]) == {"writer", "agent"} and "temperature" in summary["samplers"]["writer"]
     # The SQL views are allowlists too: no credential column, and nothing from the endpoints table.
     columns = {column for view in ASSISTANT_VIEWS.values() for column in view}
@@ -603,12 +603,12 @@ async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_s
 
     # On under a master switch that is off: stored on, reported as having no effect, and the master left alone.
     await client.put_checked("/api/settings", json={"enable_agent": False})
-    output = await toggle.run(toggle.arguments.model_validate({"toggle": "director", "enabled": True}))
-    assert output.data["switches"]["director"] == {"stored": True, "effective": False}
+    output = await toggle.run(toggle.arguments.model_validate({"toggle": "pre_writer", "enabled": True}))
+    assert output.data["switches"]["pre_writer"] == {"stored": True, "effective": False}
     assert "Agent" in output.data["note_gates"] and "no effect" in output.summary
     assert (await get_settings())["enable_agent"] == 0
 
-    for bad in ({"toggle": "director"}, {"toggle": "director", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):
+    for bad in ({"toggle": "pre_writer"}, {"toggle": "pre_writer", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):
         with pytest.raises(ValidationError):
             toggle.arguments.model_validate(bad)
     assert "flip" not in json.dumps(toggle.parameters) and "output_auditor" in toggle.parameters["properties"]["toggle"]["enum"]

@@ -23,6 +23,7 @@ from .orchestrator import open_turn_state, run_director_stage, run_pipeline, sta
 from .passes.director import DirectorJudge, cooldown
 from .passes.judge import (
     CLOSING,
+    JudgePlan,
     JudgePoint,
     JudgeResult,
     JudgeTurn,
@@ -124,9 +125,12 @@ def _judge_turn(
     current_request: str,
     macros: Macros,
     anchor_message_id: int | None,
-    director_runs: bool,
+    pre_writer_on: bool,
 ) -> JudgeTurn:
-    """The turn's decisions over one frozen snapshot, before it is split into its Judge points."""
+    """The turn's decisions over one frozen snapshot, before it is split into its Judge points.
+
+    Decisions are Pre-Writer fragments: with that switch off the turn asks none, so it has none to place either.
+    """
     snapshot = build_snapshot(
         history=history,
         current_request=current_request,
@@ -143,13 +147,12 @@ def _judge_turn(
     return JudgeTurn(
         snapshot=snapshot,
         card_snapshots=card_snapshots(snapshot, ctx.cast.members) if ctx.cast.grouped else {},
-        candidates=ctx.decision_candidates,
+        candidates=ctx.decision_candidates if pre_writer_on else (),
         config=ctx.judge_config,
         prior_cooldowns=ctx.director.get("decision_cooldowns") or {},
         replay_records=tuple(ctx.director.get("decision_replay") or ()),
-        invalid=ctx.invalid_decisions,
-        director_runs=director_runs,
-        plan=ctx.judge_plan,
+        invalid=ctx.invalid_decisions if pre_writer_on else (),
+        plan=ctx.judge_plan if pre_writer_on else JudgePlan(),
     )
 
 
@@ -203,8 +206,6 @@ def _director_judge(ctx: PipelineContext, opened: _OpenedTurn) -> DirectorJudge 
     judged again: a Director run over it gets its middle rulings at their places instead.
     """
     turn, opening, macros = opened.judge_turn, opened.judge, opened.setup.macros
-    if not turn.director_runs:
-        return None
     order = list(turn.plan.by_decision)
     previews = opening.questions(turn)
     if not opening.inherited:
@@ -383,6 +384,10 @@ async def _open_turn(
             yield ev
     assert setup is not None
 
+    # The Pre-Writer Fragments switch: the same test the Director stage makes before it runs.
+    pre_writer_on = agent_enabled(settings) and any(
+        setup.merged_enabled_tools.get(name, False) for name in DIRECTOR_LOOP_TOOL_NAMES
+    )
     judge: JudgeResult | None = None
     judge_turn: JudgeTurn | None = None
     async for ev in staged(
@@ -395,11 +400,9 @@ async def _open_turn(
                 current_request=decision_request,
                 macros=setup.macros,
                 anchor_message_id=decision_anchor,
-                # The same test the Director stage makes before it runs.
-                director_runs=agent_enabled(settings)
-                and any(setup.merged_enabled_tools.get(name, False) for name in DIRECTOR_LOOP_TOOL_NAMES),
+                pre_writer_on=pre_writer_on,
             ),
-            committed,
+            committed if pre_writer_on else None,
         ),
     ):
         if isinstance(ev, JudgeTurn):

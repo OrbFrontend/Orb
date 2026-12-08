@@ -11,7 +11,8 @@ The assistant changes some things straight away and asks you before others.
 **Takes effect at once:**
 
 - new characters, personas, worlds, lore entries, documents, fragments, and chats;
-- switches: the Director, Output Auditor, Agentic Lorebook, and workflows;
+- switches: Pre-Writer and Post-Writer Fragments, Output Auditor, Agentic Lorebook,
+  and workflows;
 - a lore entry's switches and keywords, a world's name and flags, a fragment's
   settings and order;
 - the active persona, and a chat's title, locked persona, and worlds;

@@ -163,9 +163,6 @@ class JudgeTurn:
     invalid: tuple[InvalidDecision, ...] = ()
     # Card decisions use the owning member's ``{{char}}`` and ``{{description}}``.
     card_snapshots: Mapping[str, DecisionSnapshot] = field(default_factory=dict)
-    # Whether the Director runs this turn. When it does not, every decision is asked at the opening point, and one whose
-    # outcome only the Director reads, or whose Situation reads its plan, is skipped.
-    director_runs: bool = True
     # Every decision of the turn when this is one of its points: the per-card and per-exchange caps count every point.
     turn_candidates: tuple[DecisionCandidate, ...] | None = None
     # Where each decision sits and is asked, and which point this pass is.
@@ -181,13 +178,11 @@ class JudgeTurn:
 
     def opening(self) -> JudgeTurn:
         """The pass asked ahead of the Director: the invalid decisions, and every decision whose question cannot change
-        before its place (see :class:`JudgePlan`); without a Director, every decision.
+        before its place (see :class:`JudgePlan`).
 
         Every pass keeps the turn's starting cooldowns, so a decision resting this turn rests at every point, and
         :meth:`JudgeResult.followed_by` can join the results.
         """
-        if not self.director_runs:
-            return replace(self, turn_candidates=self.candidates)
         asked = tuple(c for c in self.candidates if self.plan.asked_at(c.definition.fragment_id) == OPENING)
         return replace(self, candidates=asked, turn_candidates=self.candidates, point=OPENING)
 
@@ -197,7 +192,7 @@ class JudgeTurn:
         """The pass asked at later *point*, reading the Director's plan so far and the *state* there when given; None when it
         has nothing to ask."""
         asked = tuple(c for c in self.candidates if self.plan.asked_at(c.definition.fragment_id) == point)
-        if not asked or not self.director_runs:
+        if not asked:
             return None
 
         def seen(snapshot: DecisionSnapshot) -> DecisionSnapshot:
@@ -217,7 +212,7 @@ class JudgeTurn:
     def waiting_questions(self, resting_fields: Collection[str], *, state_may_change: bool) -> dict[str, PlacedQuestion]:
         """Preview pending questions with the same admission checks as the Judge, before the plan and closing state exist."""
         questions: dict[str, PlacedQuestion] = {}
-        if not self.config.configured or not self.director_runs:
+        if not self.config.configured:
             return questions
         running, _ = _eligible(self)
         over = _over_budget(running)
@@ -243,8 +238,8 @@ class JudgeTurn:
         return questions
 
     def place_of(self, definition: DecisionDefinition) -> JudgePoint:
-        """Where *definition* sits in this turn's run; without a Director every decision runs at the opening point."""
-        return self.plan.point_of(definition.fragment_id) if self.director_runs else OPENING
+        """Where *definition* sits in this turn's run."""
+        return self.plan.point_of(definition.fragment_id)
 
     def inject_of(self, definition: DecisionDefinition) -> str:
         """Where *definition*'s outcome goes from its place: after the whole plan only the Writer is left to read it."""
@@ -382,10 +377,6 @@ def _eligible(turn: JudgeTurn) -> tuple[list[DecisionCandidate], list[dict[str, 
         definition = candidate.definition
         if definition.fragment_id in resting:
             reason = SkipReason.RESTING
-        elif not turn.director_runs and (
-            definition.inject == "director" or "scene_guidance" in macros_used(definition.state_template)
-        ):
-            reason = SkipReason.DIRECTOR_OFF
         # Read off the decision's own place, so the caps count the same decisions from every point.
         elif turn.place_of(definition) == CLOSING and definition.inject == "director":
             reason = SkipReason.NO_DIRECTOR_AFTER

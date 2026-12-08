@@ -404,20 +404,22 @@ async def test_inject_routes_the_guidance_to_the_named_pass(client, db, llm_mock
     assert ("Doorway: Alric holds the doorway." in injection) is to_writer
 
 
-async def test_a_director_only_decision_is_not_asked_while_the_director_is_off(client, db, llm_mock, monkeypatch):
-    cid = await _solo_scene(client)
-    await _add_decision(client, decision_inject="director")
-    await client.put("/api/settings", json={"enabled_tools": {"direct_scene": False}})
-    gateway = Gateway(monkeypatch, answers={"outcome": 0.9})
+@pytest.mark.parametrize(
+    "switch", [{"enabled_tools": {"direct_scene": False}}, {"enable_agent": False}], ids=["pre_writer", "agent"]
+)
+async def test_no_decision_is_asked_while_pre_writer_fragments_are_off(client, db, llm_mock, monkeypatch, switch):
+    cid = await _plan_scene(client)
+    gateway = Gateway(monkeypatch, answers={"outcome": 0.9, "strike": 0.9})
+    await _turn(llm_mock, cid, "one", director={"moods": [], "plan": "Kael lunges."})
+    await client.put("/api/settings", json=switch)
 
-    published = _event(await _turn(llm_mock, cid, "I shove the door."), "decisions")
-    assert published["evaluations"] == []
-    assert published["skipped"] == [
-        {"fragment_id": "outcome", "fragment_label": "Outcome", "source": "global", "reason": "director_off"}
-    ]
-    assert gateway.batches == []
-    # Routine, and it starts no cooldown.
-    assert "failed" not in published["skipped"][0] and published["cooldowns"] == {}
+    events = await _turn(llm_mock, cid, "I shove the door.")
+
+    # Neither point asks, nothing is announced, and the resting cooldowns still age.
+    assert gateway.batches == [["outcome"], ["strike"]]
+    assert _events(events, "decisions") == []
+    assert {"step": "judge"} not in _events(events, "step_start")
+    assert (await _last_assistant(cid))["decision_cooldowns"] == {"outcome": 1, "strike": 2}
 
 
 async def test_inject_rejects_off(client, db):
@@ -466,16 +468,6 @@ async def test_the_guidance_survives_the_directors_own_output(client, db, llm_mo
     assert "Doorway: Alric holds the doorway." in injection
     # A decision is not a Director field, so nothing it returned under that name can reach the prompt.
     assert "hijacked" not in injection
-
-
-async def test_the_writer_still_receives_guidance_with_the_director_disabled(client, db, llm_mock, monkeypatch):
-    cid = await _solo_scene(client, agent=False)
-    Gateway(monkeypatch)
-
-    events = await _turn(llm_mock, cid, "I shove the door.")
-
-    assert _captured(llm_mock, "director") == []
-    assert "Doorway: Alric holds the doorway." in _event(events, "director_done")["injection_block"]
 
 
 async def test_the_low_outcome_selects_the_other_authored_guidance(client, db, llm_mock, monkeypatch):
@@ -1157,21 +1149,6 @@ async def test_an_after_director_decision_rests_and_skips_like_any_other(client,
         "strike": "resting",
     }
     assert (await _last_assistant(cid))["decision_cooldowns"] == {"outcome": 1, "strike": 2}
-
-
-async def test_an_after_director_decision_is_not_asked_while_the_director_is_off(client, db, llm_mock, monkeypatch):
-    cid = await _plan_scene(client)
-    await client.put("/api/settings", json={"enabled_tools": {"direct_scene": False}})
-    gateway = Gateway(monkeypatch, answers={"outcome": 0.9, "strike": 0.9})
-
-    events = await _turn(llm_mock, cid, "I shove the door.")
-
-    assert gateway.batches == [["outcome"]]
-    published = _events(events, "decisions")
-    assert len(published) == 1
-    assert published[0]["skipped"] == [
-        {"fragment_id": "strike", "fragment_label": "Strike", "source": "global", "reason": "director_off"}
-    ]
 
 
 async def test_a_group_exchange_judges_the_shared_plan_once_for_every_speaker(client, db, llm_mock, monkeypatch):

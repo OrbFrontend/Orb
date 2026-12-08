@@ -125,17 +125,30 @@ async def test_merged_editor_calls_run_every_rewrite_then_every_recast(client, l
     assert assistant["content"] == "She storms in and takes a seat."
 
 
-async def test_the_editor_switch_off_skips_recast_and_rewrite_fragments(client, llm_mock):
+async def test_post_writer_fragments_off_skips_every_fragment_after_the_writer(client, llm_mock):
     cid = "conv-editor-off"
     await dbmod.create_conversation(cid, "editor off", "Bot", "a scenario")
     await client.put("/api/settings", json={"enable_agent": True, "editor_reply_edits_enabled": False})
     await _create_fragment(client, "present_tense", "rewrite", 1)
     await _create_fragment(client, "tidy", "recast", 2)
+    await _create_fragment(client, "critique", "feedback", 3)
+    await client.post_checked(
+        "/api/interactive-fragments",
+        json={
+            "id": "threads",
+            "label": "Threads",
+            "description": "Open threads.",
+            "field_type": "state",
+            "state_mode": "entries",
+            "state_update": "after_reply",
+            "injection_label": "Threads",
+        },
+    )
     llm_mock.enqueue_writer("She walked in.")
 
     await _drain(handle_turn(cid, "hello"))
 
-    assert not [call for call in llm_mock.captured if call["pass"] in ("recast", "editor")]
+    assert not [call for call in llm_mock.captured if call["pass"] in ("recast", "editor", "feedback", "state")]
     assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
     assert assistant["content"] == "She walked in."
 

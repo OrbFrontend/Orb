@@ -27,7 +27,7 @@ When a cooldown makes a mood unavailable, Orb pauses it without sending its
 negative prompt. Negative prompts are reserved for ordinary Director-driven
 deactivation.
 
-When Direction or the Agent is off, new replies have no active moods. Existing
+When **Pre-Writer Fragments** or the Agent is off, new replies have no active moods. Existing
 cooldowns still age, and saved state fragments still inject as configured.
 
 ## Interactive fragments
@@ -83,8 +83,8 @@ through their place from the same combined call. Known skips add no call.
 Individual processing already gives each field its own call.
 
 Recast and rewrite fragments run afterward as Editor tasks and do not enter the
-Director schema or Scene Guidance. The **Editor** card in the Workflows panel
-turns them on and off, and has its own **Individual fragment processing** box;
+Director schema or Scene Guidance. The **Post-Writer Fragments** card in the
+Workflows panel turns them on and off, and has its own **Individual fragment processing** box;
 see [Recast Fragments](recast-fragments.md#merged-calls).
 
 ## Inspector in the chat

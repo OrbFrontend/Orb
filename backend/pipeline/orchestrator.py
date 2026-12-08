@@ -41,6 +41,7 @@ from .passes.editor import editor_stage
 from .passes.judge import JudgeConfig, JudgeResult
 from .passes.state import StateContract, StateStepResult, offered_state_ids, state_step
 from .passes.writer import strip_speaker_label, writer_stage
+from .predicates import post_writer_enabled
 from .sheet_update import sheet_update_stage
 from .state import BranchBaseline, LorebookTurn, PipelineConfig, SheetUpdateTurn, TurnState, WorldProposalTurn
 from .timing import latency_event
@@ -497,7 +498,7 @@ async def _reply_stages(
     """
     resting = cooldown.blocked(director.get("fragment_cooldowns") or {})
     after_reply = [fragment for fragment in contract.after_reply() if fragment.id not in resting]
-    if after_reply and _reply_stands(state, client):
+    if after_reply and post_writer_enabled(settings) and _reply_stands(state, client):
         async for ev in _after_reply_state_stage(
             cfg, state, settings=settings, fragments=after_reply, contract=contract, kv_tracker=kv_tracker
         ):

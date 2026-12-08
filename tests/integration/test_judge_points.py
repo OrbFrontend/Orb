@@ -85,10 +85,6 @@ def test_without_a_director_every_decision_is_asked_at_the_opening_point():
     assert [c.definition.fragment_id for c in turn.opening().candidates] == ["first"]
     assert turn.at(JudgePoint("middle", "attack"), "") is not None
 
-    off = JudgeTurn(turn.snapshot, turn.candidates, plan=plan, director_runs=False)
-    assert len(off.opening().candidates) == 3
-    assert off.at(JudgePoint("middle", "attack"), "") is None and off.at(CLOSING, "") is None
-
 
 def test_a_committed_result_keeps_its_middle_rulings_by_place():
     from backend.pipeline.passes.judge import JudgeResult

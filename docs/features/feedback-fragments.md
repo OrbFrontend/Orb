@@ -25,5 +25,6 @@ when the condition holds on the final reply; see
 fragment is left. Card JSON stores the condition as `gate_script`. Feedback
 fragments have no Judge question.
 
-The global **Agent** toggle must be on. Feedback uses the existing prompt context
+The global **Agent** toggle and **Post-Writer Fragments** in the Workflows panel
+must be on. Feedback uses the existing prompt context
 and adds a separate model step.

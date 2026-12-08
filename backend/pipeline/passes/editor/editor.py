@@ -17,12 +17,13 @@ from ....core.settings import Settings
 from ....database.models import GenerationTimingRow
 from ...events import CoreTurnEvent
 from ...failures import STAGE_EDITOR, step_failure_warning
+from ...predicates import post_writer_enabled
 from ...subject_tags import TaggedReply, branch_tags, subjects_enabled
 from ...timing import latency_event, timed_events
 from ..director import cooldown
 from ..judge import JudgeConfig
 from .feedback import FeedbackResult, feedback_step
-from .reply_edits import ReplyEditResult, reply_edit_step, reply_edits_active, subject_fixation_step
+from .reply_edits import ReplyEditResult, reply_edit_step, subject_fixation_step
 
 if TYPE_CHECKING:
     from ....database.models import PhraseGroup
@@ -49,10 +50,11 @@ AUDIT_BASELINE_WINDOW = 20
 
 
 def feedback_active(feedback_fragments: Sequence[Mapping[str, Any]], *, agent_on: bool) -> bool:
-    """Return True when the feedback step should run this turn.
+    """Return True when the shared tools blob offers ``give_feedback``: the Agent on and at least one feedback fragment.
 
-    Requires the agent on and at least one enabled feedback fragment, like ``reply_edits_active``. *agent_on* is passed in
-    (rather than recomputed) so ``agent_enabled`` stays the single source of truth.
+    *agent_on* is passed in (rather than recomputed) so ``agent_enabled`` stays the single source of truth. Whether the step
+    runs this turn also takes the Post-Writer Fragments switch, which the blob deliberately ignores so toggling it never
+    rewrites the cached tools region.
     """
     return agent_on and bool(feedback_fragments)
 
@@ -389,16 +391,18 @@ async def editor_stage(
     ``feedback_values``, ``latency``).
     """
     # The feedback step is an editor sub-step (it runs on the final text), not a top-level pass: it shares the editor's
-    # reasoning channel and timing and surfaces only its user-facing note. It is gated on the Agent AND at least one enabled
-    # feedback-type fragment, so the extra LLM call is fully opt-in. Because feedback is folded in here, we still enter the
-    # editor pass (with audit editing disabled) when only fragment work is wanted.
-    feedback_needed = feedback_active(feedback_fragments, agent_on=cfg.agent_on)
+    # reasoning channel and timing and surfaces only its user-facing note. Feedback, recast and rewrite fragments are Post-Writer
+    # fragments, gated on that switch (under the Agent) and on at least one enabled fragment, so their LLM calls are fully
+    # opt-in. Because they are folded in here, we still enter the editor pass (with audit editing disabled) when only fragment
+    # work is wanted.
+    post_writer_on = post_writer_enabled(settings)
+    feedback_needed = post_writer_on and bool(feedback_fragments)
     # Cooldowns of the fragments that fire here; the caller has already dropped the resting ones.
     cooldowns = {
         str(fragment["id"]): int(fragment.get("cooldown_turns") or 0)
         for fragment in (*feedback_fragments, *reply_edit_fragments)
     }
-    reply_edits_needed = reply_edits_active(reply_edit_fragments, settings, agent_on=cfg.agent_on)
+    reply_edits_needed = post_writer_on and bool(reply_edit_fragments)
     editor_will_run = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
 
     # writer_done says whether an Editor sub-step follows; each sub-step emits its own step_start.

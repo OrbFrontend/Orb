@@ -65,7 +65,8 @@ facts from every branch of the conversation.
 ## When updates run
 
 Automatic updates need the **Agent** enabled. **Before the Writer** also needs
-the **Direction** tool. **After the reply** adds an Agent call; **Individual
+**Pre-Writer Fragments** in the Workflows panel; **After the reply** needs
+**Post-Writer Fragments** and adds an Agent call; **Individual
 fragment processing** updates each fragment separately.
 
 A one-value fragment updated **Before the Writer** is filled in the Director's

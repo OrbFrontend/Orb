@@ -160,8 +160,6 @@ async function toggleMoodFragmentEnabled(id, newEnabled) {
 
 // Group interactive fragments by stage: Judge & Director, State, and Editor.
 const EDITOR_LANE_FIELD_TYPES = new Set(["feedback", "recast", "rewrite"]);
-// The Editor switch gates these on top of the Agent.
-const REPLY_EDIT_FIELD_TYPES = new Set(["recast", "rewrite"]);
 // Editor edits of the reply, which a Judge question can gate.
 const GATED_FIELD_TYPES = new Set(["recast", "rewrite"]);
 // Mirrors backend STRICT_MAX_RETRIES.
@@ -199,7 +197,7 @@ export async function loadInteractiveFragments() {
   }
 }
 
-// Direction gates before-Writer state updates and the Editor gates recast and rewrite fragments, which the fragment list notes.
+// The Pre-Writer and Post-Writer Fragments switches gate the fragments on their side of the Writer, which the fragment list notes.
 subscribe(
   "settings",
   (patch) =>
@@ -838,7 +836,7 @@ function _stateHint(mode, update, maxEntries) {
       : "Keeps one value; each update replaces it.";
   const updateText = {
     after_reply: "Updated after the reply, from what it actually showed.",
-    before_writer: `Updated with the Director's scene direction, so it records intent the Writer may not carry out. Kept as is while the Agent or Direction is off.`,
+    before_writer: `Updated with the Director's scene direction, so it records intent the Writer may not carry out. Kept as is while the Agent or Pre-Writer Fragments is off.`,
     manual: "Only you change it, in the Inspector's State tab.",
   }[update];
   return `${modeText} ${updateText} Changing the mode keeps saved state.`;
@@ -1080,27 +1078,35 @@ function _interactiveTypeBadge(f) {
 function _stateUpdatesOffReason(f) {
   if (f.field_type !== "state" || f.state_update === "manual") return "";
   if (!S.agentEnabled) return "The Agent is off";
-  if (f.state_update === "before_writer" && !S.enabledTools.direct_scene) return "The Direction tool is off";
+  if (f.state_update === "before_writer" && !S.enabledTools.direct_scene) return "Pre-Writer Fragments is off";
+  if (f.state_update === "after_reply" && !S.editorReplyEditsEnabled) return "Post-Writer Fragments is off";
   return "";
+}
+
+/** The Workflows-panel switch a non-state fragment runs under, or "" when it has none. */
+function _stageSwitchOff(f) {
+  if (f.field_type === "state") return "";
+  if (EDITOR_LANE_FIELD_TYPES.has(f.field_type)) return S.editorReplyEditsEnabled ? "" : "Post-Writer Fragments is off";
+  return S.enabledTools.direct_scene ? "" : "Pre-Writer Fragments is off";
 }
 
 function _featureGate(f) {
   // Not disabled: the fragment is still injected and editable by hand.
   const stateUpdatesOff = _stateUpdatesOffReason(f);
-  const agentOff = EDITOR_LANE_FIELD_TYPES.has(f.field_type) && !S.agentEnabled;
-  const editorOff = REPLY_EDIT_FIELD_TYPES.has(f.field_type) && !S.editorReplyEditsEnabled;
+  const agentOff = f.field_type !== "state" && !S.agentEnabled;
+  const switchOff = !agentOff && _stageSwitchOff(f);
   // Without a Judge, decisions remain enabled but are skipped at runtime.
   const judgeOff = f.field_type === "decision" && decisionConfig()?.configured === false;
   const title = stateUpdatesOff
     ? `${stateUpdatesOff} -- this fragment is still injected and editable in the Inspector's State tab, but not updated automatically`
     : agentOff
       ? "Agent is disabled -- enable it to use this fragment"
-      : editorOff
-        ? "The Editor is off -- enable it in the Workflows panel to use this fragment"
+      : switchOff
+        ? `${switchOff} -- enable it in the Workflows panel to use this fragment`
         : judgeOff
           ? "No Judge endpoint is configured -- this decision is skipped"
           : f.description || "";
-  return { disabled: agentOff || editorOff, title };
+  return { disabled: Boolean(agentOff || switchOff), title };
 }
 
 function _cardMoodSidepanelHtml() {

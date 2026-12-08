@@ -8,8 +8,8 @@ Create or edit an Interactive Fragment and choose **recast (edits
 reply)** as its Field Type. The **Injection Label** becomes the Editor task
 heading, and **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent, the **Editor** toggle in the
-Workflows panel, and at least one recast or rewrite fragment are enabled. It
+The feature is active whenever the Agent, the **Post-Writer Fragments**
+toggle in the Workflows panel, and at least one recast or rewrite fragment are enabled. It
 does not depend on the Output Auditor.
 Card-embedded fragments use the same fields and behavior.
 

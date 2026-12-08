@@ -123,10 +123,9 @@ A character card's decisions follow the card's own Director fragments in the
 same way: above the card's first, between two, or below its last. A card with
 only decisions asks them above the Director.
 
-When the Agent or the **Direction** tool is off, every decision is asked at the
-start of the turn. A decision whose Situation uses `{{scene_guidance}}`, or
-whose Inject is **Director**, is skipped without asking the Judge, and the
-Inspector reports why.
+Decisions run under **Pre-Writer Fragments** in the Workflows panel. When it or
+the Agent is off, no decision is asked and none is injected; cooldowns still
+age.
 
 ## Inject
 
@@ -143,10 +142,6 @@ plan around the Question while the answer
 stays with the Writer. With **Director**, the Writer sees the direction the
 Director wrote around the ruling. At a middle place with several rulings,
 later Director steps and the Writer read their respective rulings in list order.
-
-The Director reads decisions only when the Agent and the **Direction** tool are on.
-Otherwise a **Director** decision is skipped without asking the Judge, and the
-Inspector reports why.
 
 ## Situation and macros
 

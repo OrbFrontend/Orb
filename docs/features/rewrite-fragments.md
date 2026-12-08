@@ -15,8 +15,8 @@ Create or edit an Interactive Fragment and choose **rewrite (rewrites reply)**
 as its Field Type. The **Injection Label** becomes the Editor task heading, and
 **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent, the **Editor** toggle in the
-Workflows panel, and at least one rewrite or recast fragment are enabled. Card-embedded fragments use the same fields and behavior;
+The feature is active whenever the Agent, the **Post-Writer Fragments**
+toggle in the Workflows panel, and at least one rewrite or recast fragment are enabled. Card-embedded fragments use the same fields and behavior;
 their `field_type` is `rewrite`.
 
 ## Pipeline placement

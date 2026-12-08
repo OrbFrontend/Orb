@@ -389,8 +389,8 @@ async function toggleLocalMlEnabled(feature, on) {
 const TOOL_DEFS = [
   {
     id: "direct_scene",
-    name: "Direction",
-    desc: "Gives written direction and manages fragments based on scene context.",
+    name: "Pre-Writer Fragments",
+    desc: "Runs moods, scene, decisions fragments, and state before the Writer.",
   },
   {
     id: "editor_apply_patch",
@@ -553,9 +553,9 @@ export function renderToolsPanel() {
   const editorOn = S.editorReplyEditsEnabled;
   const editorCard = toggleCard(
     editorOn,
-    "Editor",
+    "Post-Writer Fragments",
     'data-wf-action="settings:editorEnabled" data-wf-on="change"',
-    `<div class="tool-card-desc">Edits or rewrites the finished reply with recast and rewrite fragments.</div>${
+    `<div class="tool-card-desc">Runs feedback, recast/rewrite fragments, and state updated after the reply.</div>${
       editorOn
         ? individualFragmentsBox(
             "Editor applies each fragment in its own LLM call.",
