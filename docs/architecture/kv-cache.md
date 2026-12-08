@@ -294,7 +294,9 @@ For a user message such as `I draw my sword`:
 4. If needed, extend that request with the draft and let the Editor apply audit
    fixes, then the subject fixation edit, then each recast or rewrite fragment
    in order, or, with the Editor's individual fragment processing off, one call
-   for all rewrite fragments and one for all recast fragments.
+   for all rewrite fragments and one for all recast fragments. With the Output
+   Auditor's **Run after Fragments** on, the audit fixes and subject fixation
+   edit come after the fragments instead.
 5. Run Feedback and secondary workflows against the resulting draft.
 
 The first three calls may have different tool-rendered lanes, but each call

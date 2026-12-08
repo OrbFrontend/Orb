@@ -99,7 +99,7 @@ function cardBody(surface) {
 }
 
 const automaticCheck = () =>
-  `<label class="lg-enforce-label" title="Off: rewrite only the replies you pick with the rewrite button.">
+  `<label class="lg-enforce-label" title="Rewrites each new reply without waiting for the rewrite button.">
     <input type="checkbox"${automatic ? " checked" : ""} data-wf-action="${WORKFLOW_ID}:automatic" data-wf-on="change">
     Rewrite every reply automatically
   </label>`;

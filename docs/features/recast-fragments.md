@@ -17,7 +17,9 @@ Card-embedded fragments use the same fields and behavior.
 
 For each conversation reply, Orb runs recast fragments:
 
-1. after the Writer, any Output Auditor edits, and the subject fixation edit;
+1. after the Writer, any Output Auditor edits, and the subject fixation edit
+   (with the Output Auditor's **Run after Fragments** on, those two run after
+   the recast and rewrite fragments instead);
 2. once per enabled fragment, in `sort_order`, interleaved with any
    [rewrite fragments](rewrite-fragments.md);
 3. before Feedback and all secondary workflows.
@@ -124,7 +126,7 @@ Start at 1 and go higher if the gate misses things that happened further back.
 Earlier user messages are not included.
 
 The draft is the evolving one: after Output Auditor and subject fixation edits
-and after every earlier recast fragment. Each gate is judged on its own draft,
+(unless they run after fragments) and after every earlier recast fragment. Each gate is judged on its own draft,
 one at a time. In a group chat, every generated reply
 has its own gates.
 

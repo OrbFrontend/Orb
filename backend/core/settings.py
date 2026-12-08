@@ -64,6 +64,7 @@ class _SettingsBase(ConnectionSettings):
     director_individual_fragments: ReadOnly[int]
     editor_reply_edits_enabled: ReadOnly[int]  # Post-Writer Fragments: feedback, recast, rewrite and after-reply state
     editor_individual_fragments: ReadOnly[int]  # 0 merges each kind's fragments into one Editor call
+    editor_audit_after_fragments: ReadOnly[int]  # 1 runs the Output Auditor after recast and rewrite fragments
     workflows_globally_enabled: ReadOnly[int]
 
 

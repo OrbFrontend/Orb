@@ -531,10 +531,16 @@ export function renderToolsPanel() {
     if (t.id === "editor_apply_patch" && on)
       extras = `<div class="lg-config">
              <div class="audit-types">${auditChecks}</div>
-             <label class="lg-enforce-label" title="Highlight edited sentences with green/red strikethrough when the editor pass rewrites the writer's output.">
-               <input type="checkbox" ${S.showEditorDiff ? "checked" : ""} data-wf-action="settings:editorDiff" data-wf-on="change">
-               Show diff highlights
-             </label>
+             <div class="audit-options">
+               <label class="lg-enforce-label" title="Marks the Editor's changes to the reply: additions in green, removals struck through in red.">
+                 <input type="checkbox" ${S.showEditorDiff ? "checked" : ""} data-wf-action="settings:editorDiff" data-wf-on="change">
+                 Show diff highlights
+               </label>
+               <label class="lg-enforce-label" title="Audits the reply after recast and rewrite fragments, so it also catches slop they add.">
+                 <input type="checkbox" ${S.editorAuditAfterFragments ? "checked" : ""} data-wf-action="settings:editorAuditAfterFragments" data-wf-on="change">
+                 Run after Fragments
+               </label>
+             </div>
            </div>`;
     else if (t.id === "direct_scene" && on)
       extras = individualFragmentsBox(
@@ -1095,6 +1101,7 @@ registerActions("settings", {
   individualFragments: (el) => persistSettings({ director_individual_fragments: el.checked }, renderToolsPanel),
   editorEnabled: (el) => persistSettings({ editor_reply_edits_enabled: el.checked }, renderToolsPanel),
   editorIndividualFragments: (el) => persistSettings({ editor_individual_fragments: el.checked }, renderToolsPanel),
+  editorAuditAfterFragments: (el) => persistSettings({ editor_audit_after_fragments: el.checked }, renderToolsPanel),
   agenticLorebook: (el) => persistSettings({ agentic_lorebook_enabled: el.checked }, renderToolsPanel),
   workflowsGlobal: (el) => persistSettings({ workflows_globally_enabled: el.checked }, renderToolsPanel),
   workflowEnabled: (el) => toggleWorkflowEnabled(el.dataset.workflowId, el.checked),

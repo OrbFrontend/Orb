@@ -169,6 +169,9 @@ async def editor_pass(
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
 
+    The audit loop and subject fixation edit run before the recast and rewrite fragments, or after them when
+    ``editor_audit_after_fragments`` is set. Feedback always reads the final draft.
+
     *subject_history* (newest first) turns the subject fixation edit on; None leaves it off. *conditions* is what fragment
     conditions read besides the draft, which each one takes as it stands at its turn.
 
@@ -183,68 +186,83 @@ async def editor_pass(
     )
 
     done: dict = {"type": "done", "draft": None, "debug": "", "elapsed": 0}
-    if audit_enabled:
-        yield {"type": "step", "step": "output_auditor"}
-        async for ev in _editor_events(
-            timed_events(
-                _run_edit_loop(
-                    client,
-                    base,
-                    effective_msg,
-                    draft,
-                    settings,
-                    phrase_bank,
-                    writer_request=writer_msg,
-                    kv_tracker=kv_tracker,
-                    reasoning_on=reasoning_on,
-                    reasoning_prefill=reasoning_prefill,
-                    audit_context_msgs=audit_context_msgs,
-                ),
-                timing_entries,
-                "editor",
-                "Output Auditor",
-                stopped=lambda: client.is_aborted,
-            )
-        ):
-            if ev["type"] == "done":
-                done = dict(ev)
-            else:
-                yield ev
-
     # A None draft means "unchanged"; an empty string remains a meaningful edit result.
-    final_text = draft if done["draft"] is None else done["draft"]
+    final_text = draft
 
-    if subject_history is not None and final_text and not client.is_aborted:
-        async for ev in _editor_events(
-            _reporting_failures(
+    def add_calls(calls: Sequence[Any] | None) -> None:
+        if calls:
+            done["tool_calls"] = [*(done.get("tool_calls") or []), *calls]
+
+    async def auditor_steps() -> AsyncIterator[Mapping[str, Any]]:
+        """The Output Auditor's edit loop, then its subject fixation edit, on the draft as it stands."""
+        nonlocal final_text
+        if audit_enabled and final_text and not client.is_aborted:
+            yield {"type": "step", "step": "output_auditor"}
+            async for ev in _editor_events(
                 timed_events(
-                    subject_fixation_step(
+                    _run_edit_loop(
                         client,
                         base,
+                        effective_msg,
                         final_text,
                         settings,
-                        subject_history,
+                        phrase_bank,
                         writer_request=writer_msg,
                         kv_tracker=kv_tracker,
                         reasoning_on=reasoning_on,
                         reasoning_prefill=reasoning_prefill,
+                        audit_context_msgs=audit_context_msgs,
                     ),
                     timing_entries,
                     "editor",
-                    "Subject fixation",
+                    "Output Auditor",
                     stopped=lambda: client.is_aborted,
-                ),
-                during="subject_fixation",
-                note="Subject fixation edit failed; keeping the draft",
-            )
-        ):
-            if ev["type"] == "done":
-                fixed: ReplyEditResult = ev["result"]
-                final_text = fixed.draft
-                if fixed.tool_calls:
-                    done["tool_calls"] = [*(done.get("tool_calls") or []), *fixed.tool_calls]
-            else:
-                yield ev
+                )
+            ):
+                if ev["type"] == "done":
+                    done["debug"] = ev["debug"]
+                    add_calls(ev.get("tool_calls"))
+                    if ev["draft"] is not None:
+                        final_text = ev["draft"]
+                else:
+                    yield ev
+
+        if subject_history is not None and final_text and not client.is_aborted:
+            async for ev in _editor_events(
+                _reporting_failures(
+                    timed_events(
+                        subject_fixation_step(
+                            client,
+                            base,
+                            final_text,
+                            settings,
+                            subject_history,
+                            writer_request=writer_msg,
+                            kv_tracker=kv_tracker,
+                            reasoning_on=reasoning_on,
+                            reasoning_prefill=reasoning_prefill,
+                        ),
+                        timing_entries,
+                        "editor",
+                        "Subject fixation",
+                        stopped=lambda: client.is_aborted,
+                    ),
+                    during="subject_fixation",
+                    note="Subject fixation edit failed; keeping the draft",
+                )
+            ):
+                if ev["type"] == "done":
+                    fixed: ReplyEditResult = ev["result"]
+                    final_text = fixed.draft
+                    add_calls(fixed.tool_calls)
+                else:
+                    yield ev
+
+    # The auditor runs before recast and rewrite fragments, or after them when the user asks it to clean up their output.
+    audit_after = bool(settings.get("editor_audit_after_fragments", 0))
+    if not audit_after:
+        async for ev in auditor_steps():
+            yield ev
 
     # Recast and rewrite fragments run as one ordered step, which names each kind as it starts.
     if reply_edit_fragments and not client.is_aborted:
@@ -270,10 +288,13 @@ async def editor_pass(
             if ev["type"] == "done":
                 edits: ReplyEditResult = ev["result"]
                 final_text = edits.draft
-                if edits.tool_calls:
-                    done["tool_calls"] = [*(done.get("tool_calls") or []), *edits.tool_calls]
+                add_calls(edits.tool_calls)
             else:
                 yield ev
+
+    if audit_after:
+        async for ev in auditor_steps():
+            yield ev
 
     done["feedback"] = {}
     if feedback_fragments and final_text and not client.is_aborted:
@@ -281,8 +302,7 @@ async def editor_pass(
         feedback_fragments, records = _feedback_conditions(
             feedback_fragments, replace(conditions, draft=final_text), macros=macros
         )
-        if records:
-            done["tool_calls"] = [*(done.get("tool_calls") or []), *records]
+        add_calls(records)
     if feedback_fragments and final_text and not client.is_aborted:
         yield {"type": "step", "step": "feedback"}
         async for ev in _editor_events(

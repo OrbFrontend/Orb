@@ -245,9 +245,9 @@ function languageHtml() {
 
 function autoSendHtml() {
   if (!localMlReady(FEATURE)) return "";
-  return `<label class="lg-enforce-label" title="Off: the transcript waits in the message box for you to send it.">
+  return `<label class="lg-enforce-label" title="Sends the transcript as soon as dictation stops.">
     <input type="checkbox"${config.auto_send ? " checked" : ""} data-wf-action="${WORKFLOW_ID}:autoSend" data-wf-on="change">
-    Auto-send when dictation finishes
+    Auto-send dictation
   </label>`;
 }
 

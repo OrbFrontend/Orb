@@ -18,7 +18,8 @@ or digits in the run count as one more. `猫です。` counts as three and
 `Hello 猫！` as two.
 
 The fragment runs with the other recast and rewrite fragments, in their order,
-after the Output Auditor and the subject fixation edit. It has a Cooldown, a
+after the Output Auditor and the subject fixation edit (before them with the
+auditor's **Run after Fragments** on). It has a Cooldown, a
 Judge question and an Inspector record like any other rewrite fragment. Orb does
 not count the rewritten reply again.
 

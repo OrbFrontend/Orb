@@ -88,6 +88,9 @@ def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
             "Editor individual fragment processing", "editor_individual_fragments", "post_writer", default=True
         ),
         "output_auditor": _Switch("Output Auditor", "enabled_tools", "agent", item="editor_apply_patch"),
+        "output_auditor_after_fragments": _Switch(
+            "Output Auditor after fragments", "editor_audit_after_fragments", "output_auditor"
+        ),
         "agentic_lorebook": _Switch("Agentic Lorebook", "agentic_lorebook_enabled", "agent"),
         "workflows": _Switch("Secondary workflows", "workflows_globally_enabled", default=True),
     }
@@ -125,7 +128,8 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
         "master of each workflow:<id>. A master that is off keeps the switches under it from taking effect; it is reported, "
         "not changed. director_individual_fragments: the Director fills each fragment in its own call. "
         "editor_individual_fragments: the Editor runs each recast and rewrite fragment in its own call; off, it runs all "
-        "rewrites in one call, then all recasts in one. agentic_lorebook: the agent picks the lore entries to use."
+        "rewrites in one call, then all recasts in one. output_auditor_after_fragments: the Output Auditor runs after the "
+        "recast and rewrite fragments instead of before them. agentic_lorebook: the agent picks the lore entries to use."
     )
 
     @tools.add("write", _ToggleArgs, description, idempotent=True)

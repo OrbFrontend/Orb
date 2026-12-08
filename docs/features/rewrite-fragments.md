@@ -22,7 +22,9 @@ their `field_type` is `rewrite`.
 ## Pipeline placement
 
 Rewrite and recast fragments run as one step, in a single `sort_order`, after
-the Writer, any Output Auditor edits, and the subject fixation edit, and before Feedback and all secondary workflows. Each fragment works on
+the Writer, any Output Auditor edits, and the subject fixation edit, and before Feedback and all secondary workflows. With the
+Output Auditor's **Run after Fragments** on, the auditor and the subject fixation edit run after this step instead, still before
+Feedback. Each fragment works on
 the draft the earlier ones left, so a recast fragment placed after a rewrite
 fragment patches the rewritten reply. With the Editor's **Individual fragment
 processing** off, all rewrite fragments share one call instead; see

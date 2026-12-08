@@ -83,6 +83,8 @@ label.ml-variant-name { cursor: pointer; }
   color: var(--text-primary); }
 .audit-types { display: flex; flex-direction: column; gap: 6px; padding-bottom: 8px;
   border-bottom: 1px solid var(--border); }
+/* The options under the checks, spaced like the checks themselves. */
+.audit-options { display: flex; flex-direction: column; gap: 6px; }
 .lg-enforce-label { display: flex; align-items: center; align-self: flex-start; gap: 6px; font-size: var(--fs-xs);
   color: var(--text-secondary); text-transform: none; letter-spacing: normal; cursor: pointer; }
 .modal-checkbox-label { display: flex; align-items: center; align-self: flex-start; gap: 8px; cursor: pointer;

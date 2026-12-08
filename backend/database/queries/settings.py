@@ -271,6 +271,7 @@ async def update_settings(data: dict) -> Settings:
             "director_individual_fragments",
             "editor_reply_edits_enabled",
             "editor_individual_fragments",
+            "editor_audit_after_fragments",
             "inspector_open_states",
             "workflows_globally_enabled",
             # The artifact cache's size cap. Editable so artifacts self-trim at a size the user picked; the LRU-3 eviction that

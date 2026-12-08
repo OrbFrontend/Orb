@@ -386,6 +386,7 @@ DEFAULT_SETTINGS: Settings = {
     "director_individual_fragments": 0,
     "editor_reply_edits_enabled": 1,
     "editor_individual_fragments": 1,
+    "editor_audit_after_fragments": 0,
     "workflows_globally_enabled": 1,
 }
 

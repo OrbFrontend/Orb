@@ -205,6 +205,51 @@ async def test_recast_receives_output_auditors_edited_draft(client, llm_mock):
     assert assistant["content"] == "She spoke softly. He whispered back."
 
 
+async def test_output_auditor_run_after_fragments_audits_the_recast_draft(client, llm_mock):
+    cid = "conv-audit-after-recast"
+    await dbmod.create_conversation(cid, "audit after", "Bot", "a scenario")
+    await client.put(
+        "/api/settings",
+        json={
+            "enable_agent": True,
+            "enabled_tools": {"direct_scene": True, "editor_apply_patch": True},
+            "editor_audit_after_fragments": True,
+        },
+    )
+    await _create_fragment(client, "rename", "Call it a reply.", 8)
+
+    llm_mock.enqueue_writer("Her voice was barely a whisper. His answer was barely a whisper.")
+    llm_mock.enqueue_recast(_call("Her voice", "Her reply", call_id="post1"))
+    patches = [{"id": 1, "replace": "She replied quietly."}, {"id": 2, "replace": "He whispered back."}]
+    llm_mock.enqueue_editor(
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {
+                    "id": "audit1",
+                    "type": "function",
+                    "function": {"name": "editor_apply_patch", "arguments": {"patches": patches}},
+                }
+            ],
+        }
+    )
+
+    events = await _drain(handle_turn(cid, "hello"))
+
+    assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "writer",
+        "recast",
+        "output_auditor",
+    ]
+    audit_call = next(call for call in llm_mock.captured if call["pass"] == "editor")
+    assert "Her reply was barely a whisper." in audit_call["messages"][-2]["content"]
+    [editor_done] = [event for event in events if event.get("event") == "editor_done"]
+    assert [call["name"] for call in editor_done["data"]["tool_calls"]] == ["editor_find_replace", "editor_apply_patch"]
+    assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
+    assert assistant["content"] == "She replied quietly. He whispered back."
+
+
 async def test_abort_stops_remaining_fragments_feedback_and_workflows(client, llm_mock):
     cid = "conv-recast-abort"
     await dbmod.create_conversation(cid, "post abort", "Bot", "a scenario")

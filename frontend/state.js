@@ -149,6 +149,7 @@ const settingViews = {
   directorIndividualFragments: (s) => Boolean(s.director_individual_fragments),
   editorReplyEditsEnabled: (s) => flag(s.editor_reply_edits_enabled, true), // Post-Writer Fragments: feedback, recast, rewrite and after-reply state
   editorIndividualFragments: (s) => flag(s.editor_individual_fragments, true), // off: one Editor call per fragment kind
+  editorAuditAfterFragments: (s) => flag(s.editor_audit_after_fragments, false), // Output Auditor runs after recast/rewrite
   hideUntilBaked: (s) => flag(s.hide_streaming_until_baked, false), // keep the streaming reply out of the DOM until final
   preventPromptOverrides: (s) => flag(s.prevent_prompt_overrides, false), // ignore character-card prompt overrides
   showEditorDiff: (s) => flag(s.show_editor_diff, true), // show editor-pass diff highlights

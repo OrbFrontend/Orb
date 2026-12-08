@@ -86,6 +86,7 @@ class SettingsUpdate(_PartialUpdate):
     director_individual_fragments: bool | None = None
     editor_reply_edits_enabled: bool | None = None
     editor_individual_fragments: bool | None = None
+    editor_audit_after_fragments: bool | None = None
     inspector_open_states: dict | None = None
     workflows_globally_enabled: bool | None = None
     # Floor, not a formality: the cap is enforced by evicting on the next

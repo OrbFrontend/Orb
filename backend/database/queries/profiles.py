@@ -30,6 +30,7 @@ PROFILE_SETTINGS: tuple[str, ...] = (
     "director_individual_fragments",
     "editor_reply_edits_enabled",
     "editor_individual_fragments",
+    "editor_audit_after_fragments",
     "prevent_prompt_overrides",
     "hide_streaming_until_baked",
     "reasoning_enabled_passes",
