@@ -76,9 +76,9 @@ input[type="text"], input[type="number"], input[type="password"], textarea, sele
 .message .msg-body { background: #dcd8d0 !important; border: 1px solid #404040 !important;
   box-shadow: inset 1px 1px 0 #f4f2ee, 2px 2px 0 rgba(0,0,0,0.25) !important; }
 .message.user .msg-body { background: #cdd6e2 !important; border-color: #404040 !important; }
-/* Dialogue and asides stay apart under protan, deutan and tritan vision using only hues already in the theme. */
-.message .msg-body .quoted { color: #91450d !important; }
-.message .msg-body em { color: #184998 !important; }
+/* Asides are a near-neutral step lighter than narration; dialogue alone is saturated, in a hue the theme already uses. All three stay apart under protan, deutan and tritan vision. */
+.message .msg-body .quoted { color: #1845eb !important; }
+.message .msg-body em { color: #524443 !important; }
 .message .msg-body .quoted em { color: inherit !important; }
 .message .msg-inspect { border: 1px solid #404040 !important;
   box-shadow: inset 1px 1px 0 #f4f2ee, 2px 2px 0 rgba(0,0,0,0.25) !important; }

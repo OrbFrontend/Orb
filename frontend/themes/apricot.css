@@ -2,8 +2,8 @@
 :root {
   --ink:#2f2620; --band:#e4d0b3;          /* titlebar beige — headers and docks */
   --mint:#c8e3ab; --mint-deep:#7fae63;
-  /* Dialogue and asides stay apart under protan, deutan and tritan vision using only hues already in the theme; both hold 4.5:1 on either bubble. */
-  --dialogue:#6741ca; --aside:#ac5107;
+  /* Asides are a near-neutral step lighter than narration; dialogue alone is saturated, in a hue the theme already uses. All three stay apart under protan, deutan and tritan vision. */
+  --dialogue:#a827d5; --aside:#4c5b60;
   --lilac:#cbb6e8; --apricot-deep:#bd6b32; --coral:#f0a186; --shadow-ink:rgba(47,38,32,0.65);
   --shadow-btn:2px 2px 0 var(--shadow-ink); --shadow-card:3px 3px 0 var(--shadow-ink);
   --shadow-pop:6px 6px 0 var(--shadow-ink);

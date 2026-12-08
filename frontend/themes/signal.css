@@ -2,7 +2,7 @@
    Red fills carry ink text; text-weight red is the deeper --accent so it reads on paper. Static paint only. */
 :root {
   --ink:#2b2221; --ink-2:#3a302e; --ink-rule:#5a4e4b; --paper-on-ink:#d9d1c4; --muted-on-ink:#a99e92;
-  --sig:#ff5442; --sig-hover:#ff7062; --sig-tint:#efcdc3; --quote:#61370d; --aside:#63626e;
+  --sig:#ff5442; --sig-hover:#ff7062; --sig-tint:#efcdc3; --quote:#905211; --aside:#443d47;
   --msg-paper:#efebe3; --msg-ink:#211918;
   --shadow-hard:3px 3px 0 var(--ink); --shadow-pop:8px 8px 0 var(--sig);
 
