@@ -9,11 +9,11 @@ LLM Roleplaying and Creative Writing have a low floor and a high ceiling. Common
 
 ## Solution Overview
 
-A **Director** sits between the user and the model. It intercepts each user message, runs a short analytical pass to "read the room," then dynamically assembles prompt directives that shape the **Writer** model's writing before the actual roleplay generation happens.
+A **Director** sits intercepts each user message, runs a short analytical pass to "read the room," then dynamically assembles prompt directives that shape the **Writer** model's writing before the actual roleplay generation happens.
 
-A jev-style **Judge** quickly and logically settles the next reply's outcome. It can drive and support Director and Writer.
+A jev-style **Judge** quickly and deterministically answers a question or a decision based on the context. It can drive and support the Director.
 
-An **Editor** audits the LLM's response then surgically fixes it.
+An **Editor** audits the LLM's response then either surgically fixes or rewrites it.
 
 We essentially break the RP task into smaller, more focused tasks before the final response is generated.
 
@@ -55,7 +55,7 @@ For a visual walkthrough of the cache mechanism across all three passes and the 
 
 ## Design Principles
 
-1. Prioritize small models - if a feature fails half of the time on Gemma-4-26B4A, it probably doesn't belong here
+1. Prioritize small models - if a feature fails half of the time on Qwen4-35B3A, it probably doesn't belong here
 2. Only use agentic functionalities when absolutely needed - we will not have useless tools like `dice_roll`
 3. Algorithm-first - if something can be done with an algorithm, don't use LLMs. Avoid making LLMs eyeball for errors
 4. Keep agentic scope small to reduce hallucination, avoid giving agents too much freedom of choice
@@ -91,7 +91,7 @@ Method, raw data and limits: [scripts/bench](scripts/bench/README.md).
 You're basically trading speed and money for steerability and quality.
 
 ## Requirements
-1. A model with solid tool/function calling capabilities (recommended: Gemma 4)
+1. A model with solid tool/function calling capabilities
 2. Anthropic, Gemini, or OpenAI-compatible LLM inference backend API
 3. Python 3.11+
 
