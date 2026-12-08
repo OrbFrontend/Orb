@@ -281,6 +281,8 @@ def format_report(report: AuditReport) -> str:
         for fs in cr.flagged_sentences:
             for hit in fs.cliches:
                 lines.append(f'   - "{strip_markers(hit.phrase)}" in sentence: {strip_markers(fs.sentence)}')
+                if hit.instruction:
+                    lines.append(f"     → edit instruction: {hit.instruction}")
         sections.append("\n".join(lines))
 
     # 2. Repetitive openers
@@ -374,7 +376,12 @@ def report_to_dict(report: AuditReport, draft: str = "") -> dict:
     cr = report.cliche_result
     if cr.flagged_count > 0:
         sections["banned_phrases"] = [
-            {"phrase": strip_markers(hit.phrase), "sentence": strip_markers(fs.sentence), **ids(fs.sentence)}
+            {
+                "phrase": strip_markers(hit.phrase),
+                "sentence": strip_markers(fs.sentence),
+                **({"instruction": hit.instruction} if hit.instruction else {}),
+                **ids(fs.sentence),
+            }
             for fs in cr.flagged_sentences
             for hit in fs.cliches
         ]

@@ -10,6 +10,11 @@ The **Slop Phrase Bank** is a list you maintain. Each [profile](profiles.md) has
 its own. Add words, phrases, or regular expressions. Literal matching also catches close variants, while keeping each rewrite
 within the sentence that contains the match. Python Regex is supported.
 
+Each group can carry an **edit instruction**. Leave it empty and the Editor
+rewrites the sentence to remove the phrase. Fill it in, for example `Replace it
+with a plain dialogue tag`, and the audit report gives the Editor that
+instruction for every match of the group instead.
+
 ## Suggested phrases
 
 Open **Slop Phrase Bank → Suggested** to find phrases and sentence patterns

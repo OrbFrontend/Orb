@@ -8,7 +8,7 @@ import re
 from typing import Annotated, Any, ClassVar, Literal
 from urllib.parse import urlsplit
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
 from ..core.domain_types import AgentLane, CompletionMode, EndpointKind
 from ..core.fragment_state import STATE_MAX_ENTRIES_CEILING
@@ -854,20 +854,28 @@ class AutocompleteInput(BaseModel):
     draft: str
 
 
+# The Auditor's edit instruction for a phrase group's matches; empty keeps the default banned-phrase rule.
+PHRASE_INSTRUCTION_CHARS = 500
+PhraseInstruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=PHRASE_INSTRUCTION_CHARS)]
+
+
 class PhraseGroupCreate(BaseModel):
     variants: list[str] = []
     kind: str = "literal"
     pattern: str = ""
+    instruction: PhraseInstruction = ""
 
 
 class PhraseGroupUpdate(BaseModel):
     variants: list[str] = []
     kind: str = "literal"
     pattern: str = ""
+    instruction: PhraseInstruction = ""
 
 
 class SlopSuggestionAccept(BaseModel):
     pattern: str
+    instruction: PhraseInstruction = ""
 
 
 # Keep avatar blobs bounded before they reach SQLite.

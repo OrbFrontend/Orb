@@ -53,7 +53,7 @@ _VIEWS: dict[str, str] = {
         SELECT id, title, content, created_at, updated_at
         FROM main.documents""",
     "phrase_bank": f"""
-        SELECT id, COALESCE(kind, 'literal') AS kind, COALESCE(pattern, '') AS pattern, variants
+        SELECT id, COALESCE(kind, 'literal') AS kind, COALESCE(pattern, '') AS pattern, variants, instruction
         FROM main.phrase_bank
         WHERE profile_id = {_ACTIVE_PROFILE}""",
 }
@@ -109,7 +109,7 @@ ASSISTANT_VIEWS: dict[str, tuple[str, ...]] = {
     **LIBRARY_VIEWS,
     "worlds": ("id", "name", "is_global", "dynamic_enabled", "created_at", "updated_at"),
     "documents": ("id", "title", "content", "created_at", "updated_at"),
-    "phrase_bank": ("id", "kind", "pattern", "variants"),
+    "phrase_bank": ("id", "kind", "pattern", "variants", "instruction"),
 }
 _TABLE_FUNCTIONS = frozenset({"json_each", "json_tree"})
 _REFUSED_FUNCTIONS = frozenset({"load_extension"})

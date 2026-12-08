@@ -181,7 +181,7 @@ function sectionItemsHtml(r, key, items) {
           r,
           "doc-audit-item",
           it.sentence,
-          `${_ids(it.ids)}<b>“${esc(it.phrase)}”</b><span class="doc-audit-snippet">${esc(it.sentence)}</span>`,
+          `${_ids(it.ids)}<b>“${esc(it.phrase)}”</b>${it.instruction ? `<span class="doc-audit-snippet">→ ${esc(it.instruction)}</span>` : ""}<span class="doc-audit-snippet">${esc(it.sentence)}</span>`,
         ),
       )
       .join("");

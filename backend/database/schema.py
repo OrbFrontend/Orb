@@ -283,7 +283,9 @@ CREATE TABLE IF NOT EXISTS phrase_bank (
     profile_id TEXT NOT NULL REFERENCES profiles(id) ON DELETE CASCADE,
     variants TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'literal',
-    pattern TEXT
+    pattern TEXT,
+    -- The edit the Auditor asks for in place of its default banned-phrase rule; '' keeps the default.
+    instruction TEXT NOT NULL DEFAULT ''
 );
 
 CREATE INDEX IF NOT EXISTS idx_phrase_bank_profile ON phrase_bank(profile_id);

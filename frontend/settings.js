@@ -562,9 +562,13 @@ export async function showPhraseBankModal() {
       const body = isRegex
         ? `<code class="phrase-regex-pattern">${esc(g.pattern)}</code>`
         : g.variants.map((v) => `<span class="phrase-variant">${esc(v)}</span>`).join("");
-      const count = isRegex ? "regex" : `${g.variants.length} variant${g.variants.length !== 1 ? "s" : ""}`;
+      const shape = isRegex ? "regex" : `${g.variants.length} variant${g.variants.length !== 1 ? "s" : ""}`;
+      const count = g.instruction ? `${shape} · custom edit` : shape;
+      const title = [isRegex ? g.pattern : "", g.instruction ? `Edit instruction: ${g.instruction}` : ""]
+        .filter(Boolean)
+        .join("\n");
       return `
-    <div class="phrase-group-item" data-wf-action="settings:editPhraseGroup" data-id="${g.id}"${isRegex ? ` title="${esc(g.pattern)}"` : ""}>
+    <div class="phrase-group-item" data-wf-action="settings:editPhraseGroup" data-id="${g.id}"${title ? ` title="${escAttr(title)}"` : ""}>
       <div class="phrase-group-variants">${body}</div>
       <div class="phrase-group-count">${count}</div>
     </div>
@@ -721,6 +725,7 @@ function showAddPhraseGroupModal(editId = null, group = null, suggestion = null)
   const kind = group?.kind === "regex" ? "regex" : "literal";
   const variants = group?.variants || [];
   const pattern = group?.pattern || "";
+  const instruction = group?.instruction || "";
 
   const variantRow = (v = "") => `
     <div class="variant-row">
@@ -772,6 +777,13 @@ function showAddPhraseGroupModal(editId = null, group = null, suggestion = null)
           <li style="margin-bottom:3px;"><code>\\.\\.\\.</code> &mdash; escape special chars with <code>\\</code> (here, a literal "...")</li>
         </ul>
       </div>
+    </div>
+
+    <div class="field">
+      <label for="phrase-instruction-input">Edit instruction</label>
+      <textarea id="phrase-instruction-input" class="autosize" style="--rows: 2" maxlength="500"
+        placeholder="Optional, e.g. Replace it with a plain dialogue tag; keep the rest of the sentence.">${esc(instruction)}</textarea>
+      <div class="field-hint">How the Editor should fix this phrase. Leave empty to have it rewrite the sentence.</div>
     </div>
 
     <div class="modal-actions">
@@ -872,6 +884,7 @@ async function _savePhraseGroup(editId) {
   const mode = _phraseMode();
   // Set when the editor was opened from a suggestion: saving accepts it.
   const suggestionId = document.getElementById("phrase-save-btn")?.dataset.suggestionId;
+  const instruction = document.getElementById("phrase-instruction-input")?.value.trim() ?? "";
   let payload;
 
   if (mode === "regex") {
@@ -882,7 +895,7 @@ async function _savePhraseGroup(editId) {
       toast(result.error, true);
       return;
     }
-    payload = { kind: "regex", pattern, variants: [] };
+    payload = { kind: "regex", pattern, variants: [], instruction };
   } else {
     const variantInputs = document.querySelectorAll(".variant-input:not(.phrase-regex-input)");
     const variants = Array.from(variantInputs)
@@ -893,12 +906,12 @@ async function _savePhraseGroup(editId) {
       toast("At least one variant is required", true);
       return;
     }
-    payload = { kind: "literal", variants, pattern: "" };
+    payload = { kind: "literal", variants, pattern: "", instruction };
   }
 
   try {
     if (suggestionId) {
-      await api.post(`/phrase-bank/suggestions/${suggestionId}/accept`, { pattern: payload.pattern });
+      await api.post(`/phrase-bank/suggestions/${suggestionId}/accept`, { pattern: payload.pattern, instruction });
       toast("Phrase group added");
     } else if (editId) {
       await api.put(`/phrase-bank/${editId}`, payload);

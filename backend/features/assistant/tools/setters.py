@@ -33,6 +33,7 @@ _KEYWORDS = 20
 _PHRASE_CHARS = 200
 _VARIANTS = 10
 _PATTERN_CHARS = 300
+_INSTRUCTION_CHARS = 500
 
 # A flag a setter may leave as it is (None), turn on or turn off.
 Switch = bool | None
@@ -88,6 +89,14 @@ class _WorldSet(ToolArguments):
     )
 
 
+# A phrase group's own edit instruction, which the Editor follows for its matches in place of rewriting the sentence.
+_Instruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=_INSTRUCTION_CHARS)]
+_INSTRUCTION_HELP = (
+    "How the Editor should fix a match, e.g. 'Replace it with a plain dialogue tag.', in place of rewriting its sentence. "
+    "Leave empty unless the user says how to fix it."
+)
+
+
 class _PhraseAdd(ToolArguments):
     phrase: _Phrase = Field(description="The phrase replies should not use, as written.")
     variants: list[_Phrase] = Field(
@@ -95,6 +104,7 @@ class _PhraseAdd(ToolArguments):
         max_length=_VARIANTS,
         description="Other wordings of the same phrase, caught as the same group.",
     )
+    instruction: _Instruction = Field(default="", description=_INSTRUCTION_HELP)
 
     _blank = field_validator("phrase", "variants")(not_blank)
 
@@ -105,6 +115,7 @@ class _PatternAdd(ToolArguments):
         max_length=_PATTERN_CHARS,
         description="A Python regular expression, matched case-insensitively within each sentence of a reply.",
     )
+    instruction: _Instruction = Field(default="", description=_INSTRUCTION_HELP)
 
     _blank = field_validator("pattern")(not_blank)
 
@@ -269,7 +280,7 @@ def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
         if already:
             data = {"added": False, "already_in_bank": already, "group_id": known[already[0].casefold()]}
             return ToolOutput(data, f"The phrase bank already has {json.dumps(already[0], ensure_ascii=False)}; nothing added.")
-        group_id = await add_phrase_group(variants)
+        group_id = await add_phrase_group(variants, instruction=args.instruction)
         label = json.dumps(variants[0], ensure_ascii=False)
         return await _bank_added(group_id, label + (f" with {len(variants) - 1} variants" if len(variants) > 1 else ""), host)
 
@@ -297,7 +308,7 @@ def build_setter_tools(view: ViewContext, host: AssistantHost) -> list[Assistant
             return ToolOutput(
                 data, f"The phrase bank already has the pattern {json.dumps(pattern, ensure_ascii=False)}; nothing added."
             )
-        group_id = await add_phrase_group([], "regex", pattern)
+        group_id = await add_phrase_group([], "regex", pattern, args.instruction)
         return await _bank_added(group_id, f"the pattern {json.dumps(pattern, ensure_ascii=False)}", host)
 
     return tools

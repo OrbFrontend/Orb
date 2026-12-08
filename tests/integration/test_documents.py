@@ -282,6 +282,59 @@ async def test_audit_flags_seeded_phrase(client):
     assert any(_BANNED in h["phrase"] for h in hits)
 
 
+async def test_a_phrase_group_instruction_replaces_the_default_rule_for_its_matches(client):
+    from backend.analysis.audit import run_audit
+    from backend.analysis.targets import build_targets, format_numbered_report
+    from backend.database import get_phrase_bank
+    from backend.pipeline.passes.editor.prompts import PATCH_CATEGORY_RULES, patch_instructions
+
+    instruction = "Swap it for a plain physical reaction."
+    await client.post_checked(
+        "/api/phrase-bank", json={"kind": "literal", "variants": [_BANNED], "instruction": f" {instruction} "}
+    )
+    [row] = [g for g in await client.get_json("/api/phrase-bank") if _BANNED in g["variants"]]
+    assert row["instruction"] == instruction
+
+    draft = f"She felt {_BANNED} again."
+    targets = build_targets(run_audit(draft, await get_phrase_bank()), draft)
+    report = format_numbered_report(targets)
+    assert f"edit instruction: {instruction}" in report
+    assert "contains banned phrase(s)" not in report
+    rules = patch_instructions({c for t in targets for c in t.categories})
+    assert PATCH_CATEGORY_RULES["banned_phrase_instruction"] in rules
+    assert PATCH_CATEGORY_RULES["banned_phrases"] not in rules
+
+    # Cleared, the group falls back to the default banned-phrase rule.
+    await client.put_checked(
+        f"/api/phrase-bank/{row['id']}", json={"kind": "literal", "variants": [_BANNED], "instruction": ""}
+    )
+    targets = build_targets(run_audit(draft, await get_phrase_bank()), draft)
+    assert [t.categories for t in targets] == [["banned_phrases"]]
+
+
+def test_a_phrase_hit_reports_the_drafts_own_whole_words():
+    from backend.analysis.detectors.slop_detector import detect_cliches
+
+    def hits(bank, text):
+        return [(h.phrase, h.instruction) for fs in detect_cliches(text, bank).flagged_sentences for h in fs.cliches]
+
+    # Whole words only: a short variant never matches inside a longer word.
+    assert hits([["he said"]], '"Go," she said quietly.') == []
+    assert hits([["the word"]], "She chose the words carefully.") == []
+    # The draft's own casing and punctuation, not the bank's variant.
+    assert hits([["he said"]], '"Go," He, said quietly.') == [("He, said", "")]
+    # A fuzzy hit spans its matching words, not the padded window around them.
+    assert hits([["a shiver ran down her spine"]], "Then A Shiver ran down her spine again.") == [
+        ("A Shiver ran down her spine", "")
+    ]
+    # An overlapping hit from a group with its own instruction wins, whatever its score.
+    bank = [
+        ["a shiver ran down her spine"],
+        {"kind": "literal", "variants": ["shiver ran down her back"], "instruction": "Cut it."},
+    ]
+    assert hits(bank, "A shiver ran down her spine.") == [("shiver ran down her", "Cut it.")]
+
+
 async def test_audit_truncated_excludes_tail(client):
     # The banned phrase lives in the dangling half-sentence of a stopped run --
     # trimmed before scanning, so the report is clean and the tail flagged as excluded.

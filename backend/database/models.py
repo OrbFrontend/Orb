@@ -16,6 +16,7 @@ class LiteralPhraseGroup(TypedDict):
 
     kind: Literal["literal"]
     variants: list[str]
+    instruction: NotRequired[str]
 
 
 class RegexPhraseGroup(TypedDict):
@@ -23,6 +24,7 @@ class RegexPhraseGroup(TypedDict):
 
     kind: Literal["regex"]
     pattern: str
+    instruction: NotRequired[str]
 
 
 PhraseGroup = list[str] | LiteralPhraseGroup | RegexPhraseGroup
@@ -31,13 +33,14 @@ PhraseGroup = list[str] | LiteralPhraseGroup | RegexPhraseGroup
 class PhraseBankRow(TypedDict):
     """A ``phrase_bank`` row as get_phrase_bank_rows() exposes it for UI management -- distinct from :data:`PhraseGroup` (the
     detector-facing shape). ``variants`` is the JSON-*decoded* list; ``kind`` is normalised to ``"literal"`` when the column
-    is NULL, and ``pattern`` to ``""``.
+    is NULL, and ``pattern`` to ``""``. ``instruction`` is the group's own edit instruction, ``""`` for the default rule.
     """
 
     id: int
     kind: str
     variants: list[str]
     pattern: str
+    instruction: str
 
 
 class SlopSuggestionDraft(TypedDict):

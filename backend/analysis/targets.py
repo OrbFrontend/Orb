@@ -71,8 +71,15 @@ def _raw_findings(report: AuditReport, draft: str, phrase_source: str) -> list[t
     """Return ``(span, category, reason)`` triples for actionable findings."""
     raw: list[tuple[str, str, str]] = []
     for fs in report.cliche_result.flagged_sentences:
-        phrases = ", ".join(f'"{h.phrase}"' for h in fs.cliches)
-        raw.append((fs.sentence, "banned_phrases", f"contains banned phrase(s): {phrases}"))
+        # A phrase whose group carries its own edit instruction is reported with it, under a category whose rule defers to it.
+        if plain := [h for h in fs.cliches if not h.instruction]:
+            phrases = ", ".join(f'"{h.phrase}"' for h in plain)
+            raw.append((fs.sentence, "banned_phrases", f"contains banned phrase(s): {phrases}"))
+        for h in fs.cliches:
+            if h.instruction:
+                raw.append(
+                    (fs.sentence, "banned_phrase_instruction", f'contains "{h.phrase}" — edit instruction: {h.instruction}')
+                )
     for fo in report.monotony_result.flagged_openers:
         for s in _repeats(fo):
             raw.append((s, "repetitive_openers", f'opens with "{fo.opener}" like too many nearby sentences'))

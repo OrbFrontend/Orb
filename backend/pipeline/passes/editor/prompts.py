@@ -73,6 +73,7 @@ EDITOR_PATCH_INSTRUCTIONS = (
 # categories the report flags: each numbered issue already names its problem.
 PATCH_CATEGORY_RULES: dict[str, str] = {
     "banned_phrases": "For banned phrases: completely rewrite the sentence to eliminate the banned phrase. Make a creative and bold effort; do not just substitute with similar words.",
+    "banned_phrase_instruction": "For a flagged phrase that has an edit instruction: follow that instruction for it instead of the banned-phrase rule.",
     "repetitive_openers": "For repetitive openers: rewrite flagged sentences so they no longer begin with the same opening words. Vary the sentence structure.",
     "repetitive_templates": "For repetitive templates: restructure flagged sentences so they no longer follow the same POS pattern. Change clause order, combine sentences, vary syntax.",
     "phrase_repetition": "For repetitive phrases: rewrite flagged phrases, changing the subject.",
