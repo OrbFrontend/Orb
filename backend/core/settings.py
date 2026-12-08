@@ -62,6 +62,8 @@ class _SettingsBase(ConnectionSettings):
     assistant_tool_groups: ReadOnly[dict[str, bool]]
     searxng_url: ReadOnly[str]  # empty: the assistant's web search has no server to ask
     director_individual_fragments: ReadOnly[int]
+    editor_reply_edits_enabled: ReadOnly[int]  # the Editor runs recast and rewrite fragments
+    editor_individual_fragments: ReadOnly[int]  # 0 merges each kind's fragments into one Editor call
     workflows_globally_enabled: ReadOnly[int]
 
 

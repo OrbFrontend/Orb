@@ -39,9 +39,9 @@ from .subject_repeats import repeat_scores
 logger = logging.getLogger(__name__)
 
 
-def reply_edits_active(reply_edit_fragments: Sequence[Mapping[str, Any]], *, agent_on: bool) -> bool:
-    """Return whether fragment-defined Editor work should run this turn."""
-    return agent_on and bool(reply_edit_fragments)
+def reply_edits_active(reply_edit_fragments: Sequence[Mapping[str, Any]], settings: Settings, *, agent_on: bool) -> bool:
+    """Return whether fragment-defined Editor work should run this turn: the Agent and the Editor on, and a fragment enabled."""
+    return agent_on and bool(settings.get("editor_reply_edits_enabled", 1)) and bool(reply_edit_fragments)
 
 
 def apply_find_replace_patches(draft: str, patches: object, *, label: str = "", narration_only: bool = False) -> str:
@@ -255,6 +255,39 @@ class _Gates:
         return "edit"
 
 
+def _kind(fragment: Mapping[str, Any]) -> str:
+    return "rewrite" if fragment.get("field_type") == "rewrite" else "recast"
+
+
+def _label(fragment: Mapping[str, Any]) -> str:
+    return fragment.get("label") or fragment.get("injection_label") or fragment.get("id", "")
+
+
+async def _triage(gates: Sequence[_Gates], draft: str, attempt: int, budget: _JudgeBudget) -> list[_Gates] | None:
+    """The gates whose verdict on *draft* is to edit, in order, or ``None`` on a Stop."""
+    live: list[_Gates] = []
+    for each in gates:
+        verdict = await each.check(draft, attempt, budget)
+        if verdict == "stop":
+            return None
+        if verdict == "edit":
+            live.append(each)
+    return live
+
+
+def _edit_calls(reply_edit_fragments: Sequence[Mapping[str, Any]], *, individual: bool) -> list[list[Mapping[str, Any]]]:
+    """The Editor calls the step makes, in order, each the fragments of one kind it carries.
+
+    Individually, each fragment is its own call in ``sort_order``. Merged, every rewrite fragment shares one call and every
+    recast fragment the next: recast patches match exact text, so they come after the rewrite has settled the wording.
+    ``sort_order`` still orders the tasks within a call.
+    """
+    ordered = sorted(reply_edit_fragments, key=lambda item: item.get("sort_order", 0))
+    if individual:
+        return [[fragment] for fragment in ordered]
+    return [call for kind in ("rewrite", "recast") if (call := [fragment for fragment in ordered if _kind(fragment) == kind])]
+
+
 @dataclass(slots=True)
 class ReplyEditResult:
     """The evolving draft and normalized calls produced by all fragments."""
@@ -281,62 +314,81 @@ async def reply_edit_step(
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
-    """Run one forced Editor call per fragment in ``sort_order``: exact patches for a recast fragment, a whole new draft for a
-    rewrite fragment. Each fragment edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
-    kind changes.
+    """Run the fragments' forced Editor calls (see :func:`_edit_calls`): exact patches for recast fragments, a whole new draft
+    for rewrite fragments. Each call edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
+    kind changes. ``editor_individual_fragments`` off merges the fragments of each kind into one call.
 
-    A fragment with a condition first evaluates it on the draft as the earlier fragments left it, reading the other texts and
-    the reply count from *conditions*, and is skipped when it does not hold (or fails); ``{{condition}}`` in its description
-    then stands for the script and the values it read. A fragment with a gate question next asks the Judge about that draft,
-    and is skipped on a no. The gate may also show the Judge some of *recent_replies* (newest first). Every first gate in the
-    step shares one ``GATE_BUDGET_SECONDS`` of Judge waiting.
+    A fragment with a condition first evaluates it on the draft as the earlier calls left it, reading the other texts and the
+    reply count from *conditions*, and is skipped when it does not hold (or fails); ``{{condition}}`` in its description then
+    stands for the script and the values it read. A fragment with a gate question next asks the Judge about that draft, and
+    is skipped on a no. The gate may also show the Judge some of *recent_replies* (newest first). Every first gate in the step
+    shares one ``GATE_BUDGET_SECONDS`` of Judge waiting. A merged call checks all its fragments' gates on the same draft and
+    carries only the fragments they let through; none makes no call.
 
     A strict fragment (``gate_script_strict`` or ``gate_question_strict``, on a gate that is set) checks its gates again on
     each edit that changed the draft, and edits again while every strict gate and the condition still hold, up to
-    ``STRICT_MAX_RETRIES`` more times; a lenient Judge gate is asked only before the first edit. Each strict fragment's Judge
-    re-checks share their own ``GATE_BUDGET_SECONDS``, and one the Judge cannot answer ends the retries unless a strict
-    condition still holds. Re-check records carry their ``attempt``, and hitting the limit adds a ``fragment_strict`` record.
+    ``STRICT_MAX_RETRIES`` more times; a lenient Judge gate is asked only before the first edit. A merged retry carries only
+    the strict fragments still triggering. Each strict fragment's Judge re-checks share their own ``GATE_BUDGET_SECONDS``, and
+    one the Judge cannot answer ends the retries unless a strict condition still holds. Re-check records carry their
+    ``attempt``, and hitting the limit adds a ``fragment_strict`` record.
 
-    A fragment whose call fails is reported as a ``failure`` event and skipped; the draft keeps the earlier edits and the later
-    fragments still run.
+    A call that fails is reported as a ``failure`` event and its fragments are skipped; the draft keeps the earlier edits and
+    the later calls still run.
 
-    A fragment that changed the draft yields a ``fired`` event after its first ``draft_update``.
+    Each fragment a call carried yields a ``fired`` event after the call's first ``draft_update``: a merged edit cannot be
+    told apart by fragment, so every fragment in it starts its cooldown.
     """
     current = draft
     all_calls: list[ParsedToolCall] = []
-    fragments = sorted(reply_edit_fragments, key=lambda item: item.get("sort_order", 0))
     judge_budget = _JudgeBudget()
     step = ""
+    individual = bool(settings.get("editor_individual_fragments", 1))
 
-    for fragment in fragments:
+    for fragments in _edit_calls(reply_edit_fragments, individual=individual):
         if client.is_aborted:
             break
-        kind = "rewrite" if fragment.get("field_type") == "rewrite" else "recast"
+        kind = _kind(fragments[0])
         build_prompt, tool_choice = _KINDS[kind]
-        label = fragment.get("label") or fragment.get("id", "")
         if kind != step:
             step = kind
             yield {"type": "step", "step": kind}
 
-        gates = _Gates(fragment, client, all_calls, conditions, judge_config, effective_msg, recent_replies, macros)
-        max_edits = 1 + (STRICT_MAX_RETRIES if gates.strict else 0)
+        only = fragments[0] if len(fragments) == 1 else None
         with measure_step(
             timing_entries,
             "editor",
-            fragment.get("label") or fragment.get("injection_label") or fragment["id"],
-            fragment_id=fragment["id"],
+            _label(only) if only else f"{kind.title()} fragments (combined)",
+            fragment_id=only["id"] if only else "",
             stopped=lambda: client.is_aborted,
         ) as timing:
-            verdict = await gates.check(current, 1, judge_budget)
-            if verdict == "skip":
+            checked = await _triage(
+                [
+                    _Gates(each, client, all_calls, conditions, judge_config, effective_msg, recent_replies, macros)
+                    for each in fragments
+                ],
+                current,
+                1,
+                judge_budget,
+            )
+            stopped = checked is None
+            live = checked or []
+            if checked == []:
                 timing["status"] = "skipped"
-            edits, fired = 0, False
-            while verdict == "edit":
+            max_edits = 1 + (STRICT_MAX_RETRIES if any(gates.strict for gates in live) else 0)
+            edits = 0
+            fired: set[str] = set()
+            while live:
                 if edits == max_edits:
-                    all_calls.append(_strict_limit_record(fragment, edits))
-                    logger.warning("Strict fragment %r still triggered after %d edits; keeping the last", fragment["id"], edits)
+                    # Only strict fragments are still live after the first edit.
+                    for gates in live:
+                        all_calls.append(_strict_limit_record(gates.fragment, edits))
+                        logger.warning(
+                            "Strict fragment %r still triggered after %d edits; keeping the last", gates.fragment["id"], edits
+                        )
                     break
                 edits += 1
+                label = ", ".join(_label(gates.fragment) for gates in live)
+                ids = [gates.fragment.get("id", "") for gates in live]
                 resp: CompletionMessage = {}
                 try:
                     async for event in _forced_edit_call(
@@ -344,7 +396,7 @@ async def reply_edit_step(
                         base,
                         resp,
                         current,
-                        build_prompt(with_condition(fragment, gates.condition), draft=current),
+                        build_prompt(*(with_condition(gates.fragment, gates.condition) for gates in live), draft=current),
                         settings,
                         writer_request=writer_request,
                         tool_choice=tool_choice,
@@ -355,13 +407,13 @@ async def reply_edit_step(
                         yield event
                 except Exception as exc:
                     timing["status"] = "failed"
-                    logger.exception("%s fragment %r failed; skipping it", kind.title(), fragment.get("id", ""))
+                    logger.exception("%s fragments %r failed; skipping them", kind.title(), ids)
                     yield {"type": "failure", "during": kind, "label": label, "error": exc}
                     break
                 # A stop cuts the call short; its edits may be half-written, so the
                 # draft keeps the earlier finished edits only.
                 if client.is_aborted:
-                    verdict = "stop"
+                    stopped = True
                     break
 
                 parsed = parse_tool_calls(resp)
@@ -374,24 +426,26 @@ async def reply_edit_step(
                 changed = current != before
                 if changed:
                     yield {"type": "draft_update", "draft": current}
-                    if not fired:
-                        # A draft step fires when it changed the draft, which starts its cooldown.
-                        fired = True
-                        yield {"type": "fired", "fragment_id": fragment["id"]}
+                    # A fragment fires when its call changed the draft, which starts its cooldown.
+                    for fragment_id in ids:
+                        if fragment_id not in fired:
+                            fired.add(fragment_id)
+                            yield {"type": "fired", "fragment_id": fragment_id}
                 logger.info(
-                    "%s fragment %r completed (edit=%d, changed=%s): %s",
+                    "%s fragments %r completed (edit=%d, changed=%s): %s",
                     kind.title(),
-                    fragment.get("id", ""),
+                    ids,
                     edits,
                     changed,
                     json.dumps(resp, default=str),
                 )
-                if not gates.strict:
-                    break
+                live = [gates for gates in live if gates.strict]
                 # An edit that left the draft as it was leaves every verdict as it was too.
-                if changed:
-                    verdict = await gates.check(current, edits + 1, judge_budget)
-        if verdict == "stop":
+                if changed and live:
+                    checked = await _triage(live, current, edits + 1, judge_budget)
+                    stopped = checked is None
+                    live = checked or []
+        if stopped:
             break
 
     yield {"type": "done", "result": ReplyEditResult(draft=current, tool_calls=all_calls)}

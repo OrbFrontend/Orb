@@ -8,8 +8,9 @@ Create or edit an Interactive Fragment and choose **recast (edits
 reply)** as its Field Type. The **Injection Label** becomes the Editor task
 heading, and **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent and at least one recast or rewrite
-fragment are enabled. It does not depend on the Output Auditor.
+The feature is active whenever the Agent, the **Editor** toggle in the
+Workflows panel, and at least one recast or rewrite fragment are enabled. It
+does not depend on the Output Auditor.
 Card-embedded fragments use the same fields and behavior.
 
 ## Pipeline placement
@@ -33,6 +34,24 @@ A fragment with a **Cooldown** rests for that many turns after it changed the
 draft; a turn where its edits changed nothing does not start it. In a group
 chat the cooldown counts exchanges: every reply in an exchange reads the
 cooldowns the exchange started with, so the fragment may run once per speaker.
+
+### Merged calls
+
+The Editor card's **Individual fragment processing** box, on by default, gives
+each fragment its own call as above. Turned off, the Editor makes at most two
+calls: one rewrite call carrying every rewrite fragment, then one recast call
+carrying every recast fragment, each fragment under its own heading in
+`sort_order`. The rewrite goes first because recast patches match exact text.
+Mixed sort orders between the two kinds are not kept.
+
+A merged call checks each fragment's condition and Judge gate on the same draft,
+before the call, and carries only the fragments they let through; when none
+pass, no call is made. After the edit, a merged call's strict fragments are
+checked again as [below](#strict), and the retry carries only those still
+triggering. A merged edit cannot be split by fragment, so when it changes the
+draft every fragment it carried starts its cooldown. The call shows as one
+*Rewrite fragments (combined)* or *Recast fragments (combined)* timing, and a
+failed call skips all of its fragments.
 
 This placement applies to the shared conversation pipeline: send, continue,
 regenerate, fork-edit, Magic Rewrite, and every generated group-chat reply.

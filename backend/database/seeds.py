@@ -384,6 +384,8 @@ DEFAULT_SETTINGS: Settings = {
     "assistant_tool_groups": {},
     "searxng_url": "",
     "director_individual_fragments": 0,
+    "editor_reply_edits_enabled": 1,
+    "editor_individual_fragments": 1,
     "workflows_globally_enabled": 1,
 }
 

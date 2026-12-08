@@ -495,6 +495,16 @@ function buildWorkflowToggleRows() {
   return masterRow + workflowRows;
 }
 
+// A pass's "Individual fragment processing" box: one LLM call per fragment instead of one combined call.
+function individualFragmentsBox(what, checked, action) {
+  return `<div class="lg-config">
+             <label class="lg-enforce-label" title="${what} More focused output; higher latency.">
+               <input type="checkbox" ${checked ? "checked" : ""} data-wf-action="settings:${action}" data-wf-on="change">
+               Individual fragment processing
+             </label>
+           </div>`;
+}
+
 export function renderToolsPanel() {
   $("agent-enable-chk").checked = S.agentEnabled;
   $("agent-master-card").classList.toggle("tool-on", S.agentEnabled);
@@ -527,12 +537,11 @@ export function renderToolsPanel() {
              </label>
            </div>`;
     else if (t.id === "direct_scene" && on)
-      extras = `<div class="lg-config">
-             <label class="lg-enforce-label" title="Director fills each interactive fragment in its own LLM call. More focused output; higher latency.">
-               <input type="checkbox" ${S.directorIndividualFragments ? "checked" : ""} data-wf-action="settings:individualFragments" data-wf-on="change">
-               Individual fragment processing
-             </label>
-           </div>`;
+      extras = individualFragmentsBox(
+        "Director fills each interactive fragment in its own LLM call.",
+        S.directorIndividualFragments,
+        "individualFragments",
+      );
     cardById[t.id] = toggleCard(
       on,
       t.name,
@@ -541,9 +550,30 @@ export function renderToolsPanel() {
     );
   }
 
+  const editorOn = S.editorReplyEditsEnabled;
+  const editorCard = toggleCard(
+    editorOn,
+    "Editor",
+    'data-wf-action="settings:editorEnabled" data-wf-on="change"',
+    `<div class="tool-card-desc">Edits or rewrites the finished reply with recast and rewrite fragments.</div>${
+      editorOn
+        ? individualFragmentsBox(
+            "Editor applies each fragment in its own LLM call.",
+            S.editorIndividualFragments,
+            "editorIndividualFragments",
+          )
+        : ""
+    }`,
+  );
+
   $("tools-list").classList.toggle("workflows-off", !S.agentEnabled);
   $("tools-list").innerHTML =
-    divider("Director") + cardById.direct_scene + agenticLorebookCard + divider("Editor") + cardById.editor_apply_patch;
+    divider("Director") +
+    cardById.direct_scene +
+    agenticLorebookCard +
+    divider("Editor") +
+    editorCard +
+    cardById.editor_apply_patch;
 
   const secEl = $("tools-list-secondary");
   if (secEl) {
@@ -1063,6 +1093,8 @@ registerActions("settings", {
     ),
   editorDiff: (el) => persistSettings({ show_editor_diff: el.checked }, renderToolsPanel),
   individualFragments: (el) => persistSettings({ director_individual_fragments: el.checked }, renderToolsPanel),
+  editorEnabled: (el) => persistSettings({ editor_reply_edits_enabled: el.checked }, renderToolsPanel),
+  editorIndividualFragments: (el) => persistSettings({ editor_individual_fragments: el.checked }, renderToolsPanel),
   agenticLorebook: (el) => persistSettings({ agentic_lorebook_enabled: el.checked }, renderToolsPanel),
   workflowsGlobal: (el) => persistSettings({ workflows_globally_enabled: el.checked }, renderToolsPanel),
   workflowEnabled: (el) => toggleWorkflowEnabled(el.dataset.workflowId, el.checked),

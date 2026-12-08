@@ -15,8 +15,8 @@ Create or edit an Interactive Fragment and choose **rewrite (rewrites reply)**
 as its Field Type. The **Injection Label** becomes the Editor task heading, and
 **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent and at least one rewrite or recast
-fragment are enabled. Card-embedded fragments use the same fields and behavior;
+The feature is active whenever the Agent, the **Editor** toggle in the
+Workflows panel, and at least one rewrite or recast fragment are enabled. Card-embedded fragments use the same fields and behavior;
 their `field_type` is `rewrite`.
 
 ## Pipeline placement
@@ -24,7 +24,9 @@ their `field_type` is `rewrite`.
 Rewrite and recast fragments run as one step, in a single `sort_order`, after
 the Writer, any Output Auditor edits, and the subject fixation edit, and before Feedback and all secondary workflows. Each fragment works on
 the draft the earlier ones left, so a recast fragment placed after a rewrite
-fragment patches the rewritten reply. The status line shows *Rewriting the
+fragment patches the rewritten reply. With the Editor's **Individual fragment
+processing** off, all rewrite fragments share one call instead; see
+[Recast Fragments](recast-fragments.md#merged-calls). The status line shows *Rewriting the
 reply…* while a rewrite fragment runs.
 
 See [Recast Fragments](recast-fragments.md#pipeline-placement) for which turns

@@ -93,6 +93,53 @@ async def test_rewrite_runs_between_recasts_in_sort_order_and_replaces_the_draft
     assert assistant["content"] == "She strides in and takes a seat."
 
 
+async def test_merged_editor_calls_run_every_rewrite_then_every_recast(client, llm_mock):
+    cid = "conv-rewrite-merged"
+    await dbmod.create_conversation(cid, "merged", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True, "editor_individual_fragments": False})
+    await _create_fragment(client, "after_rewrite", "recast", 3)
+    await _create_fragment(client, "present_tense", "rewrite", 2)
+    await _create_fragment(client, "before_rewrite", "recast", 1)
+    await _create_fragment(client, "shout", "rewrite", 4)
+
+    llm_mock.enqueue_writer("She walked in. She sat down.")
+    llm_mock.enqueue_editor(_rewrite("She strides in and sits."))
+    llm_mock.enqueue_recast([*_find_replace("strides", "storms"), *_find_replace("sits", "takes a seat")])
+
+    events = await _drain(handle_turn(cid, "hello"))
+
+    edit_calls = [call for call in llm_mock.captured if call["pass"] in ("recast", "editor")]
+    assert [call["tool_choice"]["function"]["name"] for call in edit_calls] == ["editor_rewrite", "editor_find_replace"]
+    rewrite_prompt, recast_prompt = (call["messages"][-1]["content"] for call in edit_calls)
+    # Each call carries every fragment of its kind, in sort_order, under its own heading.
+    assert "tasks below" in rewrite_prompt and rewrite_prompt.index("## Present Tense") < rewrite_prompt.index("## Shout")
+    assert recast_prompt.index("## Before Rewrite") < recast_prompt.index("## After Rewrite")
+    assert edit_calls[1]["messages"][-2]["content"] == "She strides in and sits."
+
+    assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "writer",
+        "rewrite",
+        "recast",
+    ]
+    assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
+    assert assistant["content"] == "She storms in and takes a seat."
+
+
+async def test_the_editor_switch_off_skips_recast_and_rewrite_fragments(client, llm_mock):
+    cid = "conv-editor-off"
+    await dbmod.create_conversation(cid, "editor off", "Bot", "a scenario")
+    await client.put("/api/settings", json={"enable_agent": True, "editor_reply_edits_enabled": False})
+    await _create_fragment(client, "present_tense", "rewrite", 1)
+    await _create_fragment(client, "tidy", "recast", 2)
+    llm_mock.enqueue_writer("She walked in.")
+
+    await _drain(handle_turn(cid, "hello"))
+
+    assert not [call for call in llm_mock.captured if call["pass"] in ("recast", "editor")]
+    assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
+    assert assistant["content"] == "She walked in."
+
+
 async def test_structural_repetition_rewrites_without_the_length_guard(client, llm_mock):
     cid = "conv-structural"
     await dbmod.create_conversation(cid, "structural", "Bot", "a scenario")

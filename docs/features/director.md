@@ -83,7 +83,9 @@ through their place from the same combined call. Known skips add no call.
 Individual processing already gives each field its own call.
 
 Recast and rewrite fragments run afterward as Editor tasks and do not enter the
-Director schema or Scene Guidance.
+Director schema or Scene Guidance. The **Editor** card in the Workflows panel
+turns them on and off, and has its own **Individual fragment processing** box;
+see [Recast Fragments](recast-fragments.md#merged-calls).
 
 ## Inspector in the chat
 

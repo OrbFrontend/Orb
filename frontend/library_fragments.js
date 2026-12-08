@@ -160,6 +160,8 @@ async function toggleMoodFragmentEnabled(id, newEnabled) {
 
 // Group interactive fragments by stage: Judge & Director, State, and Editor.
 const EDITOR_LANE_FIELD_TYPES = new Set(["feedback", "recast", "rewrite"]);
+// The Editor switch gates these on top of the Agent.
+const REPLY_EDIT_FIELD_TYPES = new Set(["recast", "rewrite"]);
 // Editor edits of the reply, which a Judge question can gate.
 const GATED_FIELD_TYPES = new Set(["recast", "rewrite"]);
 // Mirrors backend STRICT_MAX_RETRIES.
@@ -197,8 +199,13 @@ export async function loadInteractiveFragments() {
   }
 }
 
-// Direction gates before-Writer state updates, which the fragment list notes.
-subscribe("settings", (patch) => ("enable_agent" in patch || "enabled_tools" in patch) && renderInteractiveFragments());
+// Direction gates before-Writer state updates and the Editor gates recast and rewrite fragments, which the fragment list notes.
+subscribe(
+  "settings",
+  (patch) =>
+    ("enable_agent" in patch || "enabled_tools" in patch || "editor_reply_edits_enabled" in patch) &&
+    renderInteractiveFragments(),
+);
 
 function _bySortOrder(fragments) {
   return [...fragments].sort((a, b) => {
@@ -1081,16 +1088,19 @@ function _featureGate(f) {
   // Not disabled: the fragment is still injected and editable by hand.
   const stateUpdatesOff = _stateUpdatesOffReason(f);
   const agentOff = EDITOR_LANE_FIELD_TYPES.has(f.field_type) && !S.agentEnabled;
+  const editorOff = REPLY_EDIT_FIELD_TYPES.has(f.field_type) && !S.editorReplyEditsEnabled;
   // Without a Judge, decisions remain enabled but are skipped at runtime.
   const judgeOff = f.field_type === "decision" && decisionConfig()?.configured === false;
   const title = stateUpdatesOff
     ? `${stateUpdatesOff} -- this fragment is still injected and editable in the Inspector's State tab, but not updated automatically`
     : agentOff
       ? "Agent is disabled -- enable it to use this fragment"
-      : judgeOff
-        ? "No Judge endpoint is configured -- this decision is skipped"
-        : f.description || "";
-  return { disabled: agentOff, title };
+      : editorOff
+        ? "The Editor is off -- enable it in the Workflows panel to use this fragment"
+        : judgeOff
+          ? "No Judge endpoint is configured -- this decision is skipped"
+          : f.description || "";
+  return { disabled: agentOff || editorOff, title };
 }
 
 function _cardMoodSidepanelHtml() {

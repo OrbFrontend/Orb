@@ -443,8 +443,10 @@ stage by stage (judge, director, state, editor), each with its `position`, the
 order it runs in within its stage. Field types go by the editor's names:
 `single` and `list` are stored as `string` and `array`, and a `yes_no` decision
 is stored as `noul`. A listing or a create says when a switch keeps fragments
-from taking effect: the Director for moods and scene fields, the Agent for
-state, feedback, recast and rewrite, a Judge endpoint for decisions.
+from taking effect: the Director for moods and scene fields, the Editor for
+recast and rewrite, the Agent for state and feedback, a Judge endpoint for
+decisions. When a switch is on but the Agent above it is off, the note names the
+Agent.
 `read_fragment` reads one fragment with its texts fitted to one result, and a
 decision's question, situation and outcomes, each outcome by its key (`true`
 and `false`, an option's name, or a level from `0`); naming one text in `field`

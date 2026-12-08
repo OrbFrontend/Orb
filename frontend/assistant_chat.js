@@ -85,6 +85,8 @@ const SWITCH_KEYS = [
   "enable_agent",
   "enabled_tools",
   "director_individual_fragments",
+  "editor_reply_edits_enabled",
+  "editor_individual_fragments",
   "agentic_lorebook_enabled",
   "workflows_globally_enabled",
   "workflow_enabled",

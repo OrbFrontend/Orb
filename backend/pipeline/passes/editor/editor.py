@@ -398,7 +398,7 @@ async def editor_stage(
         str(fragment["id"]): int(fragment.get("cooldown_turns") or 0)
         for fragment in (*feedback_fragments, *reply_edit_fragments)
     }
-    reply_edits_needed = reply_edits_active(reply_edit_fragments, agent_on=cfg.agent_on)
+    reply_edits_needed = reply_edits_active(reply_edit_fragments, settings, agent_on=cfg.agent_on)
     editor_will_run = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
 
     # writer_done says whether an Editor sub-step follows; each sub-step emits its own step_start.

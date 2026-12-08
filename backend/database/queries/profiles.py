@@ -28,6 +28,8 @@ PROFILE_SETTINGS: tuple[str, ...] = (
     "agentic_lorebook_enabled",
     "lorebook_recursive_scan",
     "director_individual_fragments",
+    "editor_reply_edits_enabled",
+    "editor_individual_fragments",
     "prevent_prompt_overrides",
     "hide_streaming_until_baked",
     "reasoning_enabled_passes",

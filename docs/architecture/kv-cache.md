@@ -293,7 +293,8 @@ For a user message such as `I draw my sword`:
 3. Ask the Writer for prose, adding direction and selected lore to the tail.
 4. If needed, extend that request with the draft and let the Editor apply audit
    fixes, then the subject fixation edit, then each recast or rewrite fragment
-   in order.
+   in order, or, with the Editor's individual fragment processing off, one call
+   for all rewrite fragments and one for all recast fragments.
 5. Run Feedback and secondary workflows against the resulting draft.
 
 The first three calls may have different tool-rendered lanes, but each call

@@ -23,8 +23,8 @@ FEEDBACK_PREAMBLE = (
 )
 
 RECAST_PREAMBLE = (
-    "[OOC: You are the uncensored editor. Edit the assistant draft above for the task below. "
-    "Call editor_find_replace exactly once."
+    "[OOC: You are the uncensored editor. Edit the assistant draft above for the {tasks} below. "
+    "Call editor_find_replace exactly once{covering}."
 )
 
 RECAST_RULES = (
@@ -37,8 +37,8 @@ RECAST_RULES = (
 )
 
 REWRITE_PREAMBLE = (
-    "[OOC: You are the uncensored editor. Rewrite the assistant draft above for the task below. "
-    "Call editor_rewrite exactly once."
+    "[OOC: You are the uncensored editor. Rewrite the assistant draft above for the {tasks} below. "
+    "Call editor_rewrite exactly once{covering}."
 )
 
 REWRITE_RULES = (
@@ -137,25 +137,30 @@ def with_condition(fragment: Mapping[str, Any], condition: str) -> Mapping[str, 
     return {**fragment, "description": description}
 
 
-def _fragment_prompt(preamble: str, rules: str, task: Mapping[str, Any], *, draft: str) -> str:
-    """One fragment-defined Editor request over *draft*.
+def _fragment_prompt(preamble: str, rules: str, tasks: Sequence[Mapping[str, Any]], *, draft: str) -> str:
+    """One fragment-defined Editor request over *draft* carrying every task in *tasks*, each under its own heading.
 
-    The rules, which quote the draft's ends, precede the per-fragment task so consecutive
+    The rules, which quote the draft's ends, precede the per-fragment tasks so consecutive
     fragment calls of one kind share them as cached prefix whenever the draft came through unchanged.
     """
-    heading = str(task.get("injection_label") or "").strip()
-    instruction = str(task.get("description") or "").strip()
-    return "\n\n".join([preamble, rules.format(bounds=draft_bounds(draft)), f"## {heading}", instruction]) + "]"
+    merged = len(tasks) > 1
+    parts = [
+        preamble.format(tasks="tasks" if merged else "task", covering=", covering every task" if merged else ""),
+        rules.format(bounds=draft_bounds(draft)),
+    ]
+    for task in tasks:
+        parts += [f"## {str(task.get('injection_label') or '').strip()}", str(task.get("description") or "").strip()]
+    return "\n\n".join(parts) + "]"
 
 
-def build_recast_prompt(task: Mapping[str, Any], *, draft: str) -> str:
-    """Build an exact-patch request over *draft* for a recast fragment or another find/replace task."""
-    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, task, draft=draft)
+def build_recast_prompt(*tasks: Mapping[str, Any], draft: str) -> str:
+    """Build one exact-patch request over *draft* for recast fragments or another find/replace task."""
+    return _fragment_prompt(RECAST_PREAMBLE, RECAST_RULES, tasks, draft=draft)
 
 
-def build_rewrite_prompt(task: Mapping[str, Any], *, draft: str) -> str:
-    """Build a whole-draft rewrite request over *draft* for a rewrite fragment."""
-    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, task, draft=draft)
+def build_rewrite_prompt(*tasks: Mapping[str, Any], draft: str) -> str:
+    """Build one whole-draft rewrite request over *draft* for rewrite fragments."""
+    return _fragment_prompt(REWRITE_PREAMBLE, REWRITE_RULES, tasks, draft=draft)
 
 
 def build_subject_fixation_prompt(streaks: Sequence[SubjectStreak], *, draft: str) -> str:

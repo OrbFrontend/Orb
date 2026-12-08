@@ -300,10 +300,18 @@ async def effect_note(field_type: str, settings: Settings, host: AssistantHost) 
         needs, switch = "", ""
     elif field_type in ("mood", "string", "array"):
         needs, switch = "The Director chooses moods and fills scene fields", "director"
+    elif field_type in REPLY_EDIT_FIELD_TYPES:
+        needs, switch = "The Editor runs recasts and rewrites", "editor"
     else:
-        needs, switch = "The Agent runs state updates, feedback, recasts and rewrites", "agent"
-    if not switch or switches[switch] is True:
+        needs, switch = "The Agent runs state updates and feedback", "agent"
+    if not switch or (state := switches[switch]) is True:
         return ""
+    if isinstance(state, dict):
+        # The fragment's own switch is on; the Agent above it is what is off.
+        return (
+            f"{needs}; that switch is on, but the Agent is off now, so this has no effect yet. Tell the user; turn the Agent "
+            "on only if they ask."
+        )
     return f"{needs}, and it is off now, so this has no effect yet. Tell the user; turn it on only if they ask."
 
 

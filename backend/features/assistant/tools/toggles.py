@@ -81,6 +81,10 @@ def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
         "agent": _Switch("Agent", "enable_agent", default=True),
         "director": _Switch("Director", "enabled_tools", "agent", item="direct_scene"),
         "director_individual_fragments": _Switch("Individual fragment processing", "director_individual_fragments", "agent"),
+        "editor": _Switch("Editor", "editor_reply_edits_enabled", "agent", default=True),
+        "editor_individual_fragments": _Switch(
+            "Editor individual fragment processing", "editor_individual_fragments", "editor", default=True
+        ),
         "output_auditor": _Switch("Output Auditor", "enabled_tools", "agent", item="editor_apply_patch"),
         "agentic_lorebook": _Switch("Agentic Lorebook", "agentic_lorebook_enabled", "agent"),
         "workflows": _Switch("Secondary workflows", "workflows_globally_enabled", default=True),
@@ -112,11 +116,12 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
     description = (
         "Turn one pipeline switch on or off, only when the user asks for it to change; read_settings shows whether one is "
         "on. "
-        "agent is the master of the Director, Output Auditor, Agentic Lorebook, state updates, feedback, recast and rewrite "
-        "(the Length Guard is a rewrite fragment); workflows (secondary workflows) is the master of each workflow:<id>. A "
-        "master that is off keeps the switches under it from taking effect; it is reported, not changed. "
-        "director_individual_fragments: the Director fills each fragment in its own call. agentic_lorebook: the agent picks "
-        "the lore entries to use."
+        "agent is the master of the Director, Editor, Output Auditor, Agentic Lorebook, state updates and feedback; editor "
+        "runs recast and rewrite fragments (the Length Guard is a rewrite fragment); workflows (secondary workflows) is the "
+        "master of each workflow:<id>. A master that is off keeps the switches under it from taking effect; it is reported, "
+        "not changed. director_individual_fragments: the Director fills each fragment in its own call. "
+        "editor_individual_fragments: the Editor runs each recast and rewrite fragment in its own call; off, it runs all "
+        "rewrites in one call, then all recasts in one. agentic_lorebook: the agent picks the lore entries to use."
     )
 
     @tools.add("write", _ToggleArgs, description, idempotent=True)
@@ -133,7 +138,9 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
         summary = f"Turned {switch.label} {wanted}." if changed else f"{switch.label} was already {wanted}."
         data: dict[str, Any] = {"changed": [name] if changed else [], "switches": {name: _gated(switch.read(after), master_on)}}
         if name == "output_auditor" and not on:
-            data["note"] = "Recast, rewrite and feedback fragments can still run an Editor pass; they are set per fragment."
+            data["note"] = (
+                "Recast and rewrite fragments still run under the editor switch, and feedback fragments per fragment."
+            )
         if on and switch.gate and not master_on:
             master = table[switch.gate].label
             summary += f" It has no effect while {master} is off."
