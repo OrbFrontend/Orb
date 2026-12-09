@@ -101,6 +101,6 @@ Full documentation is at **https://orbfrontend.github.io/Orb/**
 
 ## Contributing & Discussions
 
-Check this out before opening a PR: https://github.com/OrbFrontend/Orb/blob/main/CONTRIBUTING.md
+Bug report, feature requests, PRs are welcome: https://github.com/OrbFrontend/Orb/blob/main/CONTRIBUTING.md
 
 Ideas, help requests, and questions go here: https://github.com/OrbFrontend/Orb/discussions
