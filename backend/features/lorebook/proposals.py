@@ -376,8 +376,8 @@ def _validate_operation(
         item["target_content"] = _clean_str(resolved.target_row.get("content"))
 
     # `suppress` and `archive` carry no body: one hides an authored entry and injects nothing, the other retires an overlay row
-    # it does not rewrite. Both read their target's name off the row, which is why the schema tells the model to omit `name` and
-    # `content` for a retract.
+    # it does not rewrite. Both read their target's name off the row, which is why the schema asks for an empty `name` and
+    # `content` on a retract.
     if resolved.op in ("suppress", "archive"):
         if resolved.op == "suppress":
             # The marker inherits its target's name so the drawer and the review

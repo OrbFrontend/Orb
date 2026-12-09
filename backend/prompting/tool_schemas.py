@@ -98,7 +98,8 @@ _PROPOSE_WORLD_CHANGES_DESCRIPTION = (
 
 # Fixed, feature-gated Dynamic Worlds schema. Expose activation choices only; other fields use reviewed defaults.
 # validate_proposal derives stored verbs. Keep rationale before each change and operations before summary, allowing an empty
-# proposal without a precommitted summary.
+# proposal without a precommitted summary. Every field the validator may need is required, with an empty value where it does not
+# apply: constrained decoders emit optional keys in a fixed order, so a model that skips one cannot come back for it.
 PROPOSE_WORLD_CHANGES_TOOL = {
     "type": "function",
     "function": {
@@ -127,29 +128,33 @@ PROPOSE_WORLD_CHANGES_TOOL = {
                                 ),
                             },
                             "target_entry_id": {
-                                "type": "integer",
+                                "type": ["integer", "null"],
                                 "description": (
-                                    "The id of the entry being revised or retracted, exactly as listed in the "
-                                    "catalog. Omit for create."
+                                    "For revise or retract, the id of the entry, exactly as listed in the catalog. "
+                                    "For create, null."
                                 ),
                             },
                             "target_world": {
                                 "type": "string",
                                 "description": (
-                                    "For create only: the stable world_id shown in the destination World's "
-                                    "catalog heading. Required when the catalog lists more than one World. "
-                                    "Omit for every other op -- those go wherever the entry they name already is."
+                                    "For create when the catalog lists more than one World, the stable world_id "
+                                    "shown in the destination World's catalog heading. Otherwise an empty string -- "
+                                    "revise and retract go wherever the entry they name already is."
                                 ),
                             },
                             "name": {
                                 "type": "string",
                                 "description": (
-                                    "Short title for the entry, e.g. the person, place or fact it covers. Omit for retract."
+                                    "For create or revise, the entry title, e.g. the person, place or fact it covers. "
+                                    "For retract, use an empty string."
                                 ),
                             },
                             "content": {
                                 "type": "string",
-                                "description": "The note itself, stated plainly in one or two sentences. Omit for retract.",
+                                "description": (
+                                    "For create or revise, the note itself, stated plainly in one or two sentences. "
+                                    "For retract, use an empty string."
+                                ),
                             },
                             "activation": {
                                 "type": "string",
@@ -165,7 +170,7 @@ PROPOSE_WORLD_CHANGES_TOOL = {
                                 "description": "Words that should bring this entry back. Required for keywords activation.",
                             },
                         },
-                        "required": ["rationale", "op"],
+                        "required": ["rationale", "op", "target_entry_id", "target_world", "name", "content"],
                     },
                 },
                 "summary": {
