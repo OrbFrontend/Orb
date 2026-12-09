@@ -404,11 +404,11 @@ async def editor_stage(
     history: Sequence[Mapping[str, Any]] | None = None,
     speaker_member_id: str | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
-    """Gating + writer->editor boundary event + editor pass + event translation.
+    """Gating + editor pass + event translation.
 
-    Decides whether the editor runs (the audit, reply edits or feedback wanted, given a non-empty draft), emits the ``writer_done``
-    boundary, then runs :func:`editor_pass` and folds the results back into *state* (``resp_text``, ``reasoning_editor``,
-    ``feedback_values``, ``latency``).
+    Decides whether the editor runs (the audit, reply edits or feedback wanted, given a non-empty draft), then runs
+    :func:`editor_pass` and folds the results back into *state* (``resp_text``, ``reasoning_editor``, ``feedback_values``,
+    ``latency``). Each sub-step announces itself with its own ``step_start``.
     """
     # The feedback step is an editor sub-step (it runs on the final text), not a top-level pass: it shares the editor's
     # reasoning channel and timing and surfaces only its user-facing note. Feedback, recast and rewrite fragments are Post-Writer
@@ -423,12 +423,9 @@ async def editor_stage(
         for fragment in (*feedback_fragments, *reply_edit_fragments)
     }
     reply_edits_needed = post_writer_on and bool(reply_edit_fragments)
-    editor_will_run = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
+    run_editor = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
 
-    # writer_done says whether an Editor sub-step follows; each sub-step emits its own step_start.
-    yield {"event": "writer_done", "data": {"editor_will_run": editor_will_run}}
-
-    if editor_will_run:
+    if run_editor:
         logger.info(
             "Editor pass starting (draft=%d chars, phrase_bank=%d groups, audit=%s, reply_edits=%s, feedback=%s)",
             len(state.resp_text),
@@ -462,7 +459,7 @@ async def editor_stage(
             editor_pass(
                 cfg.agent_lane.client,
                 cfg.agent_lane.base,
-                state.effective_msg,
+                state.user_message,
                 state.resp_text,
                 settings,
                 phrase_bank or [],

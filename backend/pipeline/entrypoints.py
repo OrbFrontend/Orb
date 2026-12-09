@@ -10,7 +10,6 @@ from typing import Any
 
 from .. import database as db
 from ..core import Macros, StateView, card_description, card_personality, resolve_inline
-from ..core.settings import Settings
 from ..inference import AbortToken, CachedBase, DecisionCancelled, KVCacheTracker, TextCallRecord
 from ..inference.gpu_swap import turn_hold
 from ..prompting import continue_context_mode, prefix_cache_shape, prefix_is_speaker_scoped, render_state_body
@@ -205,7 +204,7 @@ def _director_judge(ctx: PipelineContext, opened: _OpenedTurn) -> DirectorJudge 
     A committed exchange result already holds every point's outcomes, which earlier speakers wrote from, so it is never
     judged again: a Director run over it gets its middle rulings at their places instead.
     """
-    turn, opening, macros = opened.judge_turn, opened.judge, opened.setup.macros
+    turn, opening, macros = opened.judge_turn, opened.judge, ctx.macros
     order = list(turn.plan.by_decision)
     previews = opening.questions(turn)
     if not opening.inherited:
@@ -355,7 +354,6 @@ async def _open_turn(
     conversation_id: str,
     *,
     history: Sequence[Mapping[str, Any]],
-    settings: Settings,
     last_user_message: str,
     lorebook_messages: Sequence[Mapping[str, Any]],
     decision_history: Sequence[Mapping[str, Any]],
@@ -374,7 +372,6 @@ async def _open_turn(
         ctx,
         conversation_id,
         history=history,
-        settings=settings,
         last_user_message=last_user_message,
         lorebook_messages=lorebook_messages,
     ):
@@ -385,7 +382,7 @@ async def _open_turn(
     assert setup is not None
 
     # The Pre-Writer Fragments switch: the same test the Director stage makes before it runs.
-    pre_writer_on = agent_enabled(settings) and any(
+    pre_writer_on = agent_enabled(ctx.settings) and any(
         setup.merged_enabled_tools.get(name, False) for name in DIRECTOR_LOOP_TOOL_NAMES
     )
     judge: JudgeResult | None = None
@@ -398,7 +395,7 @@ async def _open_turn(
                 ctx,
                 history=decision_history,
                 current_request=decision_request,
-                macros=setup.macros,
+                macros=ctx.macros,
                 anchor_message_id=decision_anchor,
                 pre_writer_on=pre_writer_on,
             ),
@@ -422,7 +419,6 @@ async def _generate_reply(
     conversation_id: str,
     *,
     history: Sequence[Mapping[str, Any]],
-    settings: Settings,
     last_user_message: str,
     lorebook_messages: Sequence[Mapping[str, Any]],
     user_message: str,
@@ -444,7 +440,6 @@ async def _generate_reply(
         ctx,
         conversation_id,
         history=history,
-        settings=settings,
         last_user_message=last_user_message,
         lorebook_messages=lorebook_messages,
         decision_history=decision_history,
@@ -464,7 +459,7 @@ async def _generate_reply(
 
     pipeline = run_pipeline(
         ctx.client,
-        settings,
+        ctx.settings,
         ctx.director,
         ctx.mood_fragments,
         ctx.interactive_fragments,
@@ -474,7 +469,7 @@ async def _generate_reply(
         lorebook=setup.lorebook,
         editor_audit_history=editor_audit_history,
         agent_client=ctx.agent_client,
-        macros=setup.macros,
+        macros=ctx.macros,
         conversation_id=conversation_id,
         character_id=ctx.conv.get("character_card_id"),
         card=ctx.card,
@@ -495,7 +490,7 @@ async def _generate_reply(
     async for event in consume_pipeline(
         pipeline,
         conversation_id,
-        settings,
+        ctx.settings,
         user_msg_id,
         asst_turn_index,
         extra_on_result=conversation_log_writer(conversation_id, log_turn_index),
@@ -545,7 +540,6 @@ async def _generate_group_exchange(
         ctx,
         conversation_id,
         history=history,
-        settings=settings,
         last_user_message=user_message,
         lorebook_messages=[*history, *([{"role": "user", "content": user_message}] if user_message else [])],
         decision_history=decision_history,
@@ -565,14 +559,14 @@ async def _generate_group_exchange(
     cfg = resolve_pipeline_config(
         settings,
         setup.merged_enabled_tools,
-        macros=setup.macros,
+        macros=ctx.macros,
         client=ctx.client,
         agent_client=ctx.agent_client,
         prefix=setup.prefix,
         phrase_bank=ctx.phrase_bank,
         schema_overrides=setup.schema_overrides,
     )
-    shared = open_turn_state(ctx.director, setup.macros.at("user_message").resolve_message(user_message))
+    shared = open_turn_state(ctx.director, ctx.macros.at("user_message").resolve_message(user_message))
     opened.judge.apply_to(shared, list(opened.judge_turn.plan.by_decision))
 
     # One Director stage for the whole exchange, including its before-Writer state changes: they ride the exchange's first
@@ -588,7 +582,7 @@ async def _generate_group_exchange(
         attachments=attachments,
         kv_tracker=setup.kv_tracker,
         lorebook=setup.lorebook,
-        macros=setup.macros,
+        macros=ctx.macros,
         # The castable roster rides the Director's request, not the shared tool blob: mute is otherwise prefix-neutral, and a
         # schema that named the cast turned every mute toggle into a full re-prefill (kv-cache.md, Invariant 3). Same list the
         # plan is validated against below, so the request cannot advertise a key `parse_speaking_plan` would then reject.
@@ -668,7 +662,7 @@ async def _generate_group_exchange(
             lorebook=setup.lorebook,
             editor_audit_history=editor_audit_history,
             agent_client=ctx.agent_client,
-            macros=setup.macros,
+            macros=ctx.macros,
             conversation_id=conversation_id,
             character_id=speaker.card_id,
             card=card,
@@ -764,7 +758,6 @@ async def handle_turn(
         nonlocal user_message
         user_message = resolve_inline(user_message)
 
-        settings = ctx.settings
         messages = await db.get_messages(conversation_id)
 
         # Branch-aware state, unlike conversation_logs: folded from the active path.
@@ -824,7 +817,6 @@ async def handle_turn(
             ctx,
             conversation_id,
             history=history,
-            settings=settings,
             last_user_message=user_message,
             lorebook_messages=[*history, {"role": "user", "content": user_message}],
             user_message=user_message,
@@ -895,7 +887,6 @@ async def handle_fork_edit(
         nonlocal new_content
         new_content = resolve_inline(new_content)
 
-        settings = ctx.settings
         original = await db.get_message_by_id(user_msg_id)
         if not original or original["conversation_id"] != conversation_id:
             yield {"event": "error", "data": "That message is no longer in this conversation — reload it"}
@@ -960,7 +951,6 @@ async def handle_fork_edit(
             ctx,
             conversation_id,
             history=history,
-            settings=settings,
             last_user_message=new_content,
             lorebook_messages=history + [{"role": "user", "content": new_content}],
             user_message=new_content,
@@ -986,7 +976,6 @@ async def handle_regenerate(
     """
 
     async def _body(ctx: PipelineContext) -> AsyncIterator[PublicTurnEvent]:
-        settings = ctx.settings
         result = await _resolve_target_and_parent(conversation_id, assistant_msg_id)
         if isinstance(result, str):
             yield {"event": "error", "data": result}
@@ -1024,7 +1013,6 @@ async def handle_regenerate(
             ctx,
             conversation_id,
             history=history,
-            settings=settings,
             last_user_message=user_msg["content"],
             lorebook_messages=[*history, {"role": "user", "content": user_msg["content"]}],
             user_message=user_msg["content"],
@@ -1142,9 +1130,7 @@ async def _open_continue(
             return
 
     setup: TurnSetup | None = None
-    async for ev in prepare_turn(
-        ctx, conversation_id, history=history, settings=ctx.settings, last_user_message=last_user, lorebook_messages=history
-    ):
+    async for ev in prepare_turn(ctx, conversation_id, history=history, last_user_message=last_user, lorebook_messages=history):
         if isinstance(ev, TurnSetup):
             setup = ev
         else:
@@ -1164,7 +1150,7 @@ async def _open_continue(
     cfg = resolve_pipeline_config(
         ctx.settings,
         setup.merged_enabled_tools,
-        macros=setup.macros,
+        macros=ctx.macros,
         client=ctx.client,
         agent_client=ctx.agent_client,
         prefix=base_prefix,
@@ -1196,7 +1182,6 @@ async def _regenerate_with_steering(
     """
 
     async def _body(ctx: PipelineContext) -> AsyncIterator[PublicTurnEvent]:
-        settings = ctx.settings
         target = await _resolve_target(conversation_id, assistant_msg_id)
         if isinstance(target, str):
             yield {"event": "error", "data": target}
@@ -1249,7 +1234,6 @@ async def _regenerate_with_steering(
             ctx,
             conversation_id,
             history=extended_history,
-            settings=settings,
             last_user_message=user_content,
             lorebook_messages=extended_history,
             user_message=steer_msg,

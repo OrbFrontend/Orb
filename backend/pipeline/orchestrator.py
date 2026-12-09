@@ -52,8 +52,8 @@ logger = logging.getLogger(__name__)
 
 
 def _make_result(state: TurnState) -> ResultEvent:
-    """Build the terminal ``_result`` SSE event from *state*."""
-    return {"event": "_result", "data": state.as_result_event_data()}
+    """Build the terminal ``_result`` event, which hands *state* to persistence."""
+    return {"event": "_result", "data": state}
 
 
 def _starting_state(director: BranchBaseline) -> tuple[StateView, list[dict], list[dict]]:
@@ -69,36 +69,28 @@ def starting_state_view(director: BranchBaseline) -> StateView:
     return _starting_state(director)[0]
 
 
-def seed_fragment_state(state: TurnState, director: BranchBaseline) -> None:
-    """Start *state* from the branch's folded state plus any carried corrections.
-
-    ``director["fragment_state"]`` is the parent path's fold. A regeneration also brings the user-made changes anchored on the
-    reply it replaces (``director["state_carried"]``): they apply first, so the new reply is written with the correction, and
-    they commit ahead of the turn's own changes so row order matches apply order. One whose entry the discarded reply added has
-    nothing to apply to and is reported as dropped.
-    """
-    view, applied, dropped = _starting_state(director)
-    state.state_view = view
-    state.state_prior = view.copy()
-    state.state_events = applied
-    state.state_report = {"rejected": [], "dropped": dropped}
-
-
 def open_turn_state(director: BranchBaseline, user_message: str) -> TurnState:
     """Start a turn's working state from the branch baseline in *director*.
 
     *user_message* is already macro-resolved. ``macro_choices`` is copied so mutations stay turn-local until persistence commits
     them (regenerates then re-read the committed map, like moods).
+
+    The state fragments start from ``director["fragment_state"]``, the parent path's fold. A regeneration also brings the
+    user-made changes anchored on the reply it replaces (``director["state_carried"]``): they apply first, so the new reply is
+    written with the correction, and they commit ahead of the turn's own changes so row order matches apply order. One whose
+    entry the discarded reply added has nothing to apply to and is reported as dropped.
     """
-    state = TurnState(
+    view, applied, dropped = _starting_state(director)
+    return TurnState(
         user_message=user_message,
-        effective_msg=user_message,
         active_moods=director["active_moods"],
         macro_choices=dict(director.get("macro_choices") or {}),
         fragment_cooldowns=dict(director.get("fragment_cooldowns") or {}),
+        state_view=view,
+        state_prior=view.copy(),
+        state_events=applied,
+        state_report={"rejected": [], "dropped": dropped},
     )
-    seed_fragment_state(state, director)
-    return state
 
 
 async def run_director_stage(
@@ -438,7 +430,6 @@ async def _workflow_stage(
         if workflow_id in PRE_REWRITE_WORKFLOWS:
             state.writer_draft = draft
 
-    post: PostPipelineResult | None = None
     async for ev in staged(
         STAGE_WORKFLOWS,
         run_post_pipeline(
@@ -447,7 +438,7 @@ async def _workflow_stage(
             character_id=character_id,
             card=card,
             history=history,
-            effective_msg=state.effective_msg,
+            effective_msg=state.user_message,
             # A plain dict (PostCtx expects a read-only mapping).
             director_output=state.as_director_output(),
             settings=settings,
@@ -465,12 +456,9 @@ async def _workflow_stage(
             on_hook_done=hook_done,
         ),
     ):
-        if isinstance(ev, PostPipelineResult):
-            post = ev
-        else:
+        # The closing result repeats what ``fold_post`` already took in, one accepted piece at a time.
+        if not isinstance(ev, PostPipelineResult):
             yield ev
-    assert post is not None
-    fold_post(post)
 
 
 def _reply_stands(state: TurnState, client: LLMClient) -> bool:

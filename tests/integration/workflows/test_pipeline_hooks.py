@@ -23,6 +23,7 @@ from backend.pipeline import handle_turn
 from backend.pipeline.events import PROTECTED_TURN_EVENTS
 from backend.pipeline.orchestrator import run_pipeline
 from backend.pipeline.persistence import consume_pipeline
+from backend.pipeline.state import TurnState
 from backend.pipeline.workflow_bridge import (
     PostPipelineResult,
     _stage_workflow_attachment,
@@ -134,7 +135,7 @@ async def _run_phase(phase: str, writer) -> list[dict]:
     return await _run_pre_hooks() if phase == "pre_pipeline" else await _run_with_writer(writer)
 
 
-def _result(events: list[dict]) -> dict:
+def _result(events: list[dict]) -> TurnState:
     [result] = [e for e in events if e["event"] == "_result"]
     return result["data"]
 
@@ -366,10 +367,10 @@ async def test_prose_rewriter_does_not_force_the_editor_to_run(client):
     with resolve, rewrite:
         events = await _run_with_writer(_writer("Writer draft."))
 
-    [writer_done] = [event for event in events if event["event"] == "writer_done"]
-    assert writer_done["data"]["editor_will_run"] is False
-    assert _result(events)["writer_draft"] == "Writer draft."
-    assert _result(events)["resp_text"] == "Prose-rewritten draft."
+    # A skipped Editor records no timing row.
+    assert "editor" not in [row["phase"] for row in _result(events).latency_breakdown]
+    assert _result(events).writer_draft == "Writer draft."
+    assert _result(events).resp_text == "Prose-rewritten draft."
 
 
 async def test_run_pipeline_emits_single_result_with_staged_attachments():
@@ -379,15 +380,15 @@ async def test_run_pipeline_emits_single_result_with_staged_attachments():
     )
     with register_for_test(make_workflow("tts", post_pipeline=hook, **_ARTIFACT_HOOKS)):
         payload = _result(await _run_with_writer(_writer("draft ", "body.")))
-    assert payload["resp_text"] == "draft body."
-    assert [a["filename"] for a in payload["staged_attachments"]] == ["tts.mp3", "transcript.txt"]
-    assert all(a["source"] == "workflow:tts" for a in payload["staged_attachments"])
+    assert payload.resp_text == "draft body."
+    assert [a["filename"] for a in payload.staged_attachments] == ["tts.mp3", "transcript.txt"]
+    assert all(a["source"] == "workflow:tts" for a in payload.staged_attachments)
 
 
 async def test_run_pipeline_drops_attach_artifact_with_mismatched_source():
     hook = _yielding({"type": "attach_artifact", "attachment": _att(source="workflow:other", workflow_id="other")})
     with register_for_test(make_workflow("tts", post_pipeline=hook, **_ARTIFACT_HOOKS)):
-        assert _result(await _run_with_writer(_writer("draft")))["staged_attachments"] == []
+        assert _result(await _run_with_writer(_writer("draft"))).staged_attachments == []
 
 
 async def test_run_pipeline_draft_replaced_emits_writer_rewrite_and_updates_result():
@@ -399,7 +400,7 @@ async def test_run_pipeline_draft_replaced_emits_writer_rewrite_and_updates_resu
     rewrites = [e for e in events if e["event"] == "writer_rewrite"]
     assert len(rewrites) == 1
     assert rewrites[0]["data"]["refined_text"] == "rewritten"
-    assert _result(events)["resp_text"] == "rewritten"
+    assert _result(events).resp_text == "rewritten"
 
 
 async def test_run_pipeline_turn_scratch_ref_shared_pre_to_post():
@@ -451,8 +452,8 @@ async def test_run_pipeline_turn_scratch_fresh_across_turns():
 async def test_run_pipeline_empty_registry_emits_single_result_no_staged():
     """No workflow registered: still exactly one _result with no staged attachments (the load-bearing parity property)."""
     events = await _run_with_writer(_writer("plain draft"))
-    assert _result(events)["resp_text"] == "plain draft"
-    assert _result(events)["staged_attachments"] == []
+    assert _result(events).resp_text == "plain draft"
+    assert _result(events).staged_attachments == []
     assert not any(e["event"] == "_refined_result" for e in events)
 
 
@@ -462,7 +463,7 @@ async def test_run_pipeline_post_hook_exception_logged_and_pipeline_completes():
         yield  # pragma: no cover -- generator shape
 
     with register_for_test(make_workflow("crasher", post_pipeline=crasher)):
-        assert _result(await _run_with_writer(_writer("draft"), last_user_message="hi"))["resp_text"] == "draft"
+        assert _result(await _run_with_writer(_writer("draft"), last_user_message="hi")).resp_text == "draft"
 
 
 async def test_run_pipeline_writer_abort_emits_result_skips_post_pipeline():
@@ -480,8 +481,8 @@ async def test_run_pipeline_writer_abort_emits_result_skips_post_pipeline():
 
     with register_for_test(make_workflow("never_runs", post_pipeline=post_hook)):
         result = _result(await _run_with_writer(mock_writer, last_user_message="hi"))
-    assert result["resp_text"] == "partial"
-    assert result["staged_attachments"] == []
+    assert result.resp_text == "partial"
+    assert result.staged_attachments == []
     assert post_ran == []
 
 
@@ -502,7 +503,7 @@ async def test_run_pipeline_set_message_state_collected_per_workflow_and_not_for
         for workflow in workflows:
             stack.enter_context(register_for_test(workflow))
         events = await _run_with_writer(_writer("draft"))
-    assert _result(events)["staged_message_state"] == expected
+    assert _result(events).staged_message_state == expected
     assert not any(e.get("type") == "set_message_state" or e.get("event") == "set_message_state" for e in events)
 
 
@@ -638,7 +639,7 @@ async def test_turn_hooks_preserve_shared_and_custom_json(phase):
     with register_for_test(make_workflow("tw_shared", **{phase: _yielding(*_SHARED_EVENTS)})):
         events = await _run_phase(phase, _writer("authoritative"))
     if phase == "post_pipeline":
-        assert _result(events)["resp_text"] == "authoritative"
+        assert _result(events).resp_text == "authoritative"
     assert [e for e in events if e in _SHARED_EVENTS] == _SHARED_EVENTS
 
 

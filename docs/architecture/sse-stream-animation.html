@@ -426,16 +426,16 @@ const STEPS = [
     narr: `Tokens stream in a tight loop — the FE accumulates them into <code>fullResponse</code> and re-renders the bubble on each one, auto-scrolling to follow. If the Writer is a thinking pass, <span class="mw">reasoning</span> (<code>pass: "writer"</code>) events interleave with the prose tokens on the <em>same</em> wire; the dispatcher routes each by name, so reasoning lands in the inspector while prose lands in the bubble.`,
   }),
 
-  // 9 ── writer_done
+  // 9 ── step_start (Editor sub-step)
   step({
-    phase: "Turn", title: "writer_done — the Writer→Editor boundary",
-    ev: "event: writer_done", evKw: "event:", data: '{ "editor_will_run": true }',
+    phase: "Turn", title: "step_start — the Editor's first check begins",
+    ev: "event: step_start", evKw: "event:", data: '{ "step": "output_auditor" }',
     dir: "tofe", kind: "meta", arrow: "BE → FE",
-    passDone: ["user", "director", "writer"], passActive: "editor", fePhase: "generating", fePhaseText: "Writing the reply…",
+    passDone: ["user", "director", "writer"], passActive: "editor", fePhase: "refining", fePhaseText: "Auditing the draft…",
     dots: ["done", "done", "active"], bubble: `Eli leans in, voice dropping to a near-whisper. "You shouldn't have come back."`,
-    feline: `prose finished; the next <b>step_start</b> names the Editor work`,
-    beNote: `Authoritative end-of-writer marker. <code>editor_will_run</code> tells the FE whether a refining pass follows.`,
-    narr: `<span class="mw">writer_done</span> is the backend telling the FE, authoritatively, that prose is finished and whether an editor pass follows. When it does, each Editor sub-step then sends its own <span class="mw">step_start</span> — <code>output_auditor</code>, <code>recast</code>, <code>feedback</code> — so the status bar describes the check that is actually running.`,
+    feline: `prose finished; the status bar names the Editor work`,
+    beNote: `Optional — sent only when an Editor sub-step runs. Each one names itself.`,
+    narr: `When the Editor has work, each of its sub-steps sends its own <span class="mw">step_start</span> — <code>output_auditor</code>, <code>recast</code>, <code>feedback</code> — so the status bar describes the check that is actually running. A turn with no Editor work sends none, and the stream moves on to <code>done</code>.`,
   }),
 
   // 10 ── writer_rewrite (optional)
@@ -543,7 +543,7 @@ const STEPS = [
     dots: ["done", "done", "done"], bubble: `Eli leans in, his voice barely above a whisper. "You shouldn't have come back."`,
     feline: `one switch on event name = the entire FE contract`,
     beNote: `Same shape for every entry point: regenerate, fork-edit, continue, magic-rewrite all reuse this stream.`,
-    narr: `That's the whole contract: <strong>one POST opens an SSE stream</strong>; the backend pushes <span class="fw">control</span> (<code>user_message_created</code>, <code>done</code>, <code>error</code>), <span class="mw">meta</span> (<code>director_start/done</code>, <code>writer_done</code>, <code>writer_rewrite</code>, <code>editor_done</code>, <code>feedback</code>, <code>reasoning</code>, workflow events), and <span class="tw">token</span> events; the FE routes each by <strong>name</strong> in one switch. Every other generating entry point — regenerate, fork-edit, continue, magic-rewrite — reuses this exact stream, so the FE dispatcher is written once. The only events that never reach the browser are the underscore-prefixed internal ones like <code>_result</code>.`,
+    narr: `That's the whole contract: <strong>one POST opens an SSE stream</strong>; the backend pushes <span class="fw">control</span> (<code>user_message_created</code>, <code>done</code>, <code>error</code>), <span class="mw">meta</span> (<code>director_start/done</code>, <code>step_start</code>, <code>writer_rewrite</code>, <code>editor_done</code>, <code>feedback</code>, <code>reasoning</code>, workflow events), and <span class="tw">token</span> events; the FE routes each by <strong>name</strong> in one switch. Every other generating entry point — regenerate, fork-edit, continue, magic-rewrite — reuses this exact stream, so the FE dispatcher is written once. The only events that never reach the browser are the underscore-prefixed internal ones like <code>_result</code>.`,
   }),
 ];
 

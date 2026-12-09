@@ -312,13 +312,12 @@ def build_turn_prefix(
 class TurnSetup:
     """Per-turn inputs produced by :func:`prepare_turn`, ready for ``run_pipeline``.
 
-    Holds the shared prefix, the merged tool-enable map, macros, lorebook block, scratch dict, KV tracker, and dynamic-schema
-    map.
+    Holds the shared prefix, the merged tool-enable map, lorebook block, scratch dict, KV tracker, and dynamic-schema map. The
+    turn's macros are the context's own (``PipelineContext.macros``).
     """
 
     prefix: list[ChatMessage]
     merged_enabled_tools: dict[str, bool]
-    macros: Macros
     lorebook: LorebookTurn
     turn_scratch: dict
     kv_tracker: KVCacheTracker
@@ -407,11 +406,11 @@ async def prepare_turn(
     conversation_id: str,
     *,
     history: Sequence[Mapping[str, Any]],
-    settings: Settings,
     last_user_message: str,
     lorebook_messages: Sequence[Mapping[str, Any]],
 ) -> AsyncIterator[PublicTurnEvent | TurnSetup]:
     """Load and freeze per-turn context."""
+    settings = ctx.settings
     macros = ctx.macros
     macro_char = macros.char
     prefix_base = build_turn_prefix(ctx, history)
@@ -457,7 +456,6 @@ async def prepare_turn(
     yield TurnSetup(
         prefix=prefix_base,
         merged_enabled_tools=accumulators["merged_enabled_tools"],
-        macros=macros,
         lorebook=lorebook,
         turn_scratch=turn_scratch,
         kv_tracker=kv_tracker,

@@ -196,7 +196,7 @@ async def writer_stage(
         current_state=state.writer_state_block,
         tool_notice=TOOL_NOTICE if tools_sent else "",
         cue=speaker_cue,
-        user_message=state.effective_msg,
+        user_message=state.user_message,
         depth_lore=depth_block,
         sections=sections,
         group_turn=speaker is not None,

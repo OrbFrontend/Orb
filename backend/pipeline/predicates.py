@@ -3,17 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from ..core.settings import Settings
-
-if TYPE_CHECKING:
-    from ..inference import LLMClient
-
-
-def is_dual_model(agent_client: LLMClient | None) -> bool:
-    """Return whether the Agent uses a separate endpoint."""
-    return agent_client is not None
 
 
 def agent_enabled(settings: Settings) -> bool:

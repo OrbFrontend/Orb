@@ -297,7 +297,7 @@ async def consume_pipeline(
             elif event["event"] == "_turn_state":
                 live = event["data"]
             elif event["event"] == "_result":
-                res = TurnState(**event["data"])
+                res = event["data"]
                 saving = asyncio.ensure_future(
                     _persist_result(
                         conversation_id,

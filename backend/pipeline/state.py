@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any, TypedDict
+from typing import Any
 
 from ..core import ChatMessage, Macros, StateView, joined_delta
 from ..core.llm_types import ParsedToolCall
@@ -67,36 +67,6 @@ class PipelineConfig:
     agent_lane: ModelLane
 
 
-class TurnResultData(TypedDict):
-    """The stable persistence projection of a finished turn; feature JSON stays open."""
-
-    active_moods: list[str]
-    agent_raw: str
-    calls: list[ParsedToolCall]
-    latency: int
-    latency_breakdown: list[GenerationTimingRow]
-    effective_msg: str
-    resp_text: str
-    writer_draft: str
-    inj_block: str
-    inj_block_without_moods: str | None
-    extra_fields: dict
-    fragment_cooldowns: dict[str, int]
-    decision_evaluations: dict
-    decision_cooldowns: dict[str, int]
-    reasoning_director: str
-    reasoning_writer: str
-    reasoning_editor: str
-    feedback_values: dict
-    state_events: list[dict]
-    state_report: dict
-    staged_attachments: list[dict]
-    staged_message_state: dict
-    macro_choices: dict[str, str]
-    world_proposals: list[dict]
-    writer_call: TextCallRecord | None
-
-
 # Fields copied from the shared Director result to each group speaker.
 _DIRECTOR_SEED_FIELDS = (
     "active_moods",
@@ -141,7 +111,6 @@ class TurnState:
     """Mutable state shared by the turn stages and persistence."""
 
     user_message: str = ""
-    effective_msg: str = ""
     active_moods: list[str] = field(default_factory=list)
     # Per-conversation macro choices, persisted with Director state.
     macro_choices: dict[str, str] = field(default_factory=dict)
@@ -212,36 +181,6 @@ class TurnState:
         delta = joined_delta(getattr(self, buffer), event)
         setattr(self, buffer, getattr(self, buffer) + delta)
         return delta
-
-    def as_result_event_data(self) -> TurnResultData:
-        """Return the stable field subset for the ``_result`` SSE event."""
-        return {
-            "active_moods": self.active_moods,
-            "agent_raw": self.agent_raw,
-            "calls": self.calls,
-            "latency": self.latency,
-            "latency_breakdown": self.latency_breakdown,
-            "effective_msg": self.effective_msg,
-            "resp_text": self.resp_text,
-            "writer_draft": self.writer_draft,
-            "inj_block": self.inj_block,
-            "inj_block_without_moods": self.inj_block_without_moods,
-            "extra_fields": self.extra_fields,
-            "fragment_cooldowns": self.fragment_cooldowns,
-            "decision_evaluations": self.decision_evaluations,
-            "decision_cooldowns": self.decision_cooldowns,
-            "reasoning_director": self.reasoning_director,
-            "reasoning_writer": self.reasoning_writer,
-            "reasoning_editor": self.reasoning_editor,
-            "feedback_values": self.feedback_values,
-            "state_events": self.state_events,
-            "state_report": self.state_report,
-            "staged_attachments": self.staged_attachments,
-            "staged_message_state": self.staged_message_state,
-            "macro_choices": self.macro_choices,
-            "world_proposals": self.world_proposals,
-            "writer_call": self.writer_call,
-        }
 
     def as_director_output(self) -> dict:
         """Return the read-only Director output for post-pipeline workflows."""

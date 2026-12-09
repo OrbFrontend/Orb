@@ -17,7 +17,7 @@ from .passes.director import build_direct_scene_override
 from .passes.editor import build_feedback_override, feedback_active
 from .passes.state import StateContract
 from .passes.state.contract import NON_SCENE_FIELD_TYPES
-from .predicates import agent_enabled, is_dual_model
+from .predicates import agent_enabled
 from .state import ModelLane, PipelineConfig
 from .tools import AGENT_PASS_TOOLS
 
@@ -57,7 +57,7 @@ def resolve_pipeline_config(
         enabled_tools = {**enabled_tools, **dict.fromkeys(AGENT_PASS_TOOLS, True)}
 
     # In dual-model mode the writer's KV cache is disjoint; skip tool schemas there.
-    dual_model = is_dual_model(agent_client)
+    dual_model = agent_client is not None
     writer_enabled_tools = {} if dual_model else enabled_tools
 
     writer_lane = ModelLane(

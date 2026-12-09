@@ -267,10 +267,9 @@ async def test_a_rewrite_that_changed_the_draft_rests_for_its_cooldown(client, d
     for message, remaining in (("two", {"trim": 1}), ("three", {})):
         start = len(llm_mock.captured)
         llm_mock.enqueue_writer("Another long reply.")
-        events = await _drain(handle_turn(cid, message))
-        assert _editor_calls(llm_mock, start) == []
+        await _drain(handle_turn(cid, message))
         # An all-resting set does not open the Editor.
-        assert next(e for e in events if e.get("event") == "writer_done")["data"]["editor_will_run"] is False
+        assert _editor_calls(llm_mock, start) == []
         assert (await _last_assistant(cid))["fragment_cooldowns"] == remaining
 
     start = len(llm_mock.captured)

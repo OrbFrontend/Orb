@@ -367,7 +367,7 @@ are internal. The turn host protects terminal verdicts (`done`, `error`), messag
 identity (`user_message_created`), group events (`speaking_plan`, `speaker_start`,
 `speaker_done`), authoritative content (`token`, `writer_rewrite`), and its pass
 and persistence reports (`director_start`, `director_done`, `step_start`,
-`writer_done`, `editor_done`, `decisions`, `feedback`, `state`,
+`editor_done`, `decisions`, `feedback`, `state`,
 `world_change_proposed`, `workflow_attachments_rejected`). A hook cannot publish
 these directly. Invalid events are dropped with a logged reason; that hook and
 later hooks continue. A `draft_replaced` control still asks the bridge to publish

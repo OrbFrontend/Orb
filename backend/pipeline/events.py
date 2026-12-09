@@ -13,7 +13,7 @@ from ..database.models import GenerationTimingRow, WorldChangesetRow
 from ..workflows.contracts import public_event_error
 
 if TYPE_CHECKING:
-    from .state import TurnResultData, TurnState
+    from .state import TurnState
 
 
 class HookEvent(dict[str, Any]):
@@ -57,10 +57,6 @@ class RewriteData(TypedDict):
 
 class StepData(TypedDict):
     step: str
-
-
-class WriterDoneData(TypedDict):
-    editor_will_run: bool
 
 
 class UserMessageData(TypedDict):
@@ -207,11 +203,6 @@ class StepEvent(TypedDict):
     data: StepData
 
 
-class WriterDoneEvent(TypedDict):
-    event: Literal["writer_done"]
-    data: WriterDoneData
-
-
 class UserMessageEvent(TypedDict):
     event: Literal["user_message_created"]
     data: UserMessageData
@@ -274,7 +265,7 @@ class TurnStateEvent(TypedDict):
 
 class ResultEvent(TypedDict):
     event: Literal["_result"]
-    data: TurnResultData
+    data: TurnState
 
 
 CoreTurnEvent = (
@@ -289,7 +280,6 @@ CoreTurnEvent = (
     | DraftEvent
     | RewriteEvent
     | StepEvent
-    | WriterDoneEvent
     | UserMessageEvent
     | DirectorDoneEvent
     | LatencyEvent

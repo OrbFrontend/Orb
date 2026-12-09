@@ -11,6 +11,7 @@ import pytest
 
 from backend.database import add_message, set_active_leaf
 from backend.pipeline.persistence import consume_pipeline
+from backend.pipeline.state import TurnState
 from backend.workflows.attachment_cache import OVERSIZE_NO_METADATA_REASON
 
 from ._fixtures import make_workflow, register_for_test
@@ -37,7 +38,7 @@ async def _seed(client) -> tuple[str, int]:
 
 
 async def _fake_pipeline(staged_atts: list[dict]) -> AsyncIterator[dict]:
-    yield {"event": "_result", "data": {"active_moods": [], "resp_text": "assistant draft", "staged_attachments": staged_atts}}
+    yield {"event": "_result", "data": TurnState(resp_text="assistant draft", staged_attachments=staged_atts)}
     yield {"event": "done", "data": {}}
 
 

@@ -143,7 +143,7 @@ async def test_run_pipeline_autogenerates_attachment_end_to_end(client, fake_ada
         ]
 
     [result] = [e for e in events if e["event"] == "_result"]
-    staged = result["data"]["staged_attachments"]
+    staged = result["data"].staged_attachments
     assert len(staged) == 1
     assert staged[0]["workflow_id"] == "tts"
     assert staged[0]["source"] == "workflow:tts"

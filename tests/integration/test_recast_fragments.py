@@ -102,8 +102,6 @@ async def test_ordered_fragments_edit_before_feedback_workflow_and_persistence(c
     assert next(call for call in llm_mock.captured if call["pass"] == "feedback")["messages"][-2]["content"] == "Hey, friend."
     assert seen_by_workflow == ["Hey, friend."]
 
-    [writer_done] = [event for event in events if event.get("event") == "writer_done"]
-    assert writer_done["data"]["editor_will_run"] is True
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
         "writer",
         "recast",
@@ -152,11 +150,9 @@ async def test_recast_is_skipped_when_agent_is_off(client, llm_mock):
     llm_mock.enqueue_writer("Original.")
     llm_mock.enqueue_recast(_call("Original", "Changed", call_id="unused"))
 
-    events = await _drain(handle_turn(cid, "hello"))
+    await _drain(handle_turn(cid, "hello"))
 
     assert not any(name == "recast" for name, _ in llm_mock.calls)
-    [writer_done] = [event for event in events if event.get("event") == "writer_done"]
-    assert writer_done["data"]["editor_will_run"] is False
     assistant = [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
     assert assistant["content"] == "Original."
 

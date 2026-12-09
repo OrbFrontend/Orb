@@ -17,7 +17,7 @@ browser ── POST /conversations/{cid}/send ──▶ backend
         ◀──── user_message_created
         ◀──── director_start / director_done
         ◀──── token (many)
-        ◀──── writer_done / editor_done
+        ◀──── step_start / editor_done
         ◀──── done
 ```
 
@@ -87,7 +87,6 @@ pass being skipped.
 | `director_done` | Director data | Updates the inspector. |
 | `latency` | `{agent_latency_ms, latency_breakdown}` | Replaces the Inspector timing snapshot after completed stages. Each row has `phase`, `label`, `elapsed_ms`, `status`, and an optional `fragment_id`. |
 | `token` | Text delta | Appends visible Writer output. |
-| `writer_done` | `{editor_will_run}` | Ends the Writer phase. |
 | `draft_update` | `{draft}` | Optional cosmetic Editor or Prose Rewriter progress update. The browser never keeps it as the reply. |
 | `writer_rewrite` | `{refined_text}` | Replaces the visible draft after an Editor or workflow change. |
 | `editor_done` | Editor data | Updates the inspector. |
@@ -157,9 +156,9 @@ stream closes.
 `pipeline/events.py` owns the fixed public turn payloads and the two internal
 handoffs. `run_pipeline` yields `PipelineEvent`; persistence consumes those
 internal events and yields `PublicTurnEvent` through the entrypoints to the API.
-`TurnState.as_result_event_data()` explicitly projects a typed `TurnResultData`,
-so reconstruction and saving check the same fields. Feature and provider JSON
-inside those fields remains open. Validated hook envelopes use the nominal
+The two handoffs, `_turn_state` and `_result`, both carry the live `TurnState`,
+so persistence reads the same fields the passes wrote; there is no second copy
+to keep in step. Feature and provider JSON inside those fields remains open. Validated hook envelopes use the nominal
 `HookEvent` wrapper (still a dictionary at runtime), so an open custom event
 cannot erase fixed core payload checks or narrowing. Consumers distinguish that
 wrapper before narrowing core events by name. The public SSE encoder rejects
