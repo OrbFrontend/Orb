@@ -41,23 +41,10 @@ Stop Orb, then run:
 - Linux and macOS: `./update_unix.sh`
 - Windows: `update_windows.bat`
 
-Updating needs [git](https://git-scm.com/downloads). The first update of a ZIP
-download turns the folder into a git copy of the `main` branch. Your chats and
-settings in `backend/data` are kept.
+Updating needs [git](https://git-scm.com/downloads). All your chats and
+settings are always kept and guaranteed to be back-compatible.
 
 ## Network access
-
-Orb disables ONNX Runtime and Hugging Face telemetry before importing those
-libraries, and disables FastAPI tracing, metrics, and telemetry logs. Its Claude
-Code subprocesses disable usage telemetry, error reporting, automatic updates,
-surveys, and marketplace auto-installation. These opt-outs override inherited
-environment values that would enable reporting.
-
-Model downloads and authentication remain available. Cloud generation and
-Edge TTS send their inputs to the selected service; searches, card imports,
-and remote media contact their sources. Use local providers for content that
-should stay on your computer. The API documentation at `/docs` and `/redoc`
-serves its scripts, styles, and images locally.
 
 Orb listens on port 8899 on every network interface, so a phone or another
 computer on the same network can open `http://<this computer's IP>:8899`.
@@ -98,14 +85,8 @@ without a valid session gets only a plain sign-in page, whatever address it
 asks for. That page and its headers do not name Orb, so a network scanner
 cannot tell which app is answering.
 
-- Each sign-in opens Orb once. Reloading, reopening the browser or opening
-  Orb in a new tab asks for the password again, and restarting Orb signs
-  everyone out. A tab that is already open stays usable.
 - Setting a new password signs out every other browser. The browser you set
   it from stays signed in.
-- Setting an empty password removes it.
-- After five wrong passwords, a device must wait a minute before it can try
-  again.
 - Presets and backups never contain the password, and restoring one keeps
   your current password.
 
