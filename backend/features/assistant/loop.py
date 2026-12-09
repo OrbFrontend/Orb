@@ -311,6 +311,19 @@ def _fault(response: Mapping[str, Any], forced: str | None, names: Mapping[str, 
     return f"[Nothing ran: {what}. {wanted}.]"
 
 
+def _prose_answer(response: Mapping[str, Any]) -> str:
+    """The answer a reply wrote as plain text instead of a step call, or empty when it made a call or said nothing.
+
+    An endpoint that cannot force a tool call (the Messages surface refuses ``tool_choice: tool``/``any`` for some models and
+    the transport retries with ``auto``) lets the model answer the request directly. That prose is the answer, not an
+    unusable step: a forced step call is the protocol's wish, and the user still wants what the model wrote.
+    """
+    if response.get("tool_calls") or parse_tool_calls(response):
+        return ""
+    content = response.get("content")
+    return content.strip() if isinstance(content, str) else ""
+
+
 def _any_call(response: Mapping[str, Any], names: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
     """The single-call protocol's ``(tool, arguments)``: one whole call to a listed tool, or to ``reply`` with its answer."""
     calls = parse_tool_calls(response)
@@ -581,6 +594,20 @@ async def run_assistant(
                         forced != STEP_TOOL_NAME or _step_choice(arguments, by_name, plain_answer=plain_answer)
                     ):
                         return response, forced, arguments
+                # An endpoint that cannot force a call (the Messages surface refuses ``tool_choice: tool``/``any`` for some
+                # models and the transport retries with ``auto``) lets the model answer the request directly. That prose is
+                # the answer, carried as the ``reply`` call it stands in for, not an unusable reply. Re-checked here because
+                # the refusal is learned from this very call: a forced step that was coerced to ``auto`` is not a fault.
+                coerced = (forced is None or forced == STEP_TOOL_NAME) and not honors_forced_tool_choice(
+                    endpoint, model, thinking
+                )
+                prose = _prose_answer(response) if coerced else ""
+                if prose:
+                    return (
+                        (response, REPLY, {"message": prose})
+                        if forced is None
+                        else (response, STEP_TOOL_NAME, {"tool": REPLY, "message": prose})
+                    )
                 if arguments is None and _several_calls(response):
                     problem, note = _SEVERAL, _one_at_a_time(forced)
                 else:
@@ -624,7 +651,8 @@ async def run_assistant(
                 call_id = f"step{step_number}"
                 called = assistant_tool_call(response, STEP_TOOL_NAME, {"tool": name, "message": message}, call_id)
             if name == REPLY:
-                if plain_answer:
+                # A plain-answer endpoint writes the answer in the next call, unless the step already wrote it directly.
+                if plain_answer and not message:
                     run.extend([called, tool_result(call_id, _ANSWER_NOW)])
                     yield {"type": "progress", "label": "Writing…"}
                     response, message = await answer()

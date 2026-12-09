@@ -447,6 +447,24 @@ async def test_a_request_carries_the_selection_and_is_told_when_the_budget_drops
     assert [m["content"] for m in calls[-1] if m["role"] == "user"][0] == "request 3"
 
 
+async def test_prose_is_the_answer_when_the_endpoint_cannot_force_a_tool_call(client, db, monkeypatch):
+    # A Messages endpoint refuses ``tool_choice: tool``/``any`` for some models and the transport retries with ``auto``, so
+    # the model may answer the request in plain text. That prose is the reply, not a step that failed to parse.
+    from backend.inference import LEDGER
+
+    settings = await get_settings()
+    LEDGER.reset()
+    LEDGER.facts(settings["endpoint_url"], settings["model_name"]).forced_choice_ignored = True
+    try:
+        _script(monkeypatch, {"type": "done", "message": {"content": "Kai bows and says nothing."}})
+        events = frames(await client.post_checked(RUN, json=_body()))
+    finally:
+        LEDGER.reset()
+    assert [event for event, _ in events] == ["start", "progress", "assistant_message", "done"]
+    assert events[-2] == ("assistant_message", {"text": "Kai bows and says nothing.", "final": True})
+    assert events[-1] == ("done", {"reason": "reply", "message": ""})
+
+
 async def test_a_failed_model_or_a_missing_endpoint_ends_the_stream_with_one_error(client, db, monkeypatch):
     unreadable = {"type": "done", "message": {"content": "I will look."}}
     _script(monkeypatch, unreadable, unreadable)
