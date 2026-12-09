@@ -28,11 +28,13 @@ fi
 source .venv/bin/activate
 # Only contact the package index when requirements change or an import breaks.
 # Copy the successfully installed requirements so Unix and Windows use the same stamp.
+# --stamp re-probes imports only after site-packages changed, so a warm start skips them.
 export PIP_DISABLE_PIP_VERSION_CHECK=1
-if ! cmp -s requirements.txt .venv/runtime-requirements.txt || ! python scripts/check_runtime.py; then
+STAMP=.venv/runtime-requirements.txt
+if ! cmp -s requirements.txt "$STAMP" || ! python scripts/check_runtime.py --stamp "$STAMP"; then
     echo "Installing dependencies..."
     if pip install -q -r requirements.txt; then
-        cp requirements.txt .venv/runtime-requirements.txt
+        cp requirements.txt "$STAMP"
     else
         # Allow offline startup if the installed runtime remains usable.
         if python scripts/check_runtime.py; then

@@ -29,7 +29,8 @@ set "PIP_DISABLE_PIP_VERSION_CHECK=1"
 REM Skip the index when the successfully installed requirements are unchanged.
 fc /b requirements.txt .venv\runtime-requirements.txt >nul 2>&1
 if errorlevel 1 goto install_deps
-python scripts\check_runtime.py
+REM --stamp re-probes imports only after site-packages changed, so a warm start skips them.
+python scripts\check_runtime.py --stamp .venv\runtime-requirements.txt
 if errorlevel 1 goto install_deps
 goto deps_ready
 

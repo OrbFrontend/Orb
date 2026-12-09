@@ -11,6 +11,8 @@ import urllib.request
 import webbrowser
 
 SLOW_AFTER = 60.0
+# A refused connect returns at once, so a tight poll is cheap and announces the server within this of its first answer.
+POLL_INTERVAL = 0.02
 _DIRECT = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
@@ -56,7 +58,7 @@ def main() -> int:
         if not warned and time.monotonic() - start > SLOW_AFTER:
             print("Orb is still starting. If an error is shown above, Orb could not start.", flush=True)
             warned = True
-        time.sleep(1)
+        time.sleep(POLL_INTERVAL)
     print(f"\nOrb is ready: {args.url}\n", flush=True)
     if has_display():
         webbrowser.open(args.url)

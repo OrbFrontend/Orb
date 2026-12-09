@@ -5,8 +5,6 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-import edge_tts
-
 from .base import SpeakableChunk, SynthesisResult, TTSAdapter
 
 logger = logging.getLogger(__name__)
@@ -53,6 +51,9 @@ class EdgeTTSAdapter(TTSAdapter):
         if not text.strip():
             return SynthesisResult(audio_bytes=b"", content_type="audio/mpeg")
 
+        # Deferred: edge-tts pulls in aiohttp and builds TLS contexts at import, ~55 ms off every startup.
+        import edge_tts  # noqa: PLC0415
+
         # boundary defaults to SentenceBoundary; request word-level events so the workflow can align per-word timings. Guarded
         # for an older edge-tts that lacks the kwarg -- without word events the caller estimates timing.
         try:
@@ -95,6 +96,8 @@ class EdgeTTSAdapter(TTSAdapter):
 
     async def list_voices(self, language: str = "", **kwargs: Any) -> list[dict]:
         """Return available Edge TTS voices, optionally filtered by language."""
+        import edge_tts  # noqa: PLC0415 -- deferred, as in synthesize
+
         voices = await edge_tts.list_voices()
         if language:
             lang_prefix = language.split("-")[0]  # "en-US" -> "en"

@@ -26,6 +26,7 @@ from . import parsing
 logger = logging.getLogger(__name__)
 
 _http_client: httpx.AsyncClient | None = None
+_session_open = False
 _PAGE_COUNT_TTL = 300
 _PAGE_COUNT_LIMIT = 256
 _page_counts: OrderedDict[tuple[str, str, str], tuple[int, float]] = OrderedDict()
@@ -40,25 +41,33 @@ class _NoCookies(DefaultCookiePolicy):
 
 @asynccontextmanager
 async def http_session():
-    """Reuse card-site connections for the app lifespan, closing them at shutdown."""
-    global _http_client
-    async with httpx.AsyncClient(
-        follow_redirects=True,
-        cookies=CookieJar(policy=_NoCookies()),
-        limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=60),
-    ) as client:
-        _http_client = client
-        try:
-            yield
-        finally:
-            _http_client = None
-            _page_counts.clear()
+    """Reuse card-site connections for the app lifespan, closing them at shutdown.
+
+    The shared client is built on first use: its TLS context costs ~20 ms that startup need not pay.
+    """
+    global _http_client, _session_open
+    _session_open = True
+    try:
+        yield
+    finally:
+        _session_open = False
+        client, _http_client = _http_client, None
+        _page_counts.clear()
+        if client is not None:
+            await client.aclose()
 
 
 @asynccontextmanager
 async def _client():
     """Standalone imports/tests also work without an application lifespan."""
-    if _http_client is not None:
+    global _http_client
+    if _session_open:
+        if _http_client is None:
+            _http_client = httpx.AsyncClient(
+                follow_redirects=True,
+                cookies=CookieJar(policy=_NoCookies()),
+                limits=httpx.Limits(max_connections=20, max_keepalive_connections=10, keepalive_expiry=60),
+            )
         yield _http_client
     else:
         async with httpx.AsyncClient(follow_redirects=True) as client:

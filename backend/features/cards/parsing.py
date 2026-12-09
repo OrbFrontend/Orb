@@ -16,8 +16,14 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_valida
 logger = logging.getLogger(__name__)
 
 
+class _CardModel(BaseModel):
+    """Validators build on first use rather than at import: ~10 ms off every startup."""
+
+    model_config = ConfigDict(defer_build=True)
+
+
 # Unknown card fields are ignored for forward compatibility.
-class TavernCardV1(BaseModel):
+class TavernCardV1(_CardModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = ""
@@ -37,7 +43,7 @@ class TavernCardV1(BaseModel):
 PositionType = Literal["before_char", "after_char"] | None
 
 
-class CharacterBookEntry(BaseModel):
+class CharacterBookEntry(_CardModel):
     keys: list[str] = Field(default_factory=list)
     content: str = ""
     extensions: dict[str, Any] = Field(default_factory=dict)
@@ -62,7 +68,7 @@ class CharacterBookEntry(BaseModel):
         return position_converter(v)
 
 
-class CharacterBook(BaseModel):
+class CharacterBook(_CardModel):
     name: str | None = None
     description: str | None = None
     scan_depth: int | None = None
@@ -72,7 +78,7 @@ class CharacterBook(BaseModel):
     entries: list[CharacterBookEntry] = Field(default_factory=list)
 
 
-class TavernCardV2Data(BaseModel):
+class TavernCardV2Data(_CardModel):
     model_config = ConfigDict(extra="ignore")
 
     name: str = ""
@@ -98,7 +104,7 @@ class TavernCardV2Data(BaseModel):
     talkativeness: float | None = None
 
 
-class TavernCardV2(BaseModel):
+class TavernCardV2(_CardModel):
     spec: Literal["chara_card_v2"] = "chara_card_v2"
     # Not a Literal: pinning the version *string* turns a cosmetic mismatch into a total parse failure that degrades silently to
     # V1. `spec` is the discriminator we actually dispatch on.
@@ -133,7 +139,7 @@ class TavernCardV3Data(TavernCardV2Data):
 
 # A sibling of TavernCardV2, not a subclass: overriding `spec`/`data` on a subclass is a mutable-attribute variance error under
 # Pyright, and AGENTS.md forbids suppressions.
-class TavernCardV3(BaseModel):
+class TavernCardV3(_CardModel):
     spec: Literal["chara_card_v3"] = "chara_card_v3"
     spec_version: str = "3.0"
     data: TavernCardV3Data = Field(default_factory=TavernCardV3Data)
