@@ -20,7 +20,7 @@
   --font-display:'Spectral',Georgia,'Palatino Linotype',Palatino,serif;
   --font-prose:'Spectral',Georgia,'Palatino Linotype',Palatino,serif;
   --font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'Menlo','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:17px; --sidebar-width:300px;
+  --font-mono:'Menlo','DejaVu Sans Mono','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:17px; --sidebar-width:300px;
   --inspector-width:340px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#471e30; --scrollbar-track:transparent;

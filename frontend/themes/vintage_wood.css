@@ -16,7 +16,7 @@
 
   --font-display:'Playfair Display',Georgia,serif;
   --font-prose:'Lora',Georgia,'Palatino Linotype',Palatino,serif;
-  --font-ui:Optima,Candara,'Segoe UI',system-ui,sans-serif; --font-mono:'Courier New',Courier,monospace;
+  --font-ui:Optima,'Open Sans',Candara,'Segoe UI',system-ui,sans-serif; --font-mono:'Courier New','Courier Prime',Courier,monospace;
   --radius:8px; --font-prose-size:16px; --sidebar-width:300px; --inspector-width:340px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#5d4b40; --scrollbar-track:transparent;

@@ -3,7 +3,7 @@
   --accent:#cdb06e; --accent-dim:#8a7448; --accent-glow:rgba(201,168,108,0.12); --red:#c45d5d;
   --font-prose:'Lora',Georgia,'Palatino Linotype',Palatino,serif;
   --font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'Menlo','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:16px; --sidebar-width:300px;
+  --font-mono:'Menlo','DejaVu Sans Mono','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:16px; --sidebar-width:300px;
   --inspector-width:340px; }
 .message.user .msg-body { background: var(--bg-surface) !important; border-color: var(--border) !important; }
 .message.user .msg-edit-area textarea { background: var(--bg-deep) !important; border-color: var(--border) !important; }
