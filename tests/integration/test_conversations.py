@@ -45,7 +45,7 @@ async def test_list_conversations_previews_the_latest_message(client, db):
     await dbmod.add_message(cid, "assistant", "é" + "x" * 999, 1, parent_id=u1)
 
     resp = await client.get("/api/conversations")
-    assert next(c for c in resp.json() if c["id"] == cid)["last_message_preview"] == "é" + "x" * 199
+    assert next(c for c in resp.json() if c["id"] == cid)["last_message_preview"] == "é" + "x" * 79
 
 
 async def test_delete_conversation_removes_from_db(client, db):

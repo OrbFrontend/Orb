@@ -182,7 +182,8 @@ class GroupMemberRow(TypedDict):
 
 class ConversationListRow(ConversationRow, total=False):
     """A ``ConversationRow`` plus the aggregate columns list_conversations() selects for the sidebar. ``total=False`` because
-    they exist only on that query's rows, not on the base table.
+    they exist only on that query's rows, not on the base table. Solo rows leave out ``character_scenario`` and
+    ``post_history_instructions``, which only a group's settings read from the list.
     """
 
     last_message_preview: str | None
@@ -272,13 +273,23 @@ class WorkflowAttachmentRowBase(_WorkflowAttachmentColumns):
     data_b64: str
 
 
-class WorkflowAttachmentSummary(_WorkflowAttachmentColumns):
-    """A ``workflow_attachments`` row without its bytes, as the message listing projects it. ``evicted`` is 1 when ``data_b64``
-    holds EVICTED_MARKER, which is the only thing the listing needs to know about the bytes; the client loads them from the
-    attachment content route.
+class WorkflowAttachmentSummary(TypedDict):
+    """A ``workflow_attachments`` row as the message listing projects it: without its bytes, and without the server-only
+    ``generation_metadata`` and ``recent_accesses``. ``evicted`` is 1 when ``data_b64`` holds EVICTED_MARKER, which is the only
+    thing the listing needs to know about the bytes; the client loads them from the attachment content route.
     """
 
+    id: int
     message_id: int
+    mime_type: str
+    filename: str | None
+    created_at: str
+    workflow_id: str
+    parent_attachment_id: int | None
+    annotation: str | None
+    seed: str | None
+    consumption_metadata: str | None
+    active_sibling_id: int | None
     evicted: int
 
 

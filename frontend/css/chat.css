@@ -22,6 +22,8 @@
   padding: 24px 20px 16px; scroll-behavior: smooth; }
 #chat-messages > .message:first-child { margin-top: auto; }
 #chat-messages.streaming { scroll-behavior: auto; }
+/* A reopened chat paints from its cached view while the server copy loads: the rows read as normal, but their buttons wait. */
+#chat-messages.revalidating .message :is(button, [data-wf-action]) { pointer-events: none; }
 #chat-messages.audio-reserve-animating { transition: padding-bottom 0.25s ease; }
 #chat-messages::-webkit-scrollbar { width: 6px; }
 #chat-messages::-webkit-scrollbar-track { background: transparent; }

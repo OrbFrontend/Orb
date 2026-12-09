@@ -3,7 +3,7 @@
 import json
 
 import backend.api.routes.library as library_routes
-from backend.database import apply_auto_tags, replace_vocabulary
+from backend.database import apply_auto_tags, get_conversation, replace_vocabulary
 from backend.features.library_tags import vocabulary_hash
 
 _PNG_1X1_B64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAC0lEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
@@ -163,8 +163,9 @@ async def test_relinking_moves_conversations_to_the_keeper(client):
     response = await client.post("/api/library/duplicates/resolve", json={"keep_id": keep, "remove_id": remove, "relink": True})
 
     assert response.status_code == 200 and response.json()["impact"]["conversations"] == 1
-    moved = next(item for item in await client.get_json("/api/conversations") if item["id"] == conversation["id"])
-    assert moved["character_card_id"] == keep
+    # The stored row, not the list: the list leaves a solo chat's scenario out.
+    moved = await get_conversation(conversation["id"])
+    assert moved is not None and moved["character_card_id"] == keep
     assert moved["character_name"] == "Keeper" and moved["character_scenario"] == "Keeper scenario"
     assert (await client.get(f"/api/characters/{remove}")).status_code == 404
 

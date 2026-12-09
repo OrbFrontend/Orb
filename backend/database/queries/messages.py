@@ -72,11 +72,16 @@ def _levels_deepest_first(pairs: Sequence[tuple[int, int]]) -> list[list[int]]:
 
 async def get_path_to_leaf(cid: str, leaf_id: int) -> list[MessageWithAttachments]:
     """Walk parent_id chain from leaf to root, return ordered root->leaf."""
+    async with get_db() as db:
+        return await _path_to_leaf(db, cid, leaf_id)
+
+
+async def _path_to_leaf(db: aiosqlite.Connection, cid: str, leaf_id: int) -> list[MessageWithAttachments]:
     # One recursive walk rather than one round trip per message: a long chat's active path is thousands of rows deep and
     # every read of it paid for that chain. The recursive step stops on a parent that is missing or in another conversation,
     # which is where the old loop broke. ``depth`` counts up from the leaf, so ordering by it descending yields root->leaf
     # without a reverse.
-    rows = await select_rows(
+    rows = await db.execute_fetchall(
         f"""
                 WITH RECURSIVE ancestors(depth, id, parent_id) AS (
                     SELECT 0, id, parent_id FROM messages WHERE id = ? AND conversation_id = ?
@@ -138,24 +143,33 @@ _WORKFLOW_ATTACHMENT_COLUMNS = (
 # inside SQLite, so the bytes never become Python strings.
 _USER_ATTACHMENT_SUMMARY_COLUMNS = "id, message_id, mime_type, filename, size, created_at"
 assert "'" not in EVICTED_MARKER  # interpolated as a SQL literal below
+# A plain ``data_b64 = marker`` still loads every clip's bytes to compare them. octet_length (SQLite 3.43+) reads only the
+# stored size, so the CASE compares just the rows whose size matches the marker: 10 ms -> 2 ms on a 160-clip chat.
+_EVICTED_SQL = (
+    f"CASE WHEN octet_length(data_b64) = {len(EVICTED_MARKER.encode())} THEN data_b64 = '{EVICTED_MARKER}' ELSE 0 END"
+    if sqlite3.sqlite_version_info >= (3, 43, 0)
+    else f"data_b64 = '{EVICTED_MARKER}'"
+)
+# generation_metadata (a TTS clip's voice conditioning runs to kilobytes of speaker tokens) and recent_accesses are read only
+# by the server, so the listing leaves them out too: they were ~85% of a spoken chat's listing.
 _WORKFLOW_ATTACHMENT_SUMMARY_COLUMNS = (
     "id, message_id, mime_type, filename, created_at, "
-    "workflow_id, parent_attachment_id, annotation, seed, generation_metadata, "
-    f"consumption_metadata, active_sibling_id, recent_accesses, data_b64 = '{EVICTED_MARKER}' AS evicted"
+    "workflow_id, parent_attachment_id, annotation, seed, "
+    f"consumption_metadata, active_sibling_id, {_EVICTED_SQL} AS evicted"
 )
 
 
-async def _child_rows_by_message(messages: Sequence[MessageRow], *, table: str, columns: str) -> dict[int, list]:
-    """Fetch per-message child rows from *table* grouped by ``message_id``.
+async def _child_rows_by_message(
+    messages: Sequence[MessageRow], *, table: str, columns: str, db: aiosqlite.Connection | None = None
+) -> dict[int, list]:
+    """Fetch per-message child rows from *table* grouped by ``message_id``, on *db* when given.
 
     Every message id gets an entry (empty list when it has no children), so callers can assign unconditionally.
     """
     ids = [m["id"] for m in messages]
     placeholders = ",".join("?" * len(ids))
-    rows = await select_rows(
-        f"SELECT {columns} FROM {table} WHERE message_id IN ({placeholders}) ORDER BY id",  # nosec B608 -- table/columns are module literals; values parameterised
-        ids,
-    )
+    sql = f"SELECT {columns} FROM {table} WHERE message_id IN ({placeholders}) ORDER BY id"  # nosec B608 -- table/columns are module literals; values parameterised
+    rows = await db.execute_fetchall(sql, ids) if db is not None else await select_rows(sql, ids)
     by_msg: dict[int, list] = {m["id"]: [] for m in messages}
     for r in rows:
         by_msg[r["message_id"]].append(dict(r))
@@ -187,6 +201,29 @@ async def get_active_path(cid: str) -> list[MessageWithAttachments]:
     return await get_path_to_leaf(cid, leaf_id)
 
 
+async def get_active_path_turns(cid: str) -> dict[int, int]:
+    """The active path's message ids, root to leaf, each mapped to its turn_index.
+
+    For readers that key on the branch alone: the full rows would carry every message's content and decode its snapshots.
+    """
+    rows = await select_rows(
+        f"""
+                WITH RECURSIVE ancestors(depth, id, parent_id, turn_index) AS (
+                    SELECT 0, m.id, m.parent_id, m.turn_index FROM conversations c
+                    JOIN messages m ON m.id = c.active_leaf_id AND m.conversation_id = c.id
+                    WHERE c.id = ?
+                    UNION ALL
+                    SELECT a.depth + 1, m.id, m.parent_id, m.turn_index FROM messages m
+                    JOIN ancestors a ON m.id = a.parent_id
+                    WHERE {_SAME_CONVERSATION}
+                )
+                SELECT id, turn_index FROM ancestors ORDER BY depth DESC
+                """,
+        (cid, cid),
+    )
+    return {int(r["id"]): r["turn_index"] for r in rows}
+
+
 async def get_messages(cid: str) -> list[MessageWithAttachments]:
     """Get active path messages (root->leaf) for LLM prompt construction."""
     messages = await get_active_path(cid)
@@ -216,20 +253,30 @@ async def get_messages_with_branch_info(cid: str) -> list[MessageListing]:
     Attachments come as byte-free summaries (see the projections above); the
     client fetches each attachment's bytes from its content route.
     """
-    path = await get_active_path(cid)
-    if not path:
-        return []
-    user_by_msg = await _child_rows_by_message(path, table="user_attachments", columns=_USER_ATTACHMENT_SUMMARY_COLUMNS)
-    wf_by_msg = await _child_rows_by_message(path, table="workflow_attachments", columns=_WORKFLOW_ATTACHMENT_SUMMARY_COLUMNS)
-    messages = [cast(MessageListing, m) for m in path]
-    for m in messages:
-        m["user_attachments"] = user_by_msg[m["id"]]
-        m["workflow_attachments"] = wf_by_msg[m["id"]]
-    # One query for every sibling set on the path, not one per message: the parents are exactly the path's own ids shifted by
-    # one, so a single ``parent_id IN (...)`` covers them all and the grouping happens here.
-    parent_ids = sorted({int(p) for m in messages if (p := m.get("parent_id")) is not None})
-    siblings_by_parent: dict[int | None, list[int]] = {}
+    # Every read shares one connection: this listing opens a chat, and each separate connection cost ~1 ms of setup.
     async with get_db() as db:
+        async with db.execute("SELECT active_leaf_id FROM conversations WHERE id = ?", (cid,)) as cur:
+            leaf = await cur.fetchone()
+        leaf_id = leaf["active_leaf_id"] if leaf else None
+        if not leaf_id:
+            return []
+        path = await _path_to_leaf(db, cid, leaf_id)
+        if not path:
+            return []
+        user_by_msg = await _child_rows_by_message(
+            path, table="user_attachments", columns=_USER_ATTACHMENT_SUMMARY_COLUMNS, db=db
+        )
+        wf_by_msg = await _child_rows_by_message(
+            path, table="workflow_attachments", columns=_WORKFLOW_ATTACHMENT_SUMMARY_COLUMNS, db=db
+        )
+        messages = [cast(MessageListing, m) for m in path]
+        for m in messages:
+            m["user_attachments"] = user_by_msg[m["id"]]
+            m["workflow_attachments"] = wf_by_msg[m["id"]]
+        # One query for every sibling set on the path, not one per message: the parents are exactly the path's own ids shifted
+        # by one, so a single ``parent_id IN (...)`` covers them all and the grouping happens here.
+        parent_ids = sorted({int(p) for m in messages if (p := m.get("parent_id")) is not None})
+        siblings_by_parent: dict[int | None, list[int]] = {}
         # Root messages are their own sibling set, and no ``IN`` list can hold NULL, so they need the one extra query.
         if any(m.get("parent_id") is None for m in messages):
             siblings_by_parent[None] = [

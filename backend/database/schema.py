@@ -308,17 +308,18 @@ CREATE TABLE IF NOT EXISTS user_attachments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     mime_type TEXT NOT NULL,
-    data_b64 TEXT NOT NULL,
     filename TEXT,
     size INTEGER,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    -- Last on purpose, like character_cards.avatar_b64: a column after the bytes is
+    -- reachable only by walking their overflow chain (migration 0110).
+    data_b64 TEXT NOT NULL
 );
 
 CREATE TABLE IF NOT EXISTS workflow_attachments (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
     mime_type TEXT NOT NULL,
-    data_b64 TEXT NOT NULL,
     filename TEXT,
     created_at TEXT NOT NULL,
     workflow_id TEXT NOT NULL,
@@ -328,7 +329,11 @@ CREATE TABLE IF NOT EXISTS workflow_attachments (
     generation_metadata TEXT DEFAULT NULL,
     consumption_metadata TEXT DEFAULT NULL,
     active_sibling_id INTEGER REFERENCES workflow_attachments(id) ON DELETE SET NULL,
-    recent_accesses TEXT DEFAULT NULL
+    recent_accesses TEXT DEFAULT NULL,
+    -- Last on purpose: the message listing reads every column above for each
+    -- attachment, and with the bytes mid-row that read walked every audio clip's
+    -- overflow chain (migration 0110). A new column goes above this line.
+    data_b64 TEXT NOT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_user_attachments_message ON user_attachments(message_id);

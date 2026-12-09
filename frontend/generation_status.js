@@ -31,9 +31,14 @@ export function syncGenerationStatusMarquee(bar) {
   let refresh = statusMarquees.get(bar);
   if (!refresh) {
     refresh = () => {
+      // A hidden strip never scrolls, and measuring it would force a layout on every chat switch. Showing it runs this again.
+      if (bar.classList.contains("hidden")) {
+        viewport.classList.remove("is-scrolling");
+        return;
+      }
       const visibleWidth = viewport.clientWidth;
       const textWidth = track.offsetWidth;
-      const scrolling = !bar.classList.contains("hidden") && visibleWidth > 0 && textWidth > visibleWidth;
+      const scrolling = visibleWidth > 0 && textWidth > visibleWidth;
       if (scrolling) {
         const start = visibleWidth + 24;
         viewport.style.setProperty("--gen-scroll-start", `${start}px`);

@@ -9,6 +9,8 @@ from ..connection import build_set_clause, get_db, get_workflow_slot, immediate_
 from ..models import ConversationListRow, ConversationRow
 from .group_members import create_group_conversation, get_group_members
 
+_GROUP_ONLY_LIST_FIELDS = ("character_scenario", "post_history_instructions")
+
 
 async def list_conversations() -> list[ConversationListRow]:
     rows = await select_rows(
@@ -26,11 +28,12 @@ async def list_conversations() -> list[ConversationListRow]:
                 SELECT conv_id, COUNT(*) FROM active_path GROUP BY conv_id
             )
             SELECT c.*,
-                   -- A preview, not the message: the sidebar shows a line of
-                   -- it, and whole replies were most of this response's bytes.
-                   -- max(id) resolves from the conversation index alone, where
-                   -- ORDER BY id LIMIT 1 sorted every message in the chat.
-                   (SELECT substr(m.content, 1, 200) FROM messages m
+                   -- A preview, not the message: the history list shows its
+                   -- first 80 characters, and whole replies were most of this
+                   -- response's bytes. max(id) resolves from the conversation
+                   -- index alone, where ORDER BY id LIMIT 1 sorted every
+                   -- message in the chat.
+                   (SELECT substr(m.content, 1, 80) FROM messages m
                     WHERE m.id = (SELECT max(id) FROM messages
                                   WHERE conversation_id = c.id)) AS last_message_preview,
                    COALESCE((SELECT json_group_array(gm.character_card_id)
@@ -53,6 +56,10 @@ async def list_conversations() -> list[ConversationListRow]:
     out: list[ConversationListRow] = []
     for row in rows:
         item = dict(row)
+        if item.get("kind") != "group":
+            # Only the group settings dialog reads these from the list; a solo chat's copy is card text nothing here shows.
+            for key in _GROUP_ONLY_LIST_FIELDS:
+                item.pop(key, None)
         item["group_card_ids"] = json.loads(item.get("group_card_ids") or "[]")
         item["group_member_names"] = json.loads(item.get("group_member_names") or "[]")
         out.append(cast(ConversationListRow, item))

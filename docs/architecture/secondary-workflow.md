@@ -402,8 +402,11 @@ needed, older accessed rows are evicted by replacing their bytes with the
 `[evicted]` marker.
 
 The message listing (`GET /api/conversations/{cid}/messages`) carries each
-attachment without its bytes: every other column, plus `evicted` (1 when the
-bytes are the marker). Bytes load from the content routes below, which answer
+attachment without its bytes: every other column except the server-only
+`generation_metadata` and `recent_accesses`, plus `evicted` (1 when the bytes
+are the marker). `data_b64` is the last column of both attachment tables, so
+the listing never walks the bytes' overflow pages to reach the columns it
+reads. Bytes load from the content routes below, which answer
 with an ETag the browser revalidates, support byte ranges, and return 410 for
 an evicted row. A frontend widget builds the URL with `workflowAttachmentUrl`;
 audio plays through `playAudio` segments of `{ row }`, or

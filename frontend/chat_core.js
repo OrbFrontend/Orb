@@ -468,7 +468,12 @@ function _topVisibleRow(ct) {
   return () => Array.from(ct.children).find((el) => el.dataset.rkey === key) ?? null;
 }
 
-export function renderMessages(forceBottom = false) {
+/**
+ * Paint the chat's message list. *deferSegments* paints first and adds the workflow click targets after the frame: an open
+ * paints a whole fresh window, and wrapping its every word was the largest piece of that first frame. The spans change no
+ * layout, so the list looks the same either way.
+ */
+export function renderMessages(forceBottom = false, { deferSegments = false } = {}) {
   const ct = $("chat-messages");
   let renderedMsgs = null;
   const avatars = S.showChatAvatars;
@@ -537,9 +542,17 @@ export function renderMessages(forceBottom = false) {
   );
   if (!turnActive()) updateContextCounter();
   _refreshWorkflowViewportObserver();
-  _segmentRenderedMessages(renderedMsgs);
+  const segmentPass = ++_segmentPass;
+  if (deferSegments) {
+    // A later render segments for itself, so this pass yields to it.
+    requestAnimationFrame(() => setTimeout(() => segmentPass === _segmentPass && _segmentRenderedMessages(S.messages)));
+  } else {
+    _segmentRenderedMessages(renderedMsgs);
+  }
   ensureInspections(renderedMsgs);
 }
+
+let _segmentPass = 0;
 
 setInlineInspectorRepaint(() => renderMessages());
 

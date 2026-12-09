@@ -20,9 +20,11 @@ import { unescapeSSE } from "./sse.js";
 import {
   charactersView,
   conversationState,
+  forgetRetainedView,
   notify,
   releaseConversationState,
   S,
+  streamBusy,
   turnActive,
   upgradeLegacyFragment,
 } from "./state.js";
@@ -64,7 +66,8 @@ document.addEventListener("chat-view-resumed", () => {
   renderInspector();
 });
 
-export function stashSceneCards(cards) {
+/** Adopt the scene's *cards*. *refreshStateTab* false when the caller already started the State tab's read. */
+export function stashSceneCards(cards, { refreshStateTab = true } = {}) {
   const list = (Array.isArray(cards) ? cards : [cards]).filter(Boolean);
   const merge = (pick, globals) => {
     const claimed = new Set(globals.map((g) => g.id));
@@ -86,7 +89,7 @@ export function stashSceneCards(cards) {
   renderInteractiveFragments();
   // The scene's cards carry state fragments too: re-read the State tab on a
   // conversation switch, a cast edit, and a card save alike.
-  refreshState();
+  if (refreshStateTab) refreshState();
 }
 
 // Refresh solo-card framing with the card. Groups use their scene settings instead.
@@ -108,14 +111,13 @@ function sceneCardIds(conv) {
 export async function refreshSceneCardFragments() {
   const conv = S.conversations.find((c) => c.id === S.activeConvId);
   const token = S.conversationViewToken;
-  const cards = await Promise.all(
-    sceneCardIds(conv).map((cardId) => api.get(`/characters/${cardId}`).catch(() => null)),
-  );
+  const cards = await fetchSceneCards(sceneCardIds(conv));
   if (ownsView(token, conv?.id)) stashSceneCards(cards);
 }
 
 export function resetChatUI() {
   stopAllAudio();
+  markRevalidating(false);
   S.activeCharId = null;
   S.activeConvId = null;
   notify("conversations");
@@ -152,19 +154,14 @@ export async function selectChar(id, source = "recent") {
     const existing = S.conversations.find((c) => c.character_card_id === id);
     if (existing) {
       if (source === "library") {
-        try {
-          await api.post(`/conversations/${existing.id}/touch`);
-          existing.last_accessed_at = new Date().toISOString();
-        } catch (e) {
-          console.warn("Failed to touch conversation:", e);
-        }
+        // Only the recent-chats order reads the touch, so the open does not wait for it.
+        existing.last_accessed_at = new Date().toISOString();
+        api.post(`/conversations/${existing.id}/touch`).catch((e) => console.warn("Failed to touch conversation:", e));
       }
       await selectConversation(existing.id);
     } else {
       try {
-        const conv = await api.post("/conversations", { character_card_id: id });
-        await loadConversations();
-        await selectConversation(conv.id);
+        await openCreatedConversation(await api.post("/conversations", { character_card_id: id }));
       } catch (e) {
         toast(e.message, true);
       }
@@ -178,10 +175,9 @@ export async function selectChar(id, source = "recent") {
 async function newConvForChar(id) {
   try {
     const conv = await api.post("/conversations", { character_card_id: id });
-    await loadConversations();
     S.activeCharId = id;
     renderCharacters();
-    await selectConversation(conv.id);
+    await openCreatedConversation(conv);
   } catch (e) {
     toast(e.message, true);
   }
@@ -198,16 +194,176 @@ async function newConversationHere() {
     return;
   }
   try {
-    const fresh = await api.post(convUrl(conv.id, "group-conversation"));
-    await loadConversations();
-    await selectConversation(fresh.id);
+    await openCreatedConversation(await api.post(convUrl(conv.id, "group-conversation")));
   } catch (e) {
     toast(e.message, true);
   }
 }
 
+/**
+ * Open *conv*, a conversation row the server just created. It joins the list provisionally, so the open runs beside the full
+ * list reload (the slowest read in the app) instead of after it; the reload then replaces the row with its listed form.
+ */
+async function openCreatedConversation(conv) {
+  if (!S.conversations.some((c) => c.id === conv.id)) S.conversations = [conv, ...S.conversations];
+  const listed = loadConversations();
+  await selectConversation(conv.id);
+  await listed;
+}
+
+// A press on a chat link starts its reads before the click lands, and hovering one with a mouse does after a short dwell.
+// The open that follows takes them while they are fresh; older ones are refetched rather than trusted.
+const PREFETCH_TTL_MS = 4000;
+const HOVER_PREFETCH_MS = 90;
+const prefetched = new Map(); // cid -> { at, data }
+
+function fetchSceneCards(cardIds) {
+  return Promise.all(cardIds.map((cardId) => api.get(`/characters/${cardId}`).catch(() => null)));
+}
+
+/**
+ * Start the reads that open chat *id*, its scene cards included: a solo chat names its card, and the conversation list
+ * carries a group's active cast cards, so neither waits for the cast to load. ``cards`` maps card id to card.
+ */
+function fetchConversationData(id) {
+  const conv = S.conversations.find((c) => c.id === id);
+  const core = Promise.all([
+    conv ? api.get(convUrl(id, "worlds")) : null,
+    api.get(convUrl(id, "messages")),
+    api.get(convUrl(id, "director")),
+  ]);
+  // An open superseded before it awaits these, or a prefetch never taken, must not surface as an unhandled rejection; the
+  // open that does await them still sees the error.
+  core.catch(() => {});
+  const cardIds = conv?.kind === "group" ? conv.group_card_ids || [] : sceneCardIds(conv);
+  const cards = fetchSceneCards(cardIds).then((list) => new Map(cardIds.map((cardId, i) => [cardId, list[i]])));
+  return { core, cards };
+}
+
+/** The scene's cards in *cardIds* order, from those *fetched* up front; any the cast added since are read now. */
+function sceneCardsFrom(fetched, cardIds) {
+  return Promise.all(
+    cardIds.map((cardId) =>
+      fetched.has(cardId) ? fetched.get(cardId) : api.get(`/characters/${cardId}`).catch(() => null),
+    ),
+  );
+}
+
+function prefetchConversation(id) {
+  if (!id || id === S.activeConvId) return;
+  // A chat with a stream running is reread when opened: its rows change under any copy taken now.
+  const state = S.conversationStates.get(id);
+  if (state && streamBusy(state)) return;
+  const now = performance.now();
+  // Hovering down a long list leaves prefetches nobody opens; each holds a whole message list.
+  for (const [cid, entry] of prefetched) if (now - entry.at >= PREFETCH_TTL_MS) prefetched.delete(cid);
+  if (prefetched.has(id)) return;
+  const data = fetchConversationData(id);
+  prefetched.set(id, { at: now, data });
+  data.core.catch(() => {
+    if (prefetched.get(id)?.data === data) prefetched.delete(id);
+  });
+}
+
+/** The reads for opening chat *id*, which is now the active one: a fresh prefetch if there is one, else new requests. */
+function takeConversationData(id) {
+  const hit = prefetched.get(id);
+  prefetched.delete(id);
+  return hit && performance.now() - hit.at < PREFETCH_TTL_MS && !streamBusy() ? hit.data : fetchConversationData(id);
+}
+
+/** The chat a press on *target* would open, if it is a link to one other than the open chat. */
+function prefetchTargetOf(target) {
+  const el = target?.closest?.("[data-wf-action], [data-group-conversation-id], button");
+  if (!el) return null;
+  if (el.dataset.groupConversationId) return el.dataset.groupConversationId;
+  const action = el.dataset.wfAction;
+  if (action === "conversations:open") return el.dataset.convId;
+  if (action === "conversations:selectChar" && el.dataset.charId !== S.activeCharId) {
+    return S.conversations.find((c) => c.character_card_id === el.dataset.charId)?.id ?? null;
+  }
+  return null;
+}
+
+let hoverPrefetch = null;
+document.addEventListener("pointerdown", (event) => prefetchConversation(prefetchTargetOf(event.target)), {
+  capture: true,
+  passive: true,
+});
+document.addEventListener(
+  "pointerover",
+  (event) => {
+    if (event.pointerType !== "mouse") return;
+    const id = prefetchTargetOf(event.target);
+    if (id === hoverPrefetch?.id) return;
+    clearTimeout(hoverPrefetch?.timer);
+    hoverPrefetch = id ? { id, timer: setTimeout(() => prefetchConversation(id), HOVER_PREFETCH_MS) } : null;
+  },
+  { passive: true },
+);
+
+/** Show *conv*'s title and avatar in the chat header, and mark its character in the sidebar. */
+function paintChatHeader(conv) {
+  const prevCharId = S.activeCharId;
+  if (conv?.kind === "group") S.activeCharId = null;
+  else if (conv?.character_card_id) S.activeCharId = conv.character_card_id;
+  if (S.activeCharId !== prevCharId) refreshCharacters();
+  renderGroupList();
+  updateUserBtn();
+  setChatTitle(conv ? conv.title || conv.character_name : "");
+  const av = $("chat-avatar");
+  av.style.cursor = conv?.kind === "group" ? "pointer" : "";
+  if (conv?.kind === "group") {
+    av.textContent = "👥";
+  } else if (conv?.character_card_id) {
+    // The library's bust token, not a fresh timestamp: an avatar edit bumps it, and otherwise the header reuses the
+    // cached image instead of downloading it again on every switch.
+    av.innerHTML = chatHeaderAvatarHtml(conv.character_card_id);
+  } else {
+    av.textContent = CHAT_AVATAR_ICON;
+  }
+  const expressive = (cardId) => Boolean(charactersView().find((c) => c.id === cardId)?.has_expressions);
+  const hasExpr = conv?.kind === "group" ? sceneCardIds(conv).some(expressive) : expressive(conv?.character_card_id);
+  av.classList.toggle("avatar-halo", hasExpr);
+}
+
+/** Drop what the previous chat left in the view: open editors, the render window, playing audio, text effects. */
+function enterConversationView() {
+  resetRenderWindow();
+  S.editingMsgId = null;
+  S.magicInputMsgId = null;
+  resetWorkflowViewportState();
+  clearTextEffect();
+  onConvSwitch();
+  setChatFollowing(true);
+}
+
+/**
+ * Paint the chat's messages at the bottom and inspect its latest reply. *reinspect* false keeps the inspection when the
+ * latest reply is the one already inspected, as after a cached paint the server copy only confirmed.
+ */
+function paintConversationView({ reinspect = true } = {}) {
+  restoreStreamingView();
+  renderMessages(true, { deferSegments: true });
+  scrollToBottom();
+  const lastAsst = S.messages.findLast((m) => m.role === "assistant" && m.id);
+  if (turnActive()) {
+    renderInspector();
+  } else if (lastAsst) {
+    if (reinspect || lastAsst.id !== S.inspectedMsgId) inspectMessage(lastAsst.id);
+  } else {
+    clearInspectedMessage();
+  }
+}
+
+/** While a cached view waits for the server copy, its rows take no actions: their ids may be about to change. */
+function markRevalidating(on) {
+  $("chat-messages").classList.toggle("revalidating", on);
+}
+
 export async function selectConversation(id) {
   cancelStreamingPaint();
+  markRevalidating(false);
   const previousId = S.activeConvId;
   if (previousId) {
     const draft = $("chat-input").value;
@@ -220,7 +376,14 @@ export async function selectConversation(id) {
   S.activeConvId = id;
   notify("conversations");
   if (previousId !== id) releaseConversationState(previousId);
+  // A chat viewed recently still holds the view it showed: paint that at once, and let the server copy replace it.
+  const cached = Boolean(conversationState(id).viewLoaded) && !turnActive();
   S.conversationLoading = true;
+  const conv = S.conversations.find((c) => c.id === id);
+  // Started before the group cast loads, so the two run side by side.
+  const data = takeConversationData(id);
+  // The server builds the State tab from its own copy of the cards, so its read need not wait for the client's.
+  refreshState();
   try {
     if (!turnActive()) {
       S.lastDirectorData = null;
@@ -236,39 +399,25 @@ export async function selectConversation(id) {
     }
     $("chat-input").value = conversationState(id).draft || localStorage.getItem(`orb-chat-draft:${id}`) || "";
     syncStreamControls();
-    const conv = S.conversations.find((c) => c.id === id);
+    if (cached) {
+      paintChatHeader(conv);
+      renderGroupCast();
+      renderMoodFragments();
+      renderInteractiveFragments();
+      renderWorldsSidebar();
+      enterConversationView();
+      // Typing can start now; Send stays blocked by conversationLoading until the server copy lands.
+      $("chat-input").disabled = false;
+      markRevalidating(true);
+      paintConversationView();
+    }
     await loadGroupCast(conv);
     if (!ownsView(token, id)) return;
-    const prevCharId = S.activeCharId;
-    if (conv?.kind === "group") S.activeCharId = null;
-    else if (conv?.character_card_id) S.activeCharId = conv.character_card_id;
-    if (S.activeCharId !== prevCharId) refreshCharacters();
-    renderGroupList();
-    updateUserBtn();
-    setChatTitle(conv ? conv.title || conv.character_name : "");
-    const av = $("chat-avatar");
-    av.style.cursor = conv?.kind === "group" ? "pointer" : "";
-    if (conv?.kind === "group") {
-      av.textContent = "👥";
-    } else if (conv?.character_card_id) {
-      // The library's bust token, not a fresh timestamp: an avatar edit bumps it, and otherwise the header reuses the
-      // cached image instead of downloading it again on every switch.
-      av.innerHTML = chatHeaderAvatarHtml(conv.character_card_id);
-    } else {
-      av.textContent = CHAT_AVATAR_ICON;
-    }
-    const expressive = (cardId) => Boolean(charactersView().find((c) => c.id === cardId)?.has_expressions);
-    const hasExpr = conv?.kind === "group" ? sceneCardIds(conv).some(expressive) : expressive(conv?.character_card_id);
-    av.classList.toggle("avatar-halo", hasExpr);
+    if (!cached || conv?.kind === "group") paintChatHeader(conv);
 
     // Navigation reads scene choices without changing any World defaults.
-    const cardIds = sceneCardIds(conv);
-    const [activation, msgs, directorState, ...cards] = await Promise.all([
-      conv ? api.get(convUrl(id, "worlds")) : null,
-      api.get(convUrl(id, "messages")),
-      api.get(convUrl(id, "director")),
-      ...cardIds.map((cardId) => api.get(`/characters/${cardId}`).catch(() => null)),
-    ]);
+    const [[activation, msgs, directorState], fetchedCards] = await Promise.all([data.core, data.cards]);
+    const cards = await sceneCardsFrom(fetchedCards, sceneCardIds(conv));
     if (!ownsView(token, id)) return;
     S.conversationLoading = false;
     $("chat-input").disabled = false;
@@ -276,26 +425,17 @@ export async function selectConversation(id) {
     if (activation) reflectConversationWorldActivation(activation.world_ids);
     setMessages(msgs);
     S.directorState = directorState;
-    stashSceneCards(cards);
-    resetRenderWindow();
-    S.editingMsgId = null;
-    S.magicInputMsgId = null;
-    resetWorkflowViewportState();
-    clearTextEffect();
-    onConvSwitch();
-    setChatFollowing(true);
-    restoreStreamingView();
-    renderMessages(true);
-    scrollToBottom();
-    if (conv?.kind === "group" && !S.messages.length) $("chat-input").focus();
-    const lastAsst = [...S.messages].reverse().find((m) => m.role === "assistant" && m.id);
-    if (turnActive()) {
-      renderInspector();
-    } else if (lastAsst) {
-      inspectMessage(lastAsst.id);
+    stashSceneCards(cards, { refreshStateTab: false });
+    conversationState(id).viewLoaded = true;
+    if (cached) {
+      // The server copy may have more rows than the cached one; unchanged rows keep their nodes.
+      resetRenderWindow();
+      markRevalidating(false);
     } else {
-      clearInspectedMessage();
+      enterConversationView();
     }
+    paintConversationView({ reinspect: !cached });
+    if (conv?.kind === "group" && !S.messages.length) $("chat-input").focus();
   } catch (error) {
     if (ownsView(token, id)) {
       S.conversationLoading = true;
@@ -308,6 +448,8 @@ export async function selectConversation(id) {
 
 /** Let go of chat *id*, deleted on the server: if it is the one open, the chat view empties. */
 function closeDeletedConversation(id) {
+  forgetRetainedView(id);
+  prefetched.delete(id);
   if (S.activeConvId !== id) return;
   const wasGroup = S.conversations.find((item) => item.id === id)?.kind === "group";
   S.activeConvId = null;
@@ -376,6 +518,7 @@ async function _deleteGroupFamily(rootId) {
       try {
         await api.del(convUrl(root.id, "group"));
         if (family.some((conv) => conv.id === S.activeConvId)) resetChatUI();
+        for (const conv of family) closeDeletedConversation(conv.id);
         await loadConversations();
       } catch (e) {
         toast(e.message, true);

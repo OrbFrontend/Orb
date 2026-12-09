@@ -66,8 +66,7 @@ async def state_panel(cid: str) -> dict[str, Any]:
     conv = await db.get_conversation(cid)
     if conv is None:
         raise StateWriteError("Conversation not found", status=404)
-    path = await db.get_active_path(cid)
-    turns = {m["id"]: m["turn_index"] for m in path}
+    turns = await db.get_active_path_turns(cid)
     events = await db.get_state_events_for_path(cid, list(turns))
     view = fold_events(events)
     configured = await configured_state_fragments(conv)
@@ -124,8 +123,7 @@ async def state_panel(cid: str) -> dict[str, Any]:
 
 async def state_history(cid: str, fragment_id: str) -> list[dict[str, Any]]:
     """One fragment's changes on the active branch, newest first."""
-    path = await db.get_active_path(cid)
-    turns = {m["id"]: m["turn_index"] for m in path}
+    turns = await db.get_active_path_turns(cid)
     events = [e for e in await db.get_state_events_for_path(cid, list(turns)) if e["fragment_id"] == fragment_id]
     return [
         {
@@ -159,8 +157,7 @@ async def apply_manual_op(cid: str, op: StateOp) -> list[dict[str, Any]]:
     if op.op in ("set", "add", "revise") and not op.text.strip():
         raise StateWriteError("The text is empty.")
 
-    path = await db.get_active_path(cid)
-    view = await db.fold_path_state(cid, [m["id"] for m in path])
+    view = await db.fold_path_state(cid, list(await db.get_active_path_turns(cid)))
     events, rejections = plan_state_ops([op], {fragment.id: fragment}, view, source="user")
     if rejections:
         rejection = rejections[0]

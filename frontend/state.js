@@ -246,22 +246,47 @@ export function sendBlocker(state = S) {
   return "";
 }
 
+function holdsWork(state, cid) {
+  return Boolean(
+    streamBusy(state) ||
+      state.castSetupBusy ||
+      state.draft ||
+      state.pinnedSpeakerId != null ||
+      Object.keys(state.queuedEdits).length ||
+      Object.keys(state.workflowPhases).length ||
+      [...S.operations.values()].some((op) => op.target.conversationId === cid),
+  );
+}
+
+// Recently viewed chats keep their loaded view after release, so reopening one paints from it at once while the server copy
+// reloads behind it. Capped, oldest release dropped first, so a long session does not keep every chat it opened.
+const RETAINED_VIEWS = 8;
+const retainedViews = new Set();
+
 /**
- * Discard cached server data once reload can rebuild it; retain active work,
- * drafts, unsaved edits and speaker pins.
+ * Let go of *cid*'s view once reload can rebuild it: keep active work, drafts, unsaved edits and speaker pins, and keep the
+ * last few loaded views as a cache for reopening.
  */
 export function releaseConversationState(cid) {
   const state = S.conversationStates.get(cid);
-  if (!state || cid === S.activeConvId) return;
-  const holds =
-    streamBusy(state) ||
-    state.castSetupBusy ||
-    state.draft ||
-    state.pinnedSpeakerId != null ||
-    Object.keys(state.queuedEdits).length ||
-    Object.keys(state.workflowPhases).length ||
-    [...S.operations.values()].some((op) => op.target.conversationId === cid);
-  if (!holds) S.conversationStates.delete(cid);
+  if (!state || cid === S.activeConvId || holdsWork(state, cid)) return;
+  if (!state.viewLoaded) {
+    S.conversationStates.delete(cid);
+    return;
+  }
+  retainedViews.delete(cid);
+  retainedViews.add(cid);
+  for (const old of retainedViews) {
+    if (retainedViews.size <= RETAINED_VIEWS) break;
+    retainedViews.delete(old);
+    const oldState = S.conversationStates.get(old);
+    if (oldState && old !== S.activeConvId && !holdsWork(oldState, old)) S.conversationStates.delete(old);
+  }
+}
+
+/** Drop *cid*'s view if only the reopen cache keeps it, as when its chat was deleted. */
+export function forgetRetainedView(cid) {
+  if (retainedViews.delete(cid) && cid !== S.activeConvId) S.conversationStates.delete(cid);
 }
 
 for (const key of conversationKeys) {
