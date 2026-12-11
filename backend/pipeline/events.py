@@ -6,6 +6,7 @@ payload checks or discriminated narrowing. It remains a dict on the wire.
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, get_args, get_type_hints
 
 from ..core.llm_types import ParsedToolCall
@@ -57,6 +58,31 @@ class RewriteData(TypedDict):
 
 class StepData(TypedDict):
     step: str
+    # Set when the step runs as calls over fragments: ``fragment`` labels a one-fragment call, with ``index`` of ``total``
+    # among the step's calls when there are several; ``fragments`` counts a combined call's fragments.
+    fragment: NotRequired[str]
+    index: NotRequired[int]
+    total: NotRequired[int]
+    fragments: NotRequired[int]
+    retry: NotRequired[int]  # a strict fragment editing again, from 1
+
+
+def step_data(step: str, labels: Sequence[str] = (), *, index: int = 0, total: int = 0, retry: int = 0) -> StepData:
+    """The ``step_start`` payload for one call of *step* that carries the fragments *labels*.
+
+    One fragment is named, with *index* of *total* when the step makes more than one call; more are counted.
+    """
+    data: StepData = {"step": step}
+    if len(labels) == 1:
+        data["fragment"] = labels[0]
+        if index and total > 1:
+            data["index"] = index
+            data["total"] = total
+    elif labels:
+        data["fragments"] = len(labels)
+    if retry:
+        data["retry"] = retry
+    return data
 
 
 class UserMessageData(TypedDict):

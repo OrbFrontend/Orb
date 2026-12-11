@@ -513,7 +513,6 @@ async def _after_reply_state_stage(
     kv_tracker: KVCacheTracker,
 ) -> AsyncIterator[CoreTurnEvent]:
     """Let the after-reply state *fragments* read the finished reply, and apply the changes they make."""
-    yield {"event": "step_start", "data": {"step": "state"}}
     async for ev in staged(
         STAGE_AFTER_REPLY,
         state_step(
@@ -534,7 +533,9 @@ async def _after_reply_state_stage(
             timing_entries=state.latency_breakdown,
         ),
     ):
-        if ev["type"] == "reasoning":
+        if ev["type"] == "step":
+            yield {"event": "step_start", "data": ev["data"]}
+        elif ev["type"] == "reasoning":
             yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", ev)}}
         elif ev["type"] == "failure":
             yield step_failure_warning(ev["error"], "state", stage=STAGE_AFTER_REPLY)

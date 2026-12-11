@@ -14,10 +14,41 @@ const STEP_LABELS = {
   sheet_updates: "Reviewing character sheets…",
 };
 
+// The verb alone, for a narrow strip that also names a fragment.
+const STEP_SHORT_LABELS = {
+  director: "Directing",
+  state: "Updating state",
+  recast: "Recasting",
+  rewrite: "Rewriting",
+};
+
 export const WAITING_LABEL = "Waiting for the model…";
 
 export function generationStepLabel(step) {
   return Object.hasOwn(STEP_LABELS, step) ? STEP_LABELS[step] : "";
+}
+
+const positiveInt = (value) => Number.isInteger(value) && value > 0;
+
+/**
+ * A step_start payload's fragment detail, or null when it names none: the step's name without its ellipsis, a short name,
+ * the fragment (or a count for a combined call), and the call's place ("2/5", sent only when the step makes several calls).
+ */
+export function generationStepDetail(data) {
+  const label = generationStepLabel(data?.step);
+  if (!label) return null;
+  const fragment = typeof data.fragment === "string" ? data.fragment.trim() : "";
+  const count = positiveInt(data.fragments) ? data.fragments : 0;
+  if (!fragment && !count) return null;
+  const name = label.replace(/…$/, "");
+  const place = positiveInt(data.index) && positiveInt(data.total) ? `${data.index}/${data.total}` : "";
+  return {
+    name,
+    short: STEP_SHORT_LABELS[data.step] || name,
+    target: fragment || `${count} fragments`,
+    place,
+    retry: positiveInt(data.retry) ? `retry ${data.retry}` : "",
+  };
 }
 
 const statusMarquees = new WeakMap();

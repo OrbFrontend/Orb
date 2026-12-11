@@ -346,13 +346,28 @@ function _renderWorkflowPhasesPill() {
   el.title = el.textContent;
 }
 
+// A step with fragment detail reads "Name · Fragment 2/5": the fragment truncates, so the place stays in view on a narrow strip,
+// where the short name also stands in for the full one.
+function renderStepLabel(el, label, detail) {
+  const set = (selector, text) => {
+    const node = el.querySelector(selector);
+    if (node) node.textContent = text;
+    return node;
+  };
+  set(".gen-text-full", detail ? detail.name : label);
+  set(".gen-text-short", detail ? detail.short : "");
+  const target = set(".gen-target", detail ? detail.target : "");
+  if (target) target.title = detail?.target || "";
+  set(".gen-place", detail ? [detail.place, detail.retry].filter(Boolean).join(" · ") : "");
+  el.classList.toggle("has-detail", !!detail);
+}
+
 export function syncGenerationStatus() {
   const el = $("generation-status");
   if (!el) return;
   const label = turnLabel(S.turn);
-  const text = el.querySelector(".gen-text");
   // Keep the last label while the strip collapses.
-  if (text && label !== null) text.textContent = label;
+  if (label !== null) renderStepLabel(el, label, S.turn.detail);
   const stepShown = label !== null;
   const pillActive = Object.keys(S.workflowPhases).length > 0;
   el.classList.toggle("hidden", !(stepShown || pillActive));

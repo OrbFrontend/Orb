@@ -197,7 +197,7 @@ async def editor_pass(
         """The Output Auditor's edit loop, then its subject fixation edit, on the draft as it stands."""
         nonlocal final_text
         if audit_enabled and final_text and not client.is_aborted:
-            yield {"type": "step", "step": "output_auditor"}
+            yield {"type": "step", "data": {"step": "output_auditor"}}
             async for ev in _editor_events(
                 timed_events(
                     _run_edit_loop(
@@ -304,7 +304,7 @@ async def editor_pass(
         )
         add_calls(records)
     if feedback_fragments and final_text and not client.is_aborted:
-        yield {"type": "step", "step": "feedback"}
+        yield {"type": "step", "data": {"step": "feedback"}}
         async for ev in _editor_events(
             _reporting_failures(
                 timed_events(
@@ -481,7 +481,7 @@ async def editor_stage(
             note="Editor pass failed; keeping the draft it had reached",
         ):
             if event["type"] == "step":
-                yield {"event": "step_start", "data": {"step": event["step"]}}
+                yield {"event": "step_start", "data": event["data"]}
             elif event["type"] == "failure":
                 yield step_failure_warning(event["error"], event["during"], stage=STAGE_EDITOR, label=event.get("label", ""))
             elif event["type"] == "reasoning":

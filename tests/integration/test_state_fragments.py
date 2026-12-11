@@ -107,7 +107,7 @@ async def test_after_reply_entries_update_replays_the_reply_and_commits_with_it(
 
     events = await _drain(handle_turn(cid, "hello"))
 
-    assert {"event": "step_start", "data": {"step": "state"}} in events
+    assert "state" in [event["data"]["step"] for event in events if event.get("event") == "step_start"]
     assert [c["text"] for c in _state_payloads(events)[-1]["changes"]] == [_THREAD]
     order = [p for p, _ in llm_mock.calls]
     assert order.index("writer") < order.index("state")

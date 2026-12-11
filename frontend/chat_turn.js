@@ -26,6 +26,7 @@ export function idleTurn() {
   return {
     phase: "idle",
     step: "", // the label a running step shows
+    detail: null, // the running step's fragment detail (generationStepDetail), when its call names one
     nextStep: "", // a started step that shows its label only from its first token or reasoning
     cutoffIndex: null, // messages from here on are hidden behind the live reply
     content: null, // the reply text the turn last made authoritative (Writer tokens or an announced rewrite)
@@ -54,27 +55,34 @@ function move(turn, phase, fields) {
 
 /** A step that shows only from its first output (*label*), or a new group speaker (no label): wait for it. */
 export function awaitStep(turn, label = "") {
-  return move(turn, "waiting", { nextStep: label });
+  return move(turn, "waiting", { nextStep: label, detail: null });
 }
 
-/** A core step that shows its label at once. */
-export function runStep(turn, label) {
-  return move(turn, "running", { step: label, nextStep: "" });
+/** A core step that shows its label at once, with the fragment its call works on when *detail* names one. */
+export function runStep(turn, label, detail = null) {
+  return move(turn, "running", { step: label, nextStep: "", detail });
 }
 
 /** A workflow hook's label for its own step. A core step still waiting for its first output shows once that arrives. */
 export function workflowStep(turn, label) {
-  return move(turn, "running", { step: label });
+  return move(turn, "running", { step: label, detail: null });
 }
 
 /** A token or reasoning delta arrived: the awaited step, if any, now shows. */
 export function stepOutput(turn) {
-  return !!turn.nextStep && move(turn, "running", { step: turn.nextStep, nextStep: "" });
+  return !!turn.nextStep && move(turn, "running", { step: turn.nextStep, nextStep: "", detail: null });
 }
 
 /** The stream ended. The refetch now owns the reply text, the cut and the optimistic user row. */
 export function settleTurn(turn) {
-  return move(turn, "settling", { step: "", nextStep: "", cutoffIndex: null, content: null, pendingUserMsg: null });
+  return move(turn, "settling", {
+    step: "",
+    nextStep: "",
+    detail: null,
+    cutoffIndex: null,
+    content: null,
+    pendingUserMsg: null,
+  });
 }
 
 /** The status line's text: null when no step is showing. */

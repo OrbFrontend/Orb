@@ -1258,8 +1258,14 @@ async def test_a_decision_between_director_fragments_rules_on_the_plan_so_far(cl
 
     # The opening point, then the one after Attack, which reads only what was decided above it.
     assert gateway.batches == [["outcome"], ["lands"]]
-    # The status returns to the Director once the point between its steps is done.
-    assert [step["step"] for step in _events(events, "step_start")][:3] == ["judge", "judge", "director"]
+    # Each Director call names its fragment and place; the status returns to the Director's next call after the point.
+    assert _events(events, "step_start")[:5] == [
+        {"step": "judge"},
+        {"step": "director", "fragment": "Attack", "index": 1, "total": 3},
+        {"step": "judge"},
+        {"step": "director", "fragment": "Consequence", "index": 2, "total": 3},
+        {"step": "director", "fragment": "Moods", "index": 3, "total": 3},
+    ]
     assert "Attack: a lunge for the throat" in gateway.states[1]
     assert "Vira staggers" not in gateway.states[1]
     attack, consequence, moods = _captured(llm_mock, "director")

@@ -36,7 +36,7 @@ from ....prompting import (
 from ....prompting.lorebook import headed_lorebook
 from ....prompting.tool_catalog import require_tool
 from ....prompting.tool_schemas import build_direct_scene_tool
-from ...events import CoreTurnEvent, StateData
+from ...events import CoreTurnEvent, StateData, step_data
 from ...failures import STAGE_DIRECTOR, step_failure_warning
 from ...timing import latency_event, timed_events
 from ...tools import DIRECTOR_LOOP_TOOL_NAMES
@@ -223,9 +223,12 @@ class _PlanSoFar:
             self.parts.append(f"{label}: {guidance}")
 
 
-async def _ask_judge(run: MiddleRun, after: str, plan: _PlanSoFar, *, filled: bool = True) -> AsyncIterator[Mapping[str, Any]]:
+async def _ask_judge(
+    run: MiddleRun, after: str, plan: _PlanSoFar, *, filled: bool = True, resume: bool = True
+) -> AsyncIterator[Mapping[str, Any]]:
     """Run the Judge point after *after*, relaying its events and adding its rulings to *plan*; *filled* says whether
-    *after* gave a value this turn."""
+    *after* gave a value this turn. *resume* hands the status back to the Director afterwards; a caller whose next call
+    announces itself turns it off."""
     asked = False
     async for item in run(after, "\n\n".join(plan.parts), filled):
         if isinstance(item, tuple):
@@ -233,9 +236,18 @@ async def _ask_judge(run: MiddleRun, after: str, plan: _PlanSoFar, *, filled: bo
         else:
             asked = True
             yield {"type": "event", "event": item}
-    if asked:
+    if asked and resume:
         # The Judge's step took over the status; the Director's steps resume.
-        yield {"type": "event", "event": {"event": "step_start", "data": {"step": "director"}}}
+        yield _step_event()
+
+
+def _fragment_label(row: Mapping[str, Any]) -> str:
+    return row.get("label") or row.get("injection_label") or row["id"]
+
+
+def _step_event(labels: Sequence[str] = (), *, index: int = 0, total: int = 0) -> Mapping[str, Any]:
+    """A Director call's ``step_start``, naming the fragments it carries."""
+    return {"type": "event", "event": {"event": "step_start", "data": step_data("director", labels, index=index, total=total)}}
 
 
 @dataclass(slots=True)
@@ -446,11 +458,16 @@ async def director_pass(
             # ones. Moods and the one-value state fields are resolved last, in a call of their own, so they fit the scene
             # already directed (that step is shown the decided fields).
             stages = [*scene_rows, *([SPEAKING_PLAN_STAGE] if plans_speakers else []), None]
+            total = sum(1 for stage in stages if stage is None or stage["id"] not in resting)
+            made = 0
             for stage in stages:
                 if client.is_aborted:
                     break
                 if stage is None or stage["id"] not in resting:
                     target = stage["id"] if stage else "moods"
+                    step_label = _fragment_label(stage) if stage else "Moods"
+                    made += 1
+                    yield _step_event([step_label], index=made, total=total)
                     keep = {stage["id"]} if stage else {"moods", *(fragment["id"] for fragment in riding)}
                     step_tail = build_director_scene_step_prompt(
                         user_message,
@@ -494,7 +511,7 @@ async def director_pass(
                         call_params=call_params,
                         kv_tracker=kv_tracker,
                         timing_entries=timing_entries,
-                        timing_label=(stage.get("label") or stage.get("injection_label") or target) if stage else "Moods",
+                        timing_label=step_label,
                         log_name=f"direct_scene target={target}",
                         fragment_id=target,
                     ):
@@ -516,7 +533,10 @@ async def director_pass(
                 if stage is not None:
                     passed.add(stage["id"])
                 if run_middle is not None and stage is not None and stage["id"] in points.between and not client.is_aborted:
-                    async for event in _ask_judge(run_middle, stage["id"], plan, filled=bool(extra_fields.get(stage["id"]))):
+                    # The Moods call always follows, and announces itself.
+                    async for event in _ask_judge(
+                        run_middle, stage["id"], plan, filled=bool(extra_fields.get(stage["id"])), resume=False
+                    ):
                         yield event
             continue
         # An answer for later Director fields requires a boundary. Writer-only waits can read the same
@@ -567,6 +587,8 @@ async def director_pass(
                 tail = lorebook_prefix + (notes_prefix if name == "direct_scene" else "") + tool_tail
                 content = build_multimodal_content(tail, attachments)
                 trailing: list[ChatMessage] = [{"role": "user", "content": content}]
+                if name == "direct_scene" and live_rows:
+                    yield _step_event([_fragment_label(fragment) for fragment in live_rows])
                 call = _Call()
                 async for event in _forced_call(
                     call,
@@ -851,7 +873,6 @@ async def director_stage(
     # direction just set, so they need an active scene-direction step.
     before_writer = [fragment for fragment in state_contract.before_writer_tool() if fragment.id not in resting]
     if before_writer and direct_scene_enabled and not cfg.agent_lane.client.is_aborted:
-        yield {"event": "step_start", "data": {"step": "state"}}
         questions = question_block(judge.visible_questions(finished=True)) if judge else ""
         async for event in state_step(
             cfg.agent_lane.client,
@@ -868,7 +889,9 @@ async def director_stage(
             reasoning_prefill=cfg.director_reasoning_prefill,
             timing_entries=state.latency_breakdown,
         ):
-            if event["type"] == "reasoning":
+            if event["type"] == "step":
+                yield {"event": "step_start", "data": event["data"]}
+            elif event["type"] == "reasoning":
                 yield {"event": "reasoning", "data": {"pass": "director", "delta": state.add_reasoning("director", event)}}
             elif event["type"] == "failure":
                 yield step_failure_warning(event["error"], "state", stage=STAGE_DIRECTOR)

@@ -103,7 +103,9 @@ async def test_ordered_fragments_edit_before_feedback_workflow_and_persistence(c
     assert seen_by_workflow == ["Hey, friend."]
 
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
+        "recast",
         "recast",
         "feedback",
     ]
@@ -191,6 +193,7 @@ async def test_recast_receives_output_auditors_edited_draft(client, llm_mock):
     calls = [name for name, _ in llm_mock.calls]
     assert calls.index("editor") < calls.index("recast")
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
         "output_auditor",
         "recast",
@@ -234,6 +237,7 @@ async def test_output_auditor_run_after_fragments_audits_the_recast_draft(client
     events = await _drain(handle_turn(cid, "hello"))
 
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
         "recast",
         "output_auditor",
@@ -378,7 +382,9 @@ async def test_gates_answering_no_skip_every_fragment_but_feedback_and_workflows
     assert json.dumps(feedback_call["tools"]) == json.dumps(writer_call["tools"])
     assert seen_by_workflow == ["Mara sat down."]
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
+        "recast",
         "recast",
         "feedback",
     ]

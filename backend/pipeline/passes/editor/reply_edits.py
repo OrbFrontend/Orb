@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+from collections import Counter
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, Literal
@@ -20,6 +21,7 @@ from ....database.models import GenerationTimingRow
 from ....inference import CachedBase, DecisionCancelled, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.layout import replay_reply
 from ....prompting.tool_schemas import EDITOR_FIND_REPLACE_CHOICE, EDITOR_REWRITE_CHOICE
+from ...events import step_data
 from ...subject_tags import TaggedReply, tag_text
 from ...timing import measure_step
 from ..judge import JudgeConfig
@@ -258,6 +260,14 @@ def _label(fragment: Mapping[str, Any]) -> str:
     return fragment.get("label") or fragment.get("injection_label") or fragment.get("id", "")
 
 
+def _step_event(
+    kind: str, fragments: Sequence[Mapping[str, Any]], *, index: int, total: int, retry: int = 0
+) -> Mapping[str, Any]:
+    """The ``step`` event announcing a *kind* call over *fragments*."""
+    labels = [_label(fragment) for fragment in fragments]
+    return {"type": "step", "data": step_data(kind, labels, index=index, total=total, retry=retry)}
+
+
 async def _triage(gates: Sequence[_Gates], draft: str, attempt: int, budget: _JudgeBudget) -> list[_Gates] | None:
     """The gates whose verdict on *draft* is to edit, in order, or ``None`` on a Stop."""
     live: list[_Gates] = []
@@ -310,8 +320,9 @@ async def reply_edit_step(
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Run the fragments' forced Editor calls (see :func:`_edit_calls`): exact patches for recast fragments, a whole new draft
-    for rewrite fragments. Each call edits the draft the earlier ones left, and a ``step`` event names its kind whenever the
-    kind changes. ``editor_individual_fragments`` off merges the fragments of each kind into one call.
+    for rewrite fragments. Each call edits the draft the earlier ones left, and a ``step`` event announces it: its kind, its
+    fragments, and its place among the calls of that kind; a strict fragment's further edits announce themselves as retries.
+    ``editor_individual_fragments`` off merges the fragments of each kind into one call.
 
     A fragment with a condition first evaluates it on the draft as the earlier calls left it, reading the other texts and the
     reply count from *conditions*, and is skipped when it does not hold (or fails); ``{{condition}}`` in its description then
@@ -336,17 +347,19 @@ async def reply_edit_step(
     current = draft
     all_calls: list[ParsedToolCall] = []
     judge_budget = _JudgeBudget()
-    step = ""
     individual = bool(settings.get("editor_individual_fragments", 1))
+    calls = _edit_calls(reply_edit_fragments, individual=individual)
+    totals = Counter(_kind(fragments[0]) for fragments in calls)
+    made: Counter[str] = Counter()
 
-    for fragments in _edit_calls(reply_edit_fragments, individual=individual):
+    for fragments in calls:
         if client.is_aborted:
             break
         kind = _kind(fragments[0])
         build_prompt, tool_choice = _KINDS[kind]
-        if kind != step:
-            step = kind
-            yield {"type": "step", "step": kind}
+        made[kind] += 1
+        index = made[kind]
+        yield _step_event(kind, fragments, index=index, total=totals[kind])
 
         only = fragments[0] if len(fragments) == 1 else None
         with measure_step(
@@ -382,6 +395,10 @@ async def reply_edit_step(
                         )
                     break
                 edits += 1
+                if edits > 1:
+                    yield _step_event(
+                        kind, [gates.fragment for gates in live], index=index, total=totals[kind], retry=edits - 1
+                    )
                 label = ", ".join(_label(gates.fragment) for gates in live)
                 ids = [gates.fragment.get("id", "") for gates in live]
                 resp: CompletionMessage = {}
@@ -475,7 +492,7 @@ async def subject_fixation_step(
         streaks += [streak for category in nominees if (streak := confirm(category, scores[category]))]
     if not streaks:
         return
-    yield {"type": "step", "step": "subject_fixation"}
+    yield {"type": "step", "data": {"step": "subject_fixation"}}
     resp: CompletionMessage = {}
     async for event in _forced_edit_call(
         client,

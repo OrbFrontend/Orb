@@ -48,7 +48,7 @@ import {
   prewarmExpressionLabels,
   startExpressionPlayback,
 } from "./expression_playback.js";
-import { generationStepLabel } from "./generation_status.js";
+import { generationStepDetail, generationStepLabel } from "./generation_status.js";
 import { restNotice, speakerAvatarCell, speakerLabel, unansweredHint } from "./group_cast.js";
 import {
   consumeSpeakerOverride,
@@ -701,10 +701,17 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
     }
     case "step_start": {
       try {
-        const step = JSON.parse(data).step;
+        const payload = JSON.parse(data);
+        const step = payload.step;
         const label = generationStepLabel(step);
         // The Writer shows from its first token; the other steps show as they start.
-        if (label) showPhase(state, step === "writer" ? awaitStep(state.turn, label) : runStep(state.turn, label));
+        if (label) {
+          const moved =
+            step === "writer"
+              ? awaitStep(state.turn, label)
+              : runStep(state.turn, label, generationStepDetail(payload));
+          showPhase(state, moved);
+        }
       } catch (_) {}
       break;
     }

@@ -78,6 +78,7 @@ async def test_rewrite_runs_between_recasts_in_sort_order_and_replaces_the_draft
     assert "## Present Tense" in edit_calls[1]["messages"][-1]["content"]
 
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
         "recast",
         "rewrite",
@@ -117,6 +118,7 @@ async def test_merged_editor_calls_run_every_rewrite_then_every_recast(client, l
     assert edit_calls[1]["messages"][-2]["content"] == "She strides in and sits."
 
     assert [event["data"]["step"] for event in events if event.get("event") == "step_start"] == [
+        "director",
         "writer",
         "rewrite",
         "recast",

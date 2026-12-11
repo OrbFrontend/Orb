@@ -1,6 +1,7 @@
 .gen-status { position: relative; display: flex; align-items: center; justify-content: center; gap: 8px; height: 34px;
   padding-inline: 12px; background: var(--bg-primary); border-top: 1px solid var(--border); font-size: var(--fs-sm);
-  color: var(--text-secondary); overflow: hidden; transition: height .3s ease, opacity .3s ease, border-top .3s ease; }
+  color: var(--text-secondary); overflow: hidden; transition: height .3s ease, opacity .3s ease, border-top .3s ease;
+  container: gen-status / inline-size; }
 .gen-status.hidden { height: 0; opacity: 0; border-top-color: transparent; }
 .gen-status-content { display: flex; align-items: center; flex: 1; min-width: 0; height: 100%; overflow: hidden;
   white-space: nowrap; }
@@ -32,6 +33,21 @@
 }
 
 .gen-text { color: var(--text-primary); }
+
+/* Fragment detail reads "Step · Fragment 2/5" on one row. Only the fragment gives way, so the step and its place stay in
+   view; the place keeps fixed-width digits so it does not shift as it counts. */
+.gen-text-short, .gen-target, .gen-place { display: none; }
+.gen-status.has-detail .gen-status-track { flex: 0 1 auto; width: auto; min-width: 0; max-width: 100%; }
+.gen-status.has-detail:not(.pill-only) .gen-target { display: block; flex-shrink: 1; min-width: 4ch; overflow: hidden;
+  text-overflow: ellipsis; color: var(--text-secondary); }
+.gen-target::before { content: "·"; margin-inline-end: 8px; color: var(--text-muted); }
+.gen-status.has-detail:not(.pill-only) .gen-place:not(:empty) { display: block; color: var(--text-muted); font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums; letter-spacing: .02em; }
+
+@container gen-status (max-width: 480px) {
+  .gen-status.has-detail .gen-text-full { display: none; }
+  .gen-status.has-detail .gen-text-short { display: inline; }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .gen-bar, .gen-dot, .gen-status-content.is-scrolling .gen-status-track { animation: none; }

@@ -24,6 +24,7 @@ from ....database.models import GenerationTimingRow
 from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_calls, reasoning_cfg
 from ....prompting.layout import replay_reply
 from ....prompting.tool_schemas import UPDATE_STATE_CHOICE, build_state_tool
+from ...events import step_data
 from ...timing import timed_events
 from .prompts import AliasedEntry, build_state_request, entry_aliases
 
@@ -145,7 +146,8 @@ async def state_step(
     reasoning_prefill: str = "",
     timing_entries: list[GenerationTimingRow] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
-    """Yield reasoning chunks and a ``failure`` per failed call, then the validated result of the update call(s)."""
+    """Yield a ``step`` naming each call's fragments, reasoning chunks and a ``failure`` per failed call, then the validated
+    result of the update call(s)."""
     result = StateStepResult()
     if not fragments:
         yield {"type": "done", "result": result}
@@ -155,9 +157,13 @@ async def state_step(
     groups = [[fragment] for fragment in fragments] if per_fragment_on else [list(fragments)]
     hyperparams = extract_hyperparams(settings, lane="agent")
 
-    for group in groups:
+    for index, group in enumerate(groups, 1):
         if client.is_aborted:
             break
+        yield {
+            "type": "step",
+            "data": step_data("state", [fragment.label for fragment in group], index=index, total=len(groups)),
+        }
         aliases = entry_aliases(group, view)
         # The group's live view of the shared schema: listed in the request and narrowing the call where the transport can.
         live_schema = build_state_tool(group)

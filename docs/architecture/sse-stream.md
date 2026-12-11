@@ -67,7 +67,9 @@ The status bar describes the step that is running. `director_start` and
 `step_start` mark where each core step begins, and while the turn streams a
 workflow hook's `phase_status` label describes its own step. The text holds
 until the next step starts, so the indicator follows stream events rather than
-timers.
+timers. A `step_start` that names its fragments shows them on the same row:
+the step, the fragment (or a combined call's count), and the call's place. Only
+the fragment truncates, and a narrow strip shortens the step to its verb.
 
 Only `token` is normally raw text. Other payloads are JSON, with `error` also
 accepting a legacy string.
@@ -82,7 +84,7 @@ pass being skipped.
 | `user_message_created` | `{id, content}` | Replaces the optimistic user row with its saved id and text. `/send` only. |
 | `director_start` | — | Starts the directing phase. |
 | `decisions` | `{evaluations, skipped, cooldowns, inherited?}` | Publishes the resolved decision fragments, once per turn and once per group exchange, before the directing phase. Sent only when the turn had a decision to run or to report. `inherited: 1` marks a later speaker's regeneration that reused its exchange's committed result without asking. |
-| `step_start` | `{step}` | Names the step that is starting: `judge`, `lorebook`, `state`, `writer`, `output_auditor`, `subject_fixation`, `recast`, `rewrite`, `feedback`, `world_changes`, or `sheet_updates`. |
+| `step_start` | `{step, fragment?, index?, total?, fragments?, retry?}` | Names the step that is starting: `judge`, `director`, `lorebook`, `state`, `writer`, `output_auditor`, `subject_fixation`, `recast`, `rewrite`, `feedback`, `world_changes`, or `sheet_updates`. Director, state, recast and rewrite calls each announce themselves again: a call for one fragment names it (`fragment`, by label) with its place among the step's calls when there are several (`index` of `total`, counted per kind for recast and rewrite); a combined call gives only how many fragments it carries (`fragments`). `retry` counts a strict fragment's further edits. |
 | `reasoning` | `{pass, delta}` | Adds thinking text to a pass's reasoning buffer. |
 | `director_done` | Director data | Updates the inspector. |
 | `latency` | `{agent_latency_ms, latency_breakdown}` | Replaces the Inspector timing snapshot after completed stages. Each row has `phase`, `label`, `elapsed_ms`, `status`, and an optional `fragment_id`. |
