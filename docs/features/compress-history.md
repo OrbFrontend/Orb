@@ -1,8 +1,8 @@
 # Compress History
 
-## Rolling Summary
+## Rolling Compression
 
-Open the conversation menu, choose **Rolling Summary**, turn on **Use in this
+Open the conversation menu, choose **Rolling Compression**, turn on **Use in this
 conversation**, then **Save**. The chat stays in place. Every message remains
 readable and editable, and swiping still works. Turn it off to send the full
 history again. Orb keeps the saved recap for later.
@@ -19,12 +19,22 @@ it in a long chat can take several calls before the first reply. **Stop**
 keeps finished batches. If an update fails, Orb warns you and uses the
 last good recap plus the remaining messages.
 
-Reopen **Rolling Summary** to check which messages it covers and correct
+Reopen **Rolling Compression** to check which messages it covers and correct
 the text. New paragraphs normally append to the recap. When it grows to
 about a fifth of the available space, the next update condenses it again.
+If condensing fails, for example because a thinking model spends its
+**Max Tokens** budget before finishing, Orb warns you, adds a paragraph
+instead, and tries condensing again at the next update. Recap calls use
+the Writer's model, reasoning setting and **Max Tokens**.
 A correction to a shared recap also invalidates later recaps derived from
 it. Switching branches or editing earlier messages makes Orb look for the
 latest recap that still matches.
+
+**Create Checkpoint** copies the setting and the recaps along the copied
+path, including your corrections. A conversation started by **Compress
+History** keeps the setting. When Rolling Compression is on, Compress
+History writes its summary from the recap and recent messages, so a chat
+longer than the model's window can still be compressed.
 
 For facts you want to keep in your own words, enable **Notes** in
 **Interactive Fragments** and add them in **Inspector → State**.

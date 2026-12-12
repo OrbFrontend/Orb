@@ -471,9 +471,9 @@ Director's reasoning setup, then adds one request, so the next Director call
 finds that prefix already cached. A rejected title (not a title, or one a
 sibling chat has) is replayed with its reason for one corrective request.
 
-## Rolling Summary
+## Rolling Compression
 
-A chat with Rolling Summary enabled checks its text estimate before the
+A chat with Rolling Compression enabled checks its text estimate before the
 turn's shared base is frozen. It waits until the threshold is reached, then
 summarizes whole exchanges toward a lower target. A long backlog can take
 several windows. Each call uses the Writer lane over the previous recap and
@@ -493,8 +493,11 @@ The active branch is never truncated in storage. A checkpoint is keyed by
 chat and final covered message, with a digest of the ordered roles and
 message text. The latest valid checkpoint is selected for the actual path
 being generated. State folding, decision anchors, and keyword scans still
-read the original rows. The context estimate and off-turn workflows use
-the saved projection without triggering generation.
+read the original rows. The context estimate, Compress History's summary,
+the chat title and off-turn workflows use the saved projection without
+triggering generation. A checkpoint copy re-anchors the recaps on its
+copied rows: the copy is linear from the root, so each depth and digest
+still holds.
 
 ## Providers that cache only where asked
 

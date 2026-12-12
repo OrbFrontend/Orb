@@ -67,8 +67,8 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
     # The same sections the prefix renders: a group's card-derived ones are empty, the cast section stands in.
     sections = conversation_sections(settings, conv, card_text, macros, user_desc, turn_cast)
     # Project the history through the same macros, card scripts, and group labels used by the model-facing prefix.
-    threshold = conv.get("summary_threshold")
-    recap = await db.get_rolling_summary(cid, messages) if threshold else None
+    threshold = conv.get("compression_threshold")
+    recap = await db.get_rolling_compression(cid, messages) if threshold else None
     covered = recap["covered"] if recap else 0
     history = render_history(
         messages[covered:],
@@ -133,7 +133,7 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
         for block, text in prefix_block_texts(layout, prefix, macros)
     ]
     if recap:
-        rows.append(_row("recap", "Rolling summary", "recap", "history", len(recap_text(recap["summary"]))))
+        rows.append(_row("recap", "Story so far", "recap", "history", len(recap_text(recap["summary"]))))
     rows.append(_row("history", "Recent messages" if recap else "Chat history", "history", "history", history_chars))
     rows += [
         _row(block.id, block.label, block.kind, block.region, len(text))
@@ -145,7 +145,7 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
         "total_tokens_est": estimate_tokens(total_chars),
         "breakdown": rows,
         "message_count": len(messages),
-        "summary_threshold": threshold,
+        "compression_threshold": threshold,
         "summarized_count": covered,
         "estimate_kind": "maximum" if turn_cast.grouped else "single_call",
     }

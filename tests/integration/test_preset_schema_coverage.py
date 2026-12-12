@@ -361,7 +361,7 @@ SIGNATURE_TABLES = frozenset(
         "conversation_worlds",
         "group_members",
         "messages",
-        "rolling_summaries",
+        "rolling_compressions",
         "director_state",
         "fragment_state_events",
         "worlds",
@@ -426,7 +426,7 @@ def _signature(path: str) -> dict:
                 "SELECT cc.name, f.focus, f.stamp FROM character_avatar_focus f "
                 "JOIN character_cards cc ON f.character_card_id = cc.id"
             ),
-            "conversations": q("SELECT id, title, summary_threshold FROM conversations"),
+            "conversations": q("SELECT id, title, compression_threshold FROM conversations"),
             "conversation_worlds": q("SELECT conversation_id, world_id, enabled FROM conversation_worlds"),
             "conv_persona": q(
                 "SELECT c.id, up.name FROM conversations c LEFT JOIN user_personas up ON c.persona_lock_id = up.id"
@@ -442,9 +442,9 @@ def _signature(path: str) -> dict:
                 "FROM member_sheet_proposals p JOIN group_members gm ON p.member_id = gm.id"
             ),
             "messages": q("SELECT conversation_id, turn_index, role, content FROM messages"),
-            "rolling_summaries": q(
+            "rolling_compressions": q(
                 "SELECT s.conversation_id, m.content, s.covered, s.source_hash, s.summary "
-                "FROM rolling_summaries s JOIN messages m ON s.message_id = m.id"
+                "FROM rolling_compressions s JOIN messages m ON s.message_id = m.id"
             ),
             "active_leaf": q("SELECT c.id, m.content FROM conversations c LEFT JOIN messages m ON c.active_leaf_id = m.id"),
             "director_state": q("SELECT conversation_id FROM director_state"),
@@ -548,7 +548,7 @@ async def test_full_round_trip_is_identity_modulo_surrogate_ids(client, db_path)
         asst = dyn.execute("SELECT id FROM messages WHERE conversation_id = 'conv-keep' AND role = 'assistant'").fetchone()[0]
         user = dyn.execute("SELECT id FROM messages WHERE conversation_id = 'conv-keep' AND role = 'user'").fetchone()[0]
         dyn.execute(
-            "INSERT INTO rolling_summaries (conversation_id, message_id, covered, source_hash, summary) "
+            "INSERT INTO rolling_compressions (conversation_id, message_id, covered, source_hash, summary) "
             "VALUES ('conv-keep', ?, 2, 'digest', 'The story so far.')",
             (asst,),
         )

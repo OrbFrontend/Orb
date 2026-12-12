@@ -230,7 +230,12 @@ from .queries.prompt_layouts import (
     update_prompt_block,
 )
 from .queries.reply_prompts import get_reply_prompt, set_reply_prompt
-from .queries.rolling_summaries import configure_rolling_summary, get_rolling_summary, save_rolling_summary
+from .queries.rolling_compressions import (
+    configure_rolling_compression,
+    copy_rolling_compressions,
+    get_rolling_compression,
+    save_rolling_compression,
+)
 from .queries.settings import (
     get_card_source_auth,
     get_settings,

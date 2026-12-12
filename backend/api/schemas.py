@@ -555,7 +555,7 @@ class SceneProfileDraft(BaseModel):
     profile: str
 
 
-class RollingSummaryUpdate(BaseModel):
+class RollingCompressionUpdate(BaseModel):
     threshold: int | None = Field(ge=2048, le=1000000)
     summary: str | None = None
     expected_summary: str | None = None

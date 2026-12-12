@@ -180,6 +180,9 @@ async def fork_conversation(source: ConversationRow, new_title: str) -> str:
             "INSERT INTO conversation_worlds SELECT ?, world_id, enabled FROM conversation_worlds WHERE conversation_id = ?",
             (new_cid, source["id"]),
         )
+        await db.execute(
+            "UPDATE conversations SET compression_threshold = ? WHERE id = ?", (source.get("compression_threshold"), new_cid)
+        )
         await db.commit()
     return new_cid
 

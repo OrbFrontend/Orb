@@ -65,10 +65,15 @@ async def stream_summary(
         **extract_hyperparams(settings),
     ):
         if item["type"] == "done":
-            if require_complete and item["message"].get("finish_reason") in {"length", "max_tokens", "content_filter"}:
-                raise ValueError("The rolling summary was cut short.")
+            finish = item["message"].get("finish_reason")
+            if require_complete and finish == "content_filter":
+                raise ValueError("The provider's content filter stopped the summary.")
+            if require_complete and finish in {"length", "max_tokens"}:
+                # Reasoning shares this budget, so a thinking model can spend it before the summary starts.
+                limit = settings.get("max_tokens")
+                raise ValueError(f"The summary was cut off at the Max Tokens limit{f' of {limit}' if limit else ''}.")
             return
         if item["type"] == "content":
             yield item["delta"]
     if require_complete:
-        raise ValueError("The rolling summary stream ended early.")
+        raise ValueError("The summary stream ended early.")

@@ -638,17 +638,17 @@ function rerollMacros() {
   );
 }
 
-async function showRollingSummary() {
+async function showRollingCompression() {
   const cid = S.activeConvId;
   const token = S.conversationViewToken;
   if (!cid) return toast("Open a conversation first", true);
   if (turnActive()) return toast("Wait for the reply to finish", true);
   try {
-    const data = await api.get(`/conversations/${cid}/rolling-summary`);
+    const data = await api.get(`/conversations/${cid}/rolling-compression`);
     if (!ownsView(token, cid) || turnActive()) return;
     const recent = data.message_count - data.covered;
     showModal(`
-      <h2>Rolling Summary</h2>
+      <h2>Rolling Compression</h2>
       <p class="modal-subtitle">Keep this chat intact. The model reads a recap of earlier events and the latest exchanges in full.</p>
       <div class="field setting-row">
         <label for="rolling-enabled">Use in this conversation</label>
@@ -681,7 +681,7 @@ async function showRollingSummary() {
   }
 }
 
-async function saveRollingSummary(button) {
+async function saveRollingCompression(button) {
   const { cid, token, data } = button.snapshot;
   const input = $("rolling-threshold");
   if (!ownsView(token, cid) || !input.reportValidity()) return;
@@ -694,7 +694,7 @@ async function saveRollingSummary(button) {
   }
   button.disabled = true;
   try {
-    await api.put(`/conversations/${cid}/rolling-summary`, body);
+    await api.put(`/conversations/${cid}/rolling-compression`, body);
     if (ownsView(token, cid)) updateContextCounter();
     if (button.isConnected) closeModal();
   } catch (e) {
@@ -1102,11 +1102,11 @@ registerActions("conversations", {
   selectChar: (el) => selectChar(el.dataset.charId, el.dataset.source),
   newHere: () => newConversationHere(),
   history: () => showConvHistoryModal(),
-  rolling: () => showRollingSummary(),
+  rolling: () => showRollingCompression(),
   rollingToggle: (el) => {
     $("rolling-threshold").disabled = !el.checked;
   },
-  rollingSave: (el) => saveRollingSummary(el),
+  rollingSave: (el) => saveRollingCompression(el),
   compress: () => showCompressModal(),
   checkpoint: () => createCheckpoint(),
   rerollMacros: () => rerollMacros(),

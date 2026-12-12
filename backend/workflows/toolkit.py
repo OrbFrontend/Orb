@@ -70,7 +70,7 @@ from ..database import (
     resolve_cast,
 )
 from ..database import (
-    get_rolling_summary as _get_rolling_summary,
+    get_rolling_compression as _get_rolling_compression,
 )
 from ..inference import local_ml as _local_ml
 from ..prompting import build_prefix as _build_prefix
@@ -480,7 +480,7 @@ async def build_offturn_prefix(conversation_id: str, history: Sequence[Mapping[s
     macros, user_description = await _turn_macros(conv, settings, card, turn_cast)
     speaker_names = await get_speaker_names(conversation_id) if turn_cast.grouped else {}
     speaker_scripts = await get_group_member_scripts(conversation_id) if turn_cast.grouped else {}
-    recap = await _get_rolling_summary(conversation_id, history) if conv.get("summary_threshold") else None
+    recap = await _get_rolling_compression(conversation_id, history) if conv.get("compression_threshold") else None
     return _build_prefix(
         card_text.system_prompt,
         _conversation_sections(settings, conv, card_text, macros, user_description, turn_cast),
