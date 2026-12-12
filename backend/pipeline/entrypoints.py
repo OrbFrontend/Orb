@@ -1143,9 +1143,6 @@ async def _open_continue(
     if open_reply["role"] != "assistant" or not isinstance(open_reply["content"], str):
         yield {"event": "error", "data": "This reply cannot be continued as text"}
         return
-    if not ctx.client.uses_text_transport(prefix):
-        yield {"event": "error", "data": "Continue needs text mode, which cannot send the images in this chat"}
-        return
 
     cfg = resolve_pipeline_config(
         ctx.settings,

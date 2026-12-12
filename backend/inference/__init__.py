@@ -51,4 +51,4 @@ from .kv_tracker import KVCacheTracker
 from .ledger import LEDGER
 from .providers import is_forced_tool_choice
 from .retry import RetryPolicy
-from .text_completion import TextCallRecord, has_image_parts
+from .text_completion import TextCallRecord

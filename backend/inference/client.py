@@ -16,7 +16,7 @@ from ..core.settings import Settings
 from . import anthropic, endpoint_profiles, gpu_swap, prompt_cache, providers, text_completion
 from . import reasoning_format as rf
 from .chat_stream import ChatStream, consume_openai
-from .errors import EndpointConfigError, LLMCallError, classify, llm_call_error
+from .errors import EndpointConfigError, LLMCallError, PromptShapeError, classify, llm_call_error
 from .gemma_tool_format import gemma_call_json, parse_gemma_tool_calls
 from .retry import RetryPolicy
 from .schema import strictify_schema
@@ -401,10 +401,6 @@ class LLMClient:
         b = self.base_url
         return b[:-3] if b.endswith("/v1") else b
 
-    def uses_text_transport(self, messages: Sequence[Mapping[str, Any]]) -> bool:
-        """Return the transport branch :meth:`complete` will initially use."""
-        return self.completion_mode == "text" and not text_completion.has_image_parts(messages)
-
     def _chat_tool_policy(self, model: str, *, tools_in_prompt: bool) -> tuple[bool, bool]:
         """Return ``(structured, sends_schemas)`` for one chat call.
 
@@ -418,10 +414,10 @@ class LLMClient:
     def sends_tool_schemas(self, messages: Sequence[Mapping[str, Any]], model: str, *, tools_in_prompt: bool = True) -> bool:
         """Whether this request sends tools on the wire, independent of tuple emptiness.
 
-        Text transport omits schemas unless images force chat fallback. Provider
+        Text transport never sends them, its chat fallbacks included. Provider
         templates may still narrow or omit supplied schemas.
         """
-        if self.uses_text_transport(messages):
+        if self.completion_mode == "text":
             return False
         _, sends_schemas = self._chat_tool_policy(model, tools_in_prompt=tools_in_prompt)
         return sends_schemas
@@ -437,7 +433,7 @@ class LLMClient:
         """Stream one completion and yield deltas followed by the assembled message."""
         # Transport choice and chat-only param scrubbing happen once, outside the
         # retry loop; each attempt re-opens a fresh stream from the same inputs.
-        if self.uses_text_transport(messages):
+        if self.completion_mode == "text":
             transport = self._complete_text
         else:
             # Chat transport: prefill (no render step) and raw GBNF grammar are text-mode concepts; drop them so such calls
@@ -452,8 +448,7 @@ class LLMClient:
             params.pop("template_thinking", None)
             params.pop("prefill_thinking", None)
             params.pop("text_record", None)
-            # n_probs is a llama.cpp /completion field; a text->chat fallback (e.g. a
-            # call carrying image parts) must not leak it into the OpenAI-compat body.
+            # n_probs is a llama.cpp /completion field, never part of an OpenAI-compat body.
             params.pop("n_probs", None)
             transport = self._complete_chat
 
@@ -868,10 +863,10 @@ class LLMClient:
                 server_root, render_msgs, {k: v for k, v in ctk.items() if k != "reasoning_effort"}, model=model
             )
 
-    async def _fetch_chat_template(self, server_root: str, *, model: str) -> str:
-        """Fetch validated metadata; a failed lookup never means non-thinking.
+    async def _fetch_props(self, server_root: str, *, model: str) -> Any:
+        """The server's ``/props`` JSON, or ``None`` when the body is not JSON.
 
-        A router's own ``/props`` carries no template, so *model* names the one to read (and loads it, as the call is about to).
+        A router's own ``/props`` describes no model, so *model* names the one to read (and loads it, as the call is about to).
         """
         async with httpx.AsyncClient(timeout=self.timeout, proxy=self.proxy) as client:
             resp = await client.get(
@@ -879,13 +874,31 @@ class LLMClient:
             )
             resp.raise_for_status()
             try:
-                data = resp.json()
-            except ValueError as e:
-                raise rf.ReasoningFormatError("Cannot read the server's /props reasoning metadata: invalid JSON.") from e
-            template = data.get("chat_template") if isinstance(data, dict) else None
-            if not isinstance(template, str) or not template.strip():
-                raise rf.ReasoningFormatError("Cannot read the server's /props reasoning metadata: missing chat_template.")
-            return template
+                return resp.json()
+            except ValueError:
+                return None
+
+    async def _fetch_chat_template(self, server_root: str, *, model: str) -> str:
+        """Fetch validated metadata; a failed lookup never means non-thinking."""
+        data = await self._fetch_props(server_root, model=model)
+        if data is None:
+            raise rf.ReasoningFormatError("Cannot read the server's /props reasoning metadata: invalid JSON.")
+        template = data.get("chat_template") if isinstance(data, dict) else None
+        if not isinstance(template, str) or not template.strip():
+            raise rf.ReasoningFormatError("Cannot read the server's /props reasoning metadata: missing chat_template.")
+        return template
+
+    async def _media_marker(self, server_root: str, *, model: str) -> str | None:
+        """The marker ``/completion`` splits a multimodal prompt on, or ``None`` from a build that predates multimodal text prompts.
+
+        Read on every image call: unless ``LLAMA_MEDIA_MARKER`` pins it, each llama-server process draws its own, so a restart
+        or a router's model swap changes it.
+        """
+        data = await self._fetch_props(server_root, model=model)
+        if not isinstance(data, dict):
+            return None
+        marker = data.get("media_marker")
+        return marker if isinstance(marker, str) and marker else None
 
     async def _reasoning_format(self, server_root: str, *, model: str) -> rf.ReasoningFormat:
         """Learn from synthetic renders once per client/template, with no inference.
@@ -1018,7 +1031,8 @@ class LLMClient:
         """llama.cpp native text-completion transport (``/apply-template`` + ``/completion``).
 
         Preserves the ``complete()`` event contract. Falls back to the chat transport on any ``/apply-template`` HTTP error (odd
-        templates/shapes). See text_completion.py for the pure helpers.
+        templates/shapes), and for images on a build that cannot take them in a text prompt. See text_completion.py for the pure
+        helpers.
         """
         prefill = params.pop("prefill", None)
         grammar = params.pop("grammar", None)
@@ -1043,6 +1057,20 @@ class LLMClient:
         render_msgs: Sequence[Mapping[str, Any]] = messages
         # A caller's prefill is raw prose (Continue, Document mode); a request's own trailing assistant text may open a thought.
         raw_prefill = bool(prefill)
+        # Images ride /completion's multimodal prompt, filling the markers /apply-template renders in their place.
+        images = text_completion.image_payloads(messages)
+        media_marker = await self._media_marker(server_root, model=model) if images else ""
+        if media_marker is None:
+            # Chat cannot continue raw prose, so a prefilled continuation stops rather than becoming a fresh reply.
+            if raw_prefill:
+                raise PromptShapeError(
+                    "This llama.cpp build cannot send images in Text Completion mode; update it to continue."
+                )
+            logger.info("text mode: this llama.cpp build takes no images in a text prompt; using the chat transport")
+            params.pop("n_probs", None)
+            async for event in self._complete_chat(messages, model, tools, tool_choice, tools_in_prompt=False, **params):
+                yield event
+            return
         last = messages[-1] if messages else {}
         if not prefill and last.get("role") == "assistant" and not last.get("tool_calls"):
             opening = last.get("content")
@@ -1091,9 +1119,9 @@ class LLMClient:
         prompt, rprefill = prepared.text, prepared.reasoning_prefill
 
         if record is not None:
-            record.reset(prompt)
+            record.reset("" if images else prompt)
         body = text_completion.build_completion_params(params)
-        body["prompt"] = prompt
+        body["prompt"] = text_completion.multimodal_prompt(prompt, media_marker, images) if images else prompt
         body["stream"] = True
         if model:
             body["model"] = model
@@ -1107,12 +1135,13 @@ class LLMClient:
             body["json_schema"] = schema
 
         logger.info(
-            "LLM complete (text): model=%s, forced=%s, reasoning=%s, prefill=%s, grammar=%s",
+            "LLM complete (text): model=%s, forced=%s, reasoning=%s, prefill=%s, grammar=%s, images=%d",
             model,
             forced_name,
             reasoning_on,
             bool(prefill),
             bool(grammar),
+            len(images),
         )
 
         # trim_lead off on a call prefilled with reply text: the stream continues it, so a leading space is the word

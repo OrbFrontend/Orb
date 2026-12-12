@@ -325,8 +325,9 @@ answer.
 steering is unavailable on Gemini for the same reason it is on Anthropic.
 
 The client advertises `supports_image_inputs` for the transport format, not the
-selected model's vision capability. HTTP chat transports accept image parts;
-text-completion mode uses its existing chat fallback for them. Claude Code's
+selected model's vision capability. HTTP chat transports accept image parts,
+and so does text-completion mode, through `/completion`'s multimodal prompt (see
+[Text Completion Mode](../features/text-completion.md#images)). Claude Code's
 text-only transport advertises false. The panel assistant uses this to send
 that transport a caption and a limitation note in place of each preview part.
 

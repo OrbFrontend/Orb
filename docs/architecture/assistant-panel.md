@@ -775,8 +775,9 @@ costs an allowance of 8,192 characters in the assistant's context budget, rather
 than its base64 byte length. Previews replay unchanged across requests until
 the containing request is trimmed or edited away; no image bytes enter SSE.
 
-Existing transports carry these normal image parts. Text-completion mode falls
-back to chat for calls containing images, which is every assistant call from
+Existing transports carry these normal image parts, text-completion mode
+included. On a llama.cpp build too old to take images in a text prompt, it
+answers calls containing images through chat, which is every assistant call from
 the first preview until its request is trimmed or edited away. The transcript
 holds a preview whatever transport made it. Claude Code advertises text-only
 input, so each call there is sent the previews as their captions and a note that

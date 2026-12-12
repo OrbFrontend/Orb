@@ -12,9 +12,23 @@ In **Settings**, set an endpoint's **API Mode** to:
 - **Text Completion (llama.cpp)**: the native llama.cpp transport
 
 Use a llama.cpp server, single-model or router mode, or a compatible
-implementation. Conversations with images
-fall back to Chat Completions on the same endpoint because Text Completion Mode
-does not yet have a multimodal path.
+implementation.
+
+## Images
+
+Images go through Text Completion too, so a chat with images keeps the same
+prompt bytes and cache as the rest of the conversation. Load the model with its
+`--mmproj` projector. `/apply-template` renders each image as a marker it draws
+for that request alone; Orb swaps each one for the server's own marker from
+`/props` (`media_marker`) and sends the images, in order, as `/completion`'s
+`multimodal_data`. The server's marker changes whenever llama-server restarts
+or a router swaps models, so Orb reads it on every call that carries images.
+
+An older llama.cpp build that reports no `media_marker` answers these calls
+through Chat Completions on the same endpoint, as it did before. Continue and
+Document mode continue raw text, which Chat Completions cannot do, so on such a
+build they stop with an error instead. A reply written with images keeps no raw prompt, so Continue
+rebuilds that reply's prompt rather than replaying it.
 
 ## Why use it
 

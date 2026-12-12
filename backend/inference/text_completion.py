@@ -23,7 +23,10 @@ _RECIPIENT_RE = re.compile(r"to=(\S+)")
 
 @dataclass(slots=True)
 class TextCallRecord:
-    """The bytes one text-mode call sent and got back, filled while it streams so a stopped call keeps what it had."""
+    """The bytes one text-mode call sent and got back, filled while it streams so a stopped call keeps what it had.
+
+    *prompt* stays empty for a call that carried images: its text alone cannot be replayed as a raw continuation.
+    """
 
     prompt: str = ""
     raw: list[str] = field(default_factory=list)
@@ -344,19 +347,24 @@ def parse_token_probs(data: Mapping[str, Any]) -> list[TokenProbability]:
     return normalize_prob_records(data.get("completion_probabilities"))
 
 
-def has_image_parts(messages: Sequence[Mapping[str, Any]]) -> bool:
-    """True if any message's content is a parts list containing an ``image_url``.
+def image_payloads(messages: Sequence[Mapping[str, Any]]) -> list[str]:
+    """The base64 bytes of every image part's ``data:`` URL, in the order llama.cpp renders their media markers."""
+    return [
+        part["image_url"]["url"].partition(",")[2]
+        for m in messages
+        if isinstance(content := m.get("content"), list)
+        for part in content
+        if part.get("type") == "image_url"
+    ]
 
-    Text mode can't render images (no multimodal /apply-template path yet), so such a call routes back through the chat
-    transport -- same server + template, so the KV cache stays warm.
-    """
-    for m in messages:
-        content = m.get("content")
-        if isinstance(content, list):
-            for part in content:
-                if isinstance(part, dict) and part.get("type") == "image_url":
-                    return True
-    return False
+
+# The marker /apply-template draws for one request and renders in each image's place.
+_RENDERED_MEDIA_RE = re.compile(r"<__media_[0-9A-Za-z]+__>")
+
+
+def multimodal_prompt(prompt: str, media_marker: str, images: list[str]) -> dict[str, Any]:
+    """``/completion``'s prompt object: *images* fill the server's own *media_marker* (``/props``), which it splits on."""
+    return {"prompt_string": _RENDERED_MEDIA_RE.sub(lambda _: media_marker, prompt), "multimodal_data": images}
 
 
 def forced_schema(tools: Sequence[Mapping[str, Any]] | None, tool_choice: Any) -> dict | None:
