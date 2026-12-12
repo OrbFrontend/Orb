@@ -19,6 +19,7 @@ from .abort import AbortToken, until_aborted
 from .chat_stream import ChatStream, consume_openai
 from .errors import EndpointConfigError, LLMCallError, PromptShapeError, classify, llm_call_error
 from .gemma_tool_format import gemma_call_json, parse_gemma_tool_calls
+from .metrics import GenerationRole, observe_generation
 from .retry import RetryPolicy
 from .schema import strictify_schema
 
@@ -378,9 +379,15 @@ class LLMClient:
         model: str,
         tools: list[dict] | None = None,
         tool_choice: dict | str | None = None,
+        *,
+        metrics_role: GenerationRole | None = None,
         **params: Any,
     ) -> AsyncIterator[CompletionEvent]:
-        """Stream one completion and yield deltas followed by the assembled message."""
+        """Stream one completion and yield deltas followed by the assembled message.
+
+        ``metrics_role`` is local attribution, consumed here rather than sent to the provider. Unattributed calls are not
+        measured; retries belong to the same logical call.
+        """
         # Transport choice and chat-only param scrubbing happen once, outside the
         # retry loop; each attempt re-opens a fresh stream from the same inputs.
         if self.completion_mode == "text":
@@ -403,11 +410,14 @@ class LLMClient:
             transport = self._complete_chat
 
         # Retry transient server failures via _with_retry, which re-opens a fresh transport stream per attempt.
-        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
-            if not admitted:
-                return
-            async for event in self._with_retry(lambda: transport(messages, model, tools, tool_choice, **params)):
-                yield event
+        with observe_generation(metrics_role, lambda: self.is_cut) as observation:
+            async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
+                if not admitted:
+                    return
+                async for event in self._with_retry(lambda: transport(messages, model, tools, tool_choice, **params)):
+                    if event["type"] == "done" and observation is not None:
+                        observation.finish("ok", event.get("usage"))
+                    yield event
 
     async def _with_retry(self, open_stream: Callable[[], AsyncIterator[CompletionEvent]]) -> AsyncIterator[CompletionEvent]:
         """Retry fresh streams on transient failures only before the first yielded event.

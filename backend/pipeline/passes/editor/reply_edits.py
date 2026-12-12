@@ -133,6 +133,7 @@ async def _forced_edit_call(
         client,
         resp,
         label="editor",
+        metrics_role="editor",
         trailing=trailing,
         cache_replay_len=len(trailing) - 2,  # The next edit can change both draft and instruction.
         tool_choice=tool_choice,

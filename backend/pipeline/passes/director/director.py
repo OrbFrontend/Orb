@@ -290,6 +290,7 @@ async def _forced_call(
                     client,
                     resp,
                     label=f"director:{tool_name}",
+                    metrics_role="director",
                     trailing=trailing,
                     tool_choice=require_tool(tool_name)["choice"],
                     kv_tracker=kv_tracker,
