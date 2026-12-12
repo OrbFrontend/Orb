@@ -12,3 +12,20 @@
 .message .msg-body .quoted { color: #81520a !important; }
 .message .msg-body em { color: #403740 !important; }
 .message .msg-body .quoted em { color: inherit !important; }
+
+/* Tabs: plain words in the book face, set from the left. The open one is in red ink over a swelled rule, the tapered line
+   of old title pages. The space between tabs is each one's right padding, so all of it is clickable. */
+.tab-row, .tabs, .lb-tabs { gap: 0 !important; border-bottom: none !important; }
+/* Level with the entry below. The lorebook editor can be narrower than its tabs, so they may wrap. */
+.lb-tabs { flex-wrap: wrap; padding: 6px 0 0 16px !important; }
+.tab-button, .tab, .lb-tab { --tab-gap: 22px; position: relative; flex: none !important; margin: 0 !important;
+  padding: 4px var(--tab-gap) 10px 0 !important; border: none !important; background: none !important;
+  box-shadow: none !important; color: var(--text-secondary) !important; font-family: var(--font-prose) !important;
+  font-size: var(--fs-xl) !important; font-weight: 400 !important; letter-spacing: 0 !important;
+  text-transform: none !important; }
+.tab-button:hover, .tab:hover, .lb-tab:hover { color: var(--text-primary) !important; }
+.tab-button.tab-button-active, .tab.active, .lb-tab.active { color: var(--accent) !important; }
+.tab-button-active::after, .tab.active::after, .lb-tab.active::after { content: ""; position: absolute; bottom: 3px; left: 0;
+  right: var(--tab-gap); height: 3px; border-radius: 50%; background: var(--accent); }
+/* A phone has just enough width for the character editor's four tabs. */
+@media (max-width: 700px) { .modal .tab { --tab-gap: 16px; font-size: var(--fs-lg) !important; } }

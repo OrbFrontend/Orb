@@ -1,16 +1,16 @@
-/* Signal: a printed technical poster. Warm paper, brown-black ink, one signal red, square corners and diagonal bands.
+/* Signal: a printed technical poster. Warm paper, brown-black ink, one weathered signal red, square corners and diagonal bands.
    Red fills carry ink text; text-weight red is the deeper --accent so it reads on paper. Static paint only. */
 :root {
   --ink:#2b2221; --ink-2:#3a302e; --ink-rule:#5a4e4b; --paper-on-ink:#d9d1c4; --muted-on-ink:#a99e92;
-  --sig:#ff5442; --sig-hover:#ff7062; --sig-tint:#efcdc3; --quote:#905211; --aside:#443d47;
+  --sig:#d36f59; --sig-hover:#dd806b; --sig-tint:#e5cdc3; --quote:#804f28; --aside:#443d47;
   --msg-paper:#efebe3; --msg-ink:#211918;
   --shadow-hard:3px 3px 0 var(--ink); --shadow-pop:8px 8px 0 var(--sig);
 
   --bg-deep:#cbc2b3; --bg-primary:#d9d1c4; --bg-surface:#e3ddd2; --bg-elevated:#ebe6dc; --bg-hover:#cfc6b8;
   --border:#a79e92; --border-light:#8a8178;
   --text-primary:#2b2221; --text-secondary:#463c3a; --text-muted:#5f5653;
-  --accent:#a82a1a; --accent-dim:#7e1f13; --accent-glow:rgba(255,84,66,0.16); --accent-muted:rgba(255,84,66,0.2);
-  --red:#b3261a; --warning:#80520a;
+  --accent:#813428; --accent-dim:#61251b; --accent-glow:rgba(211,111,89,0.16); --accent-muted:rgba(211,111,89,0.2);
+  --red:#96352a; --warning:#75521f;
 
   --font-prose:'Exo 2',system-ui,sans-serif;
   --font-ui:'Fira Code','Cascadia Code',Consolas,monospace;
@@ -36,8 +36,8 @@
 
 /* Paper with fine pinstripes and one faded red-and-ink band across the diagonal. It runs behind the message
    labels, so it stays a print ghost; full strength would fight the text. */
-body { --band-red:color-mix(in srgb, var(--sig) 30%, var(--bg-deep));
-  --band-ink:color-mix(in srgb, var(--ink) 30%, var(--bg-deep));
+body { --band-red:color-mix(in srgb, var(--sig) 24%, var(--bg-deep));
+  --band-ink:color-mix(in srgb, var(--ink) 22%, var(--bg-deep));
   background:
     linear-gradient(-58deg, transparent 0 46%, var(--band-red) 46% 49.5%, transparent 49.5% 51%,
       var(--band-ink) 51% 51.6%, transparent 51.6%),
@@ -139,8 +139,46 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .tog input:checked + .tog-slider { background: var(--sig) !important; border-color: var(--ink) !important; }
 .tog input:checked + .tog-slider:before { background: var(--ink) !important; }
 
-.tab { letter-spacing: .12em; text-transform: uppercase; }
-.tab.active { color: var(--ink) !important; border-bottom: 3px solid var(--sig) !important; }
+/* Tabs: an ink bar on a red strip, cut on the slant. Each cut rolls over at the top and flares at the foot; the open tab
+   stands 2px proud and runs into the strip. The masks are what lies left and right of one cut, stretched to --cut wide. */
+.tab-row, .tabs, .lb-tabs { --cut: 30px;
+  --cut-left: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M0 0C15 0 21 4 27 14L61 72C71 90 82 100 100 100H0Z'/%3E%3C/svg%3E");
+  --cut-right: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'%3E%3Cpath d='M19 0L27 14L61 72C71 90 82 100 100 100V0Z'/%3E%3C/svg%3E");
+  gap: 0 !important; padding: 0 0 4px !important; border: none !important; clip-path: inset(0 round 6px 0 0 0);
+  background: linear-gradient(var(--sig), var(--sig)) bottom / 100% 4px no-repeat,
+    linear-gradient(var(--ink), var(--ink)) bottom / 100% calc(100% - 2px) no-repeat !important; }
+.tab, .tab-button, .lb-tab { position: relative; z-index: 0; margin: 0 !important;
+  padding: 9px 24px 7px !important; border: none !important; background: none !important; box-shadow: none !important;
+  color: var(--paper-on-ink) !important; font-family: var(--font-ui) !important; font-size: var(--fs-sm) !important;
+  font-weight: 600 !important; letter-spacing: .08em !important; text-transform: uppercase; }
+.tab:hover, .tab-button:hover, .lb-tab:hover { color: var(--sig) !important; }
+.tab.active, .tab-button.tab-button-active, .lb-tab.active { color: var(--ink) !important; }
+.tab.active::before, .tab-button-active::before, .lb-tab.active::before { content: ""; position: absolute; z-index: -1;
+  inset: 0 calc(var(--cut) / -2) -1px; background: var(--sig);
+  mask: var(--cut-right) left / var(--cut) 100% no-repeat, var(--cut-left) right / var(--cut) 100% no-repeat,
+    linear-gradient(#000, #000) center / calc(100% - 2 * var(--cut) + 2px) 100% no-repeat; }
+:is(.tab, .tab-button, .lb-tab):first-child::before { left: 0;
+  mask: var(--cut-left) right / var(--cut) 100% no-repeat,
+    linear-gradient(#000, #000) left / calc(100% - var(--cut) + 1px) 100% no-repeat; }
+/* The side panels' tabs share the full width, so the last one ends square with the bar instead of on a cut. */
+.tab-row { clip-path: inset(0 round 6px 6px 0 0); }
+.tab-button:last-child::before { right: 0;
+  mask: var(--cut-right) left / var(--cut) 100% no-repeat,
+    linear-gradient(#000, #000) right / calc(100% - var(--cut) + 1px) 100% no-repeat; }
+/* Between two closed tabs the cut shows as a hard offset edge: the strip between it and itself moved 3px. */
+:is(.tab, .tab-button, .lb-tab):not(.active, .tab-button-active, :last-child, :has(+ .active, + .tab-button-active))::after {
+  content: ""; position: absolute; z-index: -1; inset: 2px calc(var(--cut) / -2 - 3px) 0 auto; width: calc(var(--cut) + 3px);
+  background: var(--border-light); mask: var(--cut-right) left / var(--cut) 100% no-repeat intersect,
+    var(--cut-left) right / var(--cut) 100% no-repeat; }
+.lb-tabs { overflow-x: auto; scrollbar-width: none; }
+.lb-tab { flex: none; }
+.lb-tab-badge { background: var(--sig) !important; color: var(--ink) !important; }
+.lb-tab.active .lb-tab-badge { background: var(--ink) !important; color: var(--paper-on-ink) !important; }
+/* A phone fits the character editor's four tabs only with tighter type and a steeper cut. */
+@media (max-width: 700px) {
+  .modal .tabs { --cut: 18px; }
+  .modal .tab { padding: 9px 11px 7px !important; font-size: var(--fs-xs) !important; letter-spacing: 0 !important; }
+}
 
 .ui-avatar {
   border: 1px solid var(--ink) !important; background: var(--bg-elevated) !important; }
