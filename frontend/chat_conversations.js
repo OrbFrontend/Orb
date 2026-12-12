@@ -710,7 +710,7 @@ async function showStorySoFar(tab = null) {
 function rollingPaneHtml(data) {
   const recent = data.message_count - data.covered;
   return `
-    <p class="modal-subtitle">The Writer summarizes older exchanges in batches once the prompt reaches the effective context, keeping about half the space for recent messages. Your messages are never changed.</p>
+    <p class="modal-subtitle">The Writer summarizes older messages in this chat whenever the prompt reaches the effective context, keeping about half the space for recent ones. Your messages are never changed.</p>
     <div class="field setting-row">
       <label for="rolling-enabled">Use in this conversation</label>
       <label class="tog"><input type="checkbox" id="rolling-enabled" ${data.threshold ? "checked" : ""}
@@ -772,11 +772,14 @@ function compressionHistory() {
   return (S.messages || []).map((m) => `${m.id}:${(m.content || "").length}`).join(",");
 }
 
+const COMPRESS_HISTORY_INTRO =
+  "The Writer summarizes older messages once and continues in a new conversation with the most recent ones. This chat is never changed.";
+
 /** The Compress History tab: its markup, or why it cannot run yet, with its takes restored for an unchanged history. */
 function prepareCompression() {
   const unavailable = (reason) => ({
     ready: false,
-    html: `<p class="modal-subtitle">Summarize the story so far into a new conversation, carrying over the most recent messages.</p>
+    html: `<p class="modal-subtitle">${COMPRESS_HISTORY_INTRO}</p>
       <p class="modal-hint">${reason}</p>
       <div class="modal-actions"><button class="btn" data-wf-action="chat-compression:cancel">Close</button></div>`,
   });
@@ -804,7 +807,7 @@ function prepareCompression() {
   return {
     ready: true,
     html: `
-    <p class="modal-subtitle">Summarize the story so far into a new conversation, carrying over the most recent messages.</p>
+    <p class="modal-subtitle">${COMPRESS_HISTORY_INTRO}</p>
     <div class="field">
       <label for="compress-instructions">Instructions (optional)</label>
       <textarea id="compress-instructions" class="modal-textarea" rows="2" spellcheck="false" placeholder="e.g. Past tense, omit small talk...">${esc(c.instructions)}</textarea>
