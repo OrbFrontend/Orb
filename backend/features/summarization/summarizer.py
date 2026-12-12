@@ -51,6 +51,7 @@ async def stream_summary(
     reasoning_on: bool,
     reasoning_prefill: str = "",
     kv_tracker: KVCacheTracker | None = None,
+    require_complete: bool = False,
 ) -> AsyncIterator[str]:
     """Stream the summary as a Writer call extending *base*, the turn's Writer base over the summarized history, so the call
     reads that turn's cached prefix and only *request* is new."""
@@ -64,6 +65,15 @@ async def stream_summary(
         **extract_hyperparams(settings),
     ):
         if item["type"] == "done":
+            finish = item["message"].get("finish_reason")
+            if require_complete and finish == "content_filter":
+                raise ValueError("The provider's content filter stopped the summary.")
+            if require_complete and finish in {"length", "max_tokens"}:
+                # Reasoning shares this budget, so a thinking model can spend it before the summary starts.
+                limit = settings.get("max_tokens")
+                raise ValueError(f"The summary was cut off at the Max Tokens limit{f' of {limit}' if limit else ''}.")
             return
         if item["type"] == "content":
             yield item["delta"]
+    if require_complete:
+        raise ValueError("The summary stream ended early.")

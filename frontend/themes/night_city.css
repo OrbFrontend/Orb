@@ -146,7 +146,7 @@ body { background: var(--nc-ink) !important; }
 #chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-ui) !important;
   font-size: var(--fs-2xl) !important;
   font-weight: 700 !important; text-transform: uppercase; letter-spacing: .08em; color: var(--nc-yellow) !important; }
-#chat-header .chat-header-title:hover { color: var(--nc-magenta) !important; }
+#chat-header .chat-header-title:enabled:hover { color: var(--nc-magenta) !important; }
 #chat-input-area, #doc-footer { position: relative; background: var(--nc-ink) !important;
   border: 0 solid transparent !important; border-top-width: 1px !important;
   border-image: var(--nc-rail-low) 14 200 0 200 / 14px 200px 0 200px / 13px 0 0 0 !important; }

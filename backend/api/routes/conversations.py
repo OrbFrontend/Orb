@@ -16,6 +16,7 @@ from ...database import (
     SheetProposalConflict,
     add_message,
     apply_sheet_proposal,
+    configure_rolling_compression,
     convert_to_group,
     copy_state_events,
     create_group_conversation,
@@ -23,6 +24,7 @@ from ...database import (
     delete_group_family,
     fold_path_state,
     fork_conversation,
+    get_active_path,
     get_character_card,
     get_conversation,
     get_conversation_logs,
@@ -32,6 +34,7 @@ from ...database import (
     get_group_members,
     get_messages,
     get_messages_decisions,
+    get_rolling_compression,
     get_settings,
     get_sheet_proposals,
     get_state_events_for_messages,
@@ -87,6 +90,7 @@ from ..schemas import (
     ConversationUpdate,
     ConversationWorldUpdate,
     GroupRosterUpdate,
+    RollingCompressionUpdate,
     SceneProfileDraft,
     SceneProfileGenerateRequest,
     SummarizeRequest,
@@ -393,6 +397,39 @@ async def api_update_conversation(
     return await update_conversation(cid, update_data)
 
 
+@router.get("/api/conversations/{cid}/rolling-compression")
+async def api_rolling_compression(cid: str, conv: ConversationRow = Depends(require_conversation)):  # noqa: B008
+    messages = await get_active_path(cid)
+    recap = await get_rolling_compression(cid, messages)
+    return {
+        "threshold": conv.get("compression_threshold"),
+        "message_count": len(messages),
+        "covered": recap["covered"] if recap else 0,
+        "message_id": recap["message_id"] if recap else None,
+        "summary": recap["summary"] if recap else None,
+    }
+
+
+@router.put("/api/conversations/{cid}/rolling-compression")
+async def api_configure_rolling_compression(
+    cid: str,
+    data: RollingCompressionUpdate,
+    conv: ConversationRow = Depends(require_conversation),  # noqa: B008
+):
+    with idle_chats_guard([conv]):
+        recap = None
+        text = data.summary
+        if text is not None:
+            text = text.strip()
+            if not text:
+                raise HTTPException(status_code=400, detail="The recap cannot be empty.")
+            recap = await get_rolling_compression(cid, await get_active_path(cid))
+            if not recap or recap["message_id"] != data.message_id or recap["summary"] != data.expected_summary:
+                raise HTTPException(status_code=409, detail="This recap changed. Reopen Rolling Compression to review it.")
+        await configure_rolling_compression(cid, data.threshold, recap, text)
+    return {"ok": True}
+
+
 @router.post("/api/conversations/{cid}/summarize")
 async def api_summarize_conversation(
     cid: str,
@@ -418,8 +455,10 @@ async def api_summarize_conversation(
     if ctx is None:
         raise HTTPException(status_code=404, detail="Conversation not found")
     # The turn that followed the summarized history built this prefix, tool blob and Writer lane, so the summary reads its
-    # cached prefix and only the request is new.
-    cfg = offturn_config(ctx, history_slice)
+    # cached prefix and only the request is new. With Rolling Compression that prefix opens with the recap, which also keeps a
+    # chat too long for the model's window summarizable.
+    recap = await get_rolling_compression(cid, history_slice) if conv.get("compression_threshold") else None
+    cfg = offturn_config(ctx, history_slice, recap=recap)
     lane = cfg.writer_lane
     request_messages = summary_request(
         data.custom_instructions,
@@ -456,7 +495,8 @@ async def api_title_conversation(cid: str, conv: ConversationRow = Depends(requi
         raise HTTPException(status_code=404, detail="Conversation not found")
     # The next turn's prefix over the whole history, on the Agent lane with the Director's reasoning: the call warms the prefix
     # that turn's Director reads, and only its request is new.
-    cfg = offturn_config(ctx, messages)
+    recap = await get_rolling_compression(cid, messages) if conv.get("compression_threshold") else None
+    cfg = offturn_config(ctx, messages, recap=recap)
     lane = cfg.agent_lane
     try:
         title = await name_chat(

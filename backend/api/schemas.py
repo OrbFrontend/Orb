@@ -555,6 +555,13 @@ class SceneProfileDraft(BaseModel):
     profile: str
 
 
+class RollingCompressionUpdate(BaseModel):
+    threshold: int | None = Field(ge=2048, le=1000000)
+    summary: str | None = None
+    expected_summary: str | None = None
+    message_id: int | None = None
+
+
 class SummarizeRequest(BaseModel):
     keep_count: int  # must be one of 2, 4, 6, 8
     custom_instructions: str | None = None

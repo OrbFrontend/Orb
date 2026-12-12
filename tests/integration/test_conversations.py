@@ -303,3 +303,118 @@ async def test_compression_numbers_the_continuation(client, db):
         assert (await dbmod.get_conversation(cid))["title"] == title, "the source keeps its title"
 
     assert titles == ["Lunch · Part 2", "Lunch · Part 5", "Lunch · Part 4"]
+
+
+async def test_rolling_compression_only_replaces_the_prompt_and_tracks_the_branch(client, db, llm_mock):
+    cid = "rolling"
+    await _story(cid, "Same chat")
+    root = f"/api/conversations/{cid}"
+    url = f"{root}/rolling-compression"
+    path = await dbmod.get_active_path(cid)
+    await dbmod.update_message_content(path[0]["id"], "Old secret. " * 900)
+    await client.put_checked(url, json={"threshold": 2048})
+    llm_mock.enqueue_writer("Mira lost the key.")
+    llm_mock.enqueue_writer("A quiet reply.")
+    stream = await client.post_checked(f"{root}/send", json={"content": "Go on."})
+    assert "rolling_compression" in stream.text and "event: error" not in stream.text
+    calls = [str(c["messages"]) for c in llm_mock.captured if c["pass"] == "writer"]
+    assert "Old secret." in calls[0] and "line 5" not in calls[0]
+    assert "Mira lost the key." in calls[1] and "line 5" in calls[1] and "Old secret." not in calls[1]
+    full = await dbmod.get_active_path(cid)
+    assert len(full) == 8 and full[0]["content"].startswith("Old secret.")
+    saved = await client.get_json(url)
+    assert saved["covered"] == 2 and saved["summary"] == "Mira lost the key."
+    size = await client.get_json(f"{root}/context-size")
+    assert size["summarized_count"] == 2 and size["total_tokens_est"] < 2048
+    edit = {
+        "threshold": 2048,
+        "summary": "Mira hid the key.",
+        "expected_summary": saved["summary"],
+        "message_id": saved["message_id"],
+    }
+    await client.put_checked(url, json=edit)
+    await client.put_checked(url, json=edit, expected_status=409)
+    copy = await client.post_json(f"{root}/checkpoint", json={})
+    copied = await client.get_json(f"/api/conversations/{copy['id']}/rolling-compression")
+    assert copied["threshold"] == 2048 and copied["covered"] == 2 and copied["summary"] == "Mira hid the key."
+    llm_mock.enqueue_writer("Another reply.")
+    await client.post_checked(f"{root}/send", json={"content": "Where?"})
+    assert "Mira hid the key." in str([c for c in llm_mock.captured if c["pass"] == "writer"][-1]["messages"])
+    await client.put_checked(url, json={"threshold": None})
+    assert (await client.get_json(f"{root}/context-size"))["total_tokens_est"] > 2048
+    await dbmod.set_active_leaf(cid, path[0]["id"])
+    assert (await client.get_json(url))["covered"] == 0
+    await dbmod.set_active_leaf(cid, full[-1]["id"])
+    assert (await client.get_json(url))["covered"] == 2
+    await dbmod.update_message_content(path[0]["id"], "New secret. " * 900)
+    assert (await client.get_json(url))["covered"] == 0
+
+
+async def test_rolling_compression_catchup_appends_cacheable_paragraphs_and_preserves_progress(client, db, llm_mock):
+    from backend.inference.prompt_cache import mark_cache_breakpoints
+
+    cid = "rolling-catchup"
+    await _story(cid, "The key", turns=8)
+    root = f"/api/conversations/{cid}"
+    url = f"{root}/rolling-compression"
+    path = await dbmod.get_active_path(cid)
+    for n in (0, 2, 4):
+        await dbmod.update_message_content(path[n]["id"], f"scene-{n} " * 1050)
+    await client.put_checked(url, json={"threshold": 2048})
+    llm_mock.enqueue_writer("The key was stolen.")
+    llm_mock.enqueue_writer("Mira found a clue.")
+    llm_mock.enqueue_writer("An interrupted recap")
+    llm_mock.fail("writer", TimeoutError("stream broke"), after=2, mid_stream=True)
+    llm_mock.enqueue_writer("The story continues.")
+    stream = await client.post_checked(f"{root}/send", json={"content": "Continue."})
+    assert "event: warning" in stream.text and "event: error" not in stream.text
+    saved = await client.get_json(url)
+    assert saved["covered"] == 4 and saved["summary"] == "The key was stolen.\n\nMira found a clue."
+    first, second, third, reply = [c for c in llm_mock.captured if c["pass"] == "writer"]
+    assert "scene-0" in str(first["messages"]) and "scene-0" not in str(second["messages"])
+    assert "scene-2" in str(second["messages"]) and "scene-2" not in str(third["messages"])
+    assert "scene-4" in str(reply["messages"]) and "interrupted" not in str(reply["messages"])
+    assert first["tools"] == second["tools"] == third["tools"] == reply["tools"]
+    anchor = next(i for i, m in enumerate(second["messages"]) if "key was stolen" in m["content"])
+    assert second["messages"][: anchor + 1] == third["messages"][: anchor + 1]
+    for call, index in ((second, anchor), (third, anchor + 1), (reply, anchor + 1)):
+        marked = mark_cache_breakpoints(call["messages"], call["params"]["cache_prefix_len"])
+        assert marked[index]["content"][0]["cache_control"]["ttl"] == "1h"
+
+    # The next attempt compresses just the missed batch. Subsequent short turns extend that unchanged base.
+    llm_mock.enqueue_writer("She found the thief.")
+    llm_mock.enqueue_writer("A reply.")
+    await client.post_checked(f"{root}/send", json={"content": "And?"})
+    llm_mock.enqueue_writer("She nodded.")
+    await client.post_checked(f"{root}/send", json={"content": "Really?"})
+    calls = [c["messages"] for c in llm_mock.captured if c["pass"] == "writer"]
+    assert len(calls) == 7
+    assert "scene-4" in str(calls[4]) and "scene-4" not in str(calls[5])
+    assert calls[5][:-1] == calls[6][: len(calls[5]) - 1]
+
+
+async def test_rolling_compression_falls_back_to_a_paragraph_when_condensing_fails(client, db, llm_mock):
+    cid = "rolling-fallback"
+    await _story(cid, "The key")
+    root = f"/api/conversations/{cid}"
+    url = f"{root}/rolling-compression"
+    path = await dbmod.get_active_path(cid)
+    await dbmod.update_message_content(path[0]["id"], "Old secret. " * 900)
+    await client.put_checked(url, json={"threshold": 2048})
+    long_recap = ("Mira lost the key. " * 110).strip()
+    llm_mock.enqueue_writer(long_recap)
+    llm_mock.enqueue_writer("A reply.")
+    await client.post_checked(f"{root}/send", json={"content": "Go on."})
+    await dbmod.update_message_content(path[2]["id"], "scene " * 1000)
+
+    # A consolidation that cannot fit, as with reasoning on a tight budget, must not stop the history from shrinking.
+    llm_mock.fail("writer", ValueError("The summary was cut off at the Max Tokens limit."))
+    llm_mock.enqueue_writer("Mira found a clue.")
+    llm_mock.enqueue_writer("Another reply.")
+    n = len(llm_mock.captured)
+    stream = await client.post_checked(f"{root}/send", json={"content": "And?"})
+    requests = [str(c["messages"][-1]) for c in llm_mock.captured[n:] if c["pass"] == "writer"]
+    assert "Condense the previous recap" in requests[0] and "next paragraph" in requests[1]
+    assert "couldn't be condensed" in stream.text and "event: error" not in stream.text
+    saved = await client.get_json(url)
+    assert saved["covered"] == 4 and saved["summary"] == f"{long_recap}\n\nMira found a clue."

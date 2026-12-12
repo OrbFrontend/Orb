@@ -1,6 +1,7 @@
 // Labels for backend step_start ids; director_start uses "director".
 const STEP_LABELS = {
   director: "Directing the scene…",
+  rolling_compression: "Compressing earlier messages…",
   judge: "Judging decisions…",
   lorebook: "Consulting the lorebook…",
   state: "Updating state…",

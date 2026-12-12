@@ -132,8 +132,8 @@
       <div class="chat-title-area">
         <button class="sidebar-expand-btn" data-wf-action="sidebar:toggleCollapsed" title="Expand sidebar" aria-label="Expand sidebar" aria-controls="sidebar"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 17 5-5-5-5M13 17l5-5-5-5"/></svg></button>
         <button id="mobile-sidebar-toggle" class="ui-sidebar-toggle" data-wf-action="mobile:toggleSidebar" title="Toggle sidebar" aria-label="Toggle sidebar"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M3 6h18M3 12h18M3 18h18"/></svg></button>
-        <div class="chat-avatar ui-avatar" id="chat-avatar">📜</div>
-        <button class="chat-title chat-header-title" id="chat-header-title" data-wf-action="inspector:togglePortrait" title="Show chat details">Select a character</button>
+        <div class="chat-avatar ui-avatar" id="chat-avatar"><img src="/static/favicon.svg" alt=""></div>
+        <button class="chat-title chat-header-title" id="chat-header-title" data-wf-action="inspector:togglePortrait" disabled>Select a character</button>
       </div>
       <div class="chat-actions">
         <button class="btn btn-sm" id="user-profile-btn" data-wf-action="personas:open" title="User profile" aria-label="User profile">👤</button>
@@ -162,6 +162,7 @@
         <div class="burger-menu-item" data-wf-action="conversations:newHere"><span class="burger-icon"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M12 5v14M5 12h14"/></svg></span>New conversation</div>
         <div class="burger-menu-item" data-chat-action="convert-to-group" hidden><span class="burger-icon">👥</span>Convert to group</div>
         <div class="burger-menu-item" data-wf-action="conversations:history"><span class="burger-icon">📋</span>Conversations</div>
+        <div class="burger-menu-item" data-wf-action="conversations:rolling"><span class="burger-icon">📜</span>Rolling Compression</div>
         <div class="burger-menu-item" data-wf-action="conversations:compress"><span class="burger-icon">📦</span>Compress History</div>
         <div class="burger-menu-item" data-wf-action="conversations:checkpoint"><span class="burger-icon">🔖</span>Create Checkpoint</div>
         <div class="burger-menu-item" data-wf-action="conversations:rerollMacros"><span class="burger-icon">🎲</span>Reroll Macros</div>

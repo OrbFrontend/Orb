@@ -1,7 +1,7 @@
 import { registerActions } from "./actions.js";
 import { api } from "./api.js";
 import { onConvSwitch, stopAll as stopAllAudio } from "./audio_player.js";
-import { renderMessages, resetRenderWindow, setMessages } from "./chat_core.js";
+import { renderMessages, resetRenderWindow, setMessages, updateContextCounter } from "./chat_core.js";
 import { clearInspectedMessage, renderInspector } from "./chat_inspector.js";
 import { inspectMessage } from "./chat_messages.js";
 import { cancelStreamingPaint, restoreStreamingView, syncSendButton, syncStreamControls } from "./chat_stream.js";
@@ -33,6 +33,7 @@ import { countWords } from "./text_segmentation.js";
 import {
   $,
   CHAT_AVATAR_ICON,
+  HOME_AVATAR_HTML,
   convUrl,
   esc,
   formatRelativeDate,
@@ -133,9 +134,7 @@ export function resetChatUI() {
   S.directorState = null;
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
-  setChatTitle("Select a character");
-  $("chat-avatar").textContent = CHAT_AVATAR_ICON;
-  $("chat-avatar").style.cursor = "";
+  paintHomeHeader();
   $("chat-input").disabled = true;
   $("send-btn").disabled = true;
   renderGroupCast();
@@ -302,8 +301,23 @@ document.addEventListener(
   { passive: true },
 );
 
+/** The header with no chat open: the app's mark and a prompt to pick a character, with no chat details to open. */
+function paintHomeHeader() {
+  setChatTitle("Select a character");
+  const title = $("chat-header-title");
+  title.disabled = true;
+  title.removeAttribute("title");
+  const av = $("chat-avatar");
+  av.innerHTML = HOME_AVATAR_HTML;
+  av.style.cursor = "";
+  av.classList.remove("avatar-halo");
+}
+
 /** Show *conv*'s title and avatar in the chat header, and mark its character in the sidebar. */
 function paintChatHeader(conv) {
+  const title = $("chat-header-title");
+  title.disabled = false;
+  title.title = "Show chat details";
   const prevCharId = S.activeCharId;
   if (conv?.kind === "group") S.activeCharId = null;
   else if (conv?.character_card_id) S.activeCharId = conv.character_card_id;
@@ -461,8 +475,7 @@ function closeDeletedConversation(id) {
     S.groupCast = null;
     S.pinnedSpeakerId = null;
     S.consumedSpeakerId = null;
-    setChatTitle("Select a character");
-    $("chat-avatar").textContent = CHAT_AVATAR_ICON;
+    paintHomeHeader();
     renderGroupCast();
   }
   renderMessages();
@@ -636,6 +649,71 @@ function rerollMacros() {
       }
     },
   );
+}
+
+async function showRollingCompression() {
+  const cid = S.activeConvId;
+  const token = S.conversationViewToken;
+  if (!cid) return toast("Open a conversation first", true);
+  if (turnActive()) return toast("Wait for the reply to finish", true);
+  try {
+    const data = await api.get(`/conversations/${cid}/rolling-compression`);
+    if (!ownsView(token, cid) || turnActive()) return;
+    const recent = data.message_count - data.covered;
+    showModal(`
+      <h2>Rolling Compression</h2>
+      <p class="modal-subtitle">Keep this chat intact. The model reads a recap of earlier events and the latest exchanges in full.</p>
+      <div class="field setting-row">
+        <label for="rolling-enabled">Use in this conversation</label>
+        <label class="tog"><input type="checkbox" id="rolling-enabled" ${data.threshold ? "checked" : ""}
+          data-wf-action="conversations:rollingToggle" data-wf-on="change"><span class="tog-slider"></span></label>
+      </div>
+      <div class="field setting-row">
+        <label for="rolling-threshold" title="The length your model still handles well, often far below the context it advertises. Older exchanges are summarized when the prompt reaches it.">Effective context (estimated tokens)</label>
+        <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
+          value="${data.threshold ?? 20000}" ${data.threshold ? "" : "disabled"}>
+      </div>
+      <p class="modal-subtitle">Orb summarizes older exchanges in batches, keeping roughly half the available space for recent messages. Compression is handled by the Writer.</p>
+      ${
+        data.summary
+          ? `
+        <div class="field">
+          <label for="rolling-text">Story so far · messages 1–${data.covered}</label>
+          <textarea id="rolling-text" class="modal-textarea-lg" spellcheck="false">${esc(data.summary)}</textarea>
+          <p class="modal-hint">${plural(recent, "recent message")} kept in full. Edits carry into the next recap. Turning this off restores full history and keeps the recap for later.</p>
+        </div>`
+          : `<p class="modal-hint">The first recap will appear here when the chat reaches the threshold. You can edit it at any time.</p>`
+      }
+      <div class="modal-actions">
+        <button class="btn" data-wf-action="modal:close">Cancel</button>
+        <button class="btn btn-accent" id="rolling-save" data-wf-action="conversations:rollingSave">Save</button>
+      </div>`);
+    $("rolling-save").snapshot = { cid, token, data };
+  } catch (e) {
+    if (ownsView(token, cid)) toast(e.message, true);
+  }
+}
+
+async function saveRollingCompression(button) {
+  const { cid, token, data } = button.snapshot;
+  const input = $("rolling-threshold");
+  if (!ownsView(token, cid) || !input.reportValidity()) return;
+  const threshold = input.disabled ? null : input.valueAsNumber;
+  const text = $("rolling-text")?.value.trim();
+  const body = { threshold };
+  if (data.summary && data.summary !== text) {
+    if (!text) return toast("The recap cannot be empty", true);
+    Object.assign(body, { summary: text, expected_summary: data.summary, message_id: data.message_id });
+  }
+  button.disabled = true;
+  try {
+    await api.put(`/conversations/${cid}/rolling-compression`, body);
+    if (ownsView(token, cid)) updateContextCounter();
+    if (button.isConnected) closeModal();
+  } catch (e) {
+    button.disabled = false;
+    if (button.isConnected) toast(e.message, true);
+  }
 }
 
 // The compress dialog's takes. Each Generate, Regenerate or Revise adds one, the way a reply gains swipes, and a hand edit
@@ -1037,6 +1115,11 @@ registerActions("conversations", {
   selectChar: (el) => selectChar(el.dataset.charId, el.dataset.source),
   newHere: () => newConversationHere(),
   history: () => showConvHistoryModal(),
+  rolling: () => showRollingCompression(),
+  rollingToggle: (el) => {
+    $("rolling-threshold").disabled = !el.checked;
+  },
+  rollingSave: (el) => saveRollingCompression(el),
   compress: () => showCompressModal(),
   checkpoint: () => createCheckpoint(),
   rerollMacros: () => rerollMacros(),

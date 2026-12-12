@@ -15,6 +15,7 @@ from ..core import (
     GroupContextMode,
     Macros,
     TurnCast,
+    estimate_tokens,
     is_decision_row,
     parse_decision_definition,
 )
@@ -27,10 +28,12 @@ from ..database.models import (
     InteractiveFragmentRow,
     MoodFragmentRow,
     PhraseGroup,
+    RollingCompression,
     UserPersonaRow,
     WorldRow,
 )
 from ..features.lorebook import agentic_lorebook_active
+from ..features.summarization import roll_end, rolling_request, stream_summary, word_ceiling
 from ..inference import (
     AbortToken,
     KVCacheTracker,
@@ -47,7 +50,10 @@ from ..prompting import (
     conversation_sections,
     macro_identity,
     persona_macros,
+    recap_text,
+    render_history,
     resolve_persona_id,
+    text_chars,
 )
 from ..prompting.layout import SectionInputs
 from ..prompting.lorebook import (
@@ -58,7 +64,8 @@ from ..prompting.lorebook import (
     resolve_depth_entries,
 )
 from .config import build_writer_tools_blob, resolve_pipeline_config, split_interactive_fragments
-from .events import PublicTurnEvent
+from .events import PublicTurnEvent, StepEvent, WarningEvent
+from .failures import step_failure_warning
 from .passes.judge import DecisionCandidate, InvalidDecision, JudgeConfig, JudgePlan, judge_points
 from .passes.state import StateContract
 from .predicates import agent_enabled, world_proposal_active
@@ -283,6 +290,7 @@ def build_turn_prefix(
     ctx: PipelineContext,
     history: Sequence[Mapping[str, Any]],
     *,
+    recap: RollingCompression | None = None,
     speaker: CastMember | None = None,
     context_mode: GroupContextMode | None = None,
 ) -> list[ChatMessage]:
@@ -297,8 +305,9 @@ def build_turn_prefix(
     return build_prefix(
         ctx.system_prompt,
         ctx.sections,
-        history,
+        history[recap["covered"] :] if recap else history,
         ctx.macros,
+        summary=recap["summary"] if recap else "",
         constant_lorebook_block=compute_constant_lorebook_block(ctx.lorebook_entries, ctx.macros),
         cast=cast,
         speaker_names=ctx.speaker_names,
@@ -324,6 +333,7 @@ class TurnSetup:
     schema_overrides: Mapping[str, dict]
     # Identity of the Worlds this turn may propose changes to; None when no enabled World has opted in to Dynamic Worlds.
     world_proposal: WorldProposalTurn | None = None
+    recap: RollingCompression | None = None
 
 
 def build_lorebook_turn(
@@ -385,7 +395,9 @@ def turn_tools(ctx: PipelineContext, settings: Settings) -> tuple[dict[str, bool
     return enabled_tools, MappingProxyType(overrides)
 
 
-def offturn_config(ctx: PipelineContext, history: Sequence[Mapping[str, Any]]) -> PipelineConfig:
+def offturn_config(
+    ctx: PipelineContext, history: Sequence[Mapping[str, Any]], *, recap: RollingCompression | None = None
+) -> PipelineConfig:
     """The config a turn after *history* would run with, built without its pre-pipeline hooks: the neutral prefix the Director
     reads, the shared tool blob, and the lanes, so an off-turn call extends that turn's cached prefix."""
     enabled_tools, schema_overrides = turn_tools(ctx, ctx.settings)
@@ -395,10 +407,110 @@ def offturn_config(ctx: PipelineContext, history: Sequence[Mapping[str, Any]]) -
         macros=ctx.macros,
         client=ctx.client,
         agent_client=ctx.agent_client,
-        prefix=build_turn_prefix(ctx, history),
+        prefix=build_turn_prefix(ctx, history, recap=recap),
         phrase_bank=ctx.phrase_bank,
         schema_overrides=schema_overrides,
     )
+
+
+async def _roll_history(
+    ctx: PipelineContext,
+    history: Sequence[Mapping[str, Any]],
+    last_user_message: str,
+    threshold: int,
+    kv_tracker: KVCacheTracker,
+) -> AsyncIterator[StepEvent | WarningEvent | RollingCompression]:
+    """Advance in bounded calls, committing each complete window so Stop and retries preserve progress."""
+    cid = ctx.conv["id"]
+    recap = await db.get_rolling_compression(cid, history)
+    if recap:
+        yield recap
+    start = recap["covered"] if recap else 0
+    fixed = estimate_tokens(text_chars(build_turn_prefix(ctx, [])) + len(last_user_message))
+    available = max(1024, threshold - fixed)
+    sizes = [
+        estimate_tokens(
+            text_chars(
+                render_history(
+                    [row],
+                    ctx.macros,
+                    cast=ctx.cast,
+                    speaker_names=ctx.speaker_names,
+                    scripts=ctx.card_scripts,
+                    speaker_scripts=ctx.speaker_scripts,
+                )
+            )
+        )
+        for row in history[start:]
+    ]
+    previous = estimate_tokens(len(recap_text(recap["summary"]))) if recap else 0
+    # Cross the threshold once, then drain to the lower target even across multiple catch-up calls.
+    if fixed + previous + sum(sizes) < threshold:
+        return
+    while not ctx.client.is_aborted:
+        count = roll_end(history[start:], sizes, available=available, recap=previous)
+        if not count:
+            return
+        yield {"event": "step_start", "data": {"step": "rolling_compression"}}
+        end = start + count
+        cfg = offturn_config(ctx, history[:end], recap=recap)
+        lane = cfg.writer_lane
+        tool_notice = lane.sends_tool_schemas([{"role": "user", "content": ""}])
+        max_words = word_ceiling(ctx.settings.get("max_tokens"), reasoning_on=cfg.writer_reasoning_on)
+        # A failed consolidation falls back to a paragraph on the same base. Retrying it every turn instead would stop the
+        # history shrinking for good wherever the consolidation cannot fit, as with reasoning on a tight budget.
+        text, updated = "", previous
+        for consolidate in (True, False) if recap and previous >= available // 5 else (False,):
+            request = rolling_request(
+                consolidate=consolidate,
+                available=available,
+                retiring=sum(sizes[:count]),
+                tool_notice=tool_notice,
+                max_words=max_words,
+            )
+            try:
+                text = await _write_recap(ctx, cfg, request, kv_tracker)
+                if recap and not consolidate:
+                    text = recap["summary"] + "\n\n" + text
+                updated = estimate_tokens(len(recap_text(text)))
+                if updated >= previous + sum(sizes[:count]):
+                    raise ValueError("The model did not shorten the history.")
+                break
+            except Exception as exc:
+                text = ""
+                if ctx.client.is_aborted:
+                    return
+                step = "recap_consolidation" if consolidate else "rolling_compression"
+                yield step_failure_warning(exc, step, stage="rolling compression")
+        if not text or ctx.client.is_aborted:
+            return
+        recap = await db.save_rolling_compression(cid, history[:end], text)
+        yield recap
+        previous = updated
+        start, sizes = end, sizes[count:]
+
+
+async def _write_recap(
+    ctx: PipelineContext, cfg: PipelineConfig, request: list[ChatMessage], kv_tracker: KVCacheTracker
+) -> str:
+    """One complete recap call on the Writer lane, with that lane's reasoning setup."""
+    lane = cfg.writer_lane
+    parts = [
+        delta
+        async for delta in stream_summary(
+            lane.client,
+            lane.base,
+            ctx.settings,
+            request,
+            reasoning_on=cfg.writer_reasoning_on,
+            reasoning_prefill=cfg.writer_reasoning_prefill,
+            require_complete=True,
+            kv_tracker=kv_tracker,
+        )
+    ]
+    if not (text := "".join(parts).strip()):
+        raise ValueError("The model returned an empty recap.")
+    return text
 
 
 async def prepare_turn(
@@ -413,10 +525,17 @@ async def prepare_turn(
     settings = ctx.settings
     macros = ctx.macros
     macro_char = macros.char
-    prefix_base = build_turn_prefix(ctx, history)
+    kv_tracker = KVCacheTracker(conversation_id=conversation_id)
+    recap = None
+    if threshold := ctx.conv.get("compression_threshold"):
+        async for item in _roll_history(ctx, history, last_user_message, threshold, kv_tracker):
+            if "summary" in item:
+                recap = item
+            else:
+                yield item
+    prefix_base = build_turn_prefix(ctx, history, recap=recap)
 
     turn_scratch: dict = {}
-    kv_tracker = KVCacheTracker(conversation_id=conversation_id)
     lorebook = build_lorebook_turn(settings, ctx.lorebook_entries, lorebook_messages, macros)
 
     proposal_world_ids = _proposal_world_ids(ctx, settings)
@@ -455,6 +574,7 @@ async def prepare_turn(
 
     yield TurnSetup(
         prefix=prefix_base,
+        recap=recap,
         merged_enabled_tools=accumulators["merged_enabled_tools"],
         lorebook=lorebook,
         turn_scratch=turn_scratch,
