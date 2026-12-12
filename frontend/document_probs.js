@@ -177,7 +177,9 @@ export function initDocProbs(page, ctx) {
   _popup.addEventListener("mouseenter", () => clearTimeout(_hideTimer));
   _popup.addEventListener("mouseleave", scheduleHide);
 
-  document.getElementById("doc-editor-scroll")?.addEventListener("scroll", hideProbPopup, { passive: true });
+  // Capture, so it also hears the page itself scroll once the reader has given it a height.
+  const area = document.getElementById("doc-editor-scroll");
+  area?.addEventListener("scroll", hideProbPopup, { passive: true, capture: true });
   document.addEventListener("mousedown", (e) => {
     if (_popup && !_popup.classList.contains("hidden") && !_popup.contains(e.target)) hideProbPopup();
   });

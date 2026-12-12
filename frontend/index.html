@@ -202,39 +202,45 @@
       <summary id="doc-help-summary">How to prompt</summary>
       <div class="doc-help-body">
         <div id="doc-help-assisted">
-          <p>Write role notes in plain text — the server wraps them in the model's own chat template, so you never type turn markers or BOS/EOS. Lines starting <code>### SYSTEM:</code>, <code>### USER:</code> or <code>### ASSISTANT:</code> are notes; every other line is your prose. Generate continues from the cursor.</p>
-          <pre>### SYSTEM: You are a co-writer. Match the voice and style.
-### USER: Write a story about a monkey. Ornate prose.
-Once upon a time, beneath the gilded canopy…
-### USER: Write tersely now. Short sentences.
+          <p>Just write. Generate continues from your cursor.</p>
+          <p>To tell the model what to do, start a line with <code>### USER:</code>. Use <code>### SYSTEM:</code> for rules that always apply.</p>
+          <pre>### SYSTEM: You are a co-writer. Match my style.
+### USER: Write a story about a monkey.
+Once upon a time, high in the trees…
+### USER: Use short sentences now.
 The monkey woke. He▮</pre>
-          <ul>
-            <li>Wrapping a note over several lines? Repeat the tag on each line.</li>
-            <li>Output stops when the model ends its turn — often a sentence or two. Hit Generate again to keep going.</li>
-          </ul>
+          <p>If an instruction takes several lines, start every line with <code>### USER:</code> (or <code>### SYSTEM:</code>).</p>
         </div>
         <div id="doc-help-raw" hidden>
-          <p>The document is sent verbatim — type the model's chat-template turn markers yourself, then Generate with the cursor after the open assistant turn (ChatML shown; Llama-3 uses <code>&lt;|start_header_id|&gt;…&lt;|eot_id|&gt;</code>).</p>
+          <p>The model sees exactly what is on the page. Generate continues from your cursor.</p>
+          <p>Chat models need their own markers around each message. Many use these:</p>
           <pre>&lt;|im_start|&gt;system
 You are a helpful assistant.&lt;|im_end|&gt;
 &lt;|im_start|&gt;user
 Write a haiku about the sea.&lt;|im_end|&gt;
 &lt;|im_start|&gt;assistant
 </pre>
+          <p>Don't want to type these? Switch to Assisted.</p>
         </div>
-        <p class="doc-help-cap">Each Generate adds up to <span id="doc-help-maxtok">512</span> tokens (set by the writer model's Max Tokens).</p>
+        <p class="doc-help-cap">Stopped too soon? Press Generate again. Each run adds up to <span id="doc-help-maxtok">512</span> tokens.</p>
       </div>
     </details>
     <div id="doc-editor-scroll">
-      <div id="doc-page" contenteditable="false" spellcheck="true"></div>
+      <div id="doc-sheet">
+        <div id="doc-page" contenteditable="false" spellcheck="true"></div>
+        <div class="doc-grip" data-doc-grip="w"></div>
+        <div class="doc-grip" data-doc-grip="e"></div>
+        <div class="doc-grip" data-doc-grip="s"></div>
+        <div class="doc-grip-rail"><div class="doc-grip" data-doc-grip="se" title="Drag to resize, double-click to reset"></div></div>
+      </div>
     </div>
     <div id="doc-footer">
       <div class="doc-footer-info">
         <div class="doc-mode-toggle" role="group" aria-label="Prompting mode">
-          <button type="button" class="doc-mode-opt active" id="doc-mode-raw" data-wf-action="document:raw" title="Raw: send the document verbatim — you type any chat-template tokens">Raw</button>
-          <button type="button" class="doc-mode-opt" id="doc-mode-assisted" data-wf-action="document:assisted" title="Assisted: write ### SYSTEM / ### USER notes and the model's chat template is applied for you">Assisted</button>
+          <button type="button" class="doc-mode-opt active" id="doc-mode-raw" data-wf-action="document:raw" title="Send the page exactly as written">Raw</button>
+          <button type="button" class="doc-mode-opt" id="doc-mode-assisted" data-wf-action="document:assisted" title="Write normally and add instructions with ### USER:">Assisted</button>
         </div>
-        <button type="button" class="doc-probs-toggle" id="doc-probs-btn" data-wf-action="document:toggleProbs" title="Capture per-token alternatives (may slow local generation)">Probs</button>
+        <button type="button" class="doc-probs-toggle" id="doc-probs-btn" data-wf-action="document:toggleProbs" title="Hover over generated words to see other choices (may be slower)">Probs</button>
       </div>
       <div class="doc-footer-actions">
         <button class="btn btn-sm" id="doc-undo-btn" data-wf-action="document:undo" disabled title="Undo (Ctrl+Z)">↶ Undo</button>

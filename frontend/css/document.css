@@ -63,10 +63,30 @@
 #doc-workflow-mobile-btn:hover, #doc-assistant-mobile-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
 #doc-editor-scroll { flex: 1; overflow-y: auto; display: flex; flex-direction: column; align-items: center;
   padding: 28px 20px; background: var(--bg-deep); }
-#doc-page { width: 100%; max-width: 760px; flex: 1 0 auto; padding: 56px 68px; background: var(--bg-elevated);
+#doc-sheet { position: relative; display: flex; flex-direction: column; flex: 1 0 auto; width: 100%; max-width: 760px; }
+#doc-page { flex: 1 0 auto; padding: 56px 68px; background: var(--bg-elevated);
   border: 1px solid var(--border); border-radius: 4px; box-shadow: 0 6px 32px rgba(0, 0, 0, 0.35);
   font-family: var(--font-prose); font-size: var(--font-prose-size); line-height: 1.7; color: var(--text-primary);
   white-space: pre-wrap; word-wrap: break-word; outline: none; caret-color: var(--accent); unicode-bidi: plaintext; }
+.doc-grip, .doc-grip-rail { display: none; }
+/* The reader drags the sheet to a size of their own (ui_sizing.js), never past the area around it. With no height set
+   the page fills that area and grows with its text; with one it keeps that height and scrolls its text inside. */
+@media (min-width: 901px) {
+  #doc-sheet { max-width: var(--doc-page-width, 760px); }
+  :root[data-doc-page-height] #doc-sheet { flex: none; height: var(--doc-page-height); max-height: 100%; }
+  :root[data-doc-page-height] #doc-page { flex: 1 1 0; min-height: 0; overflow-y: auto; }
+  .doc-grip { display: block; position: absolute; touch-action: none; }
+  .doc-grip[data-doc-grip="w"] { inset: 0 calc(100% - 2px) 0 -8px; cursor: ew-resize; }
+  .doc-grip[data-doc-grip="e"] { inset: 0 -8px 0 calc(100% - 2px); cursor: ew-resize; }
+  .doc-grip[data-doc-grip="s"] { inset: calc(100% - 2px) 0 -8px; cursor: ns-resize; }
+  /* The corner grip sticks to the bottom of the view, so a long page can be grabbed without scrolling to its end. */
+  .doc-grip-rail { display: flex; align-items: flex-end; position: absolute; inset: 0 0 0 auto; pointer-events: none; }
+  .doc-grip[data-doc-grip="se"] { position: sticky; bottom: 0; width: 16px; height: 16px; cursor: nwse-resize;
+    pointer-events: auto; color: var(--text-muted); opacity: 0.6;
+    background: linear-gradient(135deg, transparent 50%, currentColor 50% 58%, transparent 58% 74%, currentColor 74% 82%,
+      transparent 82%) 1px 1px / 11px 11px no-repeat; }
+  .doc-grip[data-doc-grip="se"]:hover { opacity: 1; }
+}
 #doc-page:empty::before { content: "Start writing…"; color: var(--text-muted); pointer-events: none; }
 #app:not(.doc-open) #doc-page:empty::before { content: "Create or select a document from the sidebar."; }
 #app:not(.doc-open) #doc-title-edit-btn { display: none; }
@@ -78,9 +98,7 @@
 #doc-help pre { margin: 8px 0 0; padding: 10px 12px; background: var(--bg-deep); border-radius: 6px; overflow-x: auto;
   white-space: pre; color: var(--text-primary); font-size: var(--fs-sm); }
 #doc-help code { font-family: monospace; }
-#doc-help ul { margin: 8px 0 0; padding-left: 18px; }
-#doc-help li { margin: 3px 0; }
-#doc-help p + p { margin-top: 10px; }
+#doc-help :is(p, pre) + p { margin-top: 10px; }
 #doc-help strong { color: var(--text-primary); }
 #doc-help .doc-help-cap { margin-top: 12px; font-size: var(--fs-sm); color: var(--text-muted); }
 #doc-page .gen-text { background: var(--accent-glow); border-radius: 3px; -webkit-box-decoration-break: clone;

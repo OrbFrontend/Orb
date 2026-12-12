@@ -15,6 +15,13 @@ Select the **Chat/Document** button beside the Orb title. The sidebar changes to
 
 Orb reopens the last document when you return to Document mode.
 
+## Resize the page
+
+On a wide screen, drag the page's left, right, or bottom edge, or the grip in its
+bottom-right corner. The page stays centered and never grows past the space around
+it. When you make the page shorter, long text scrolls inside it. Double-click an
+edge or the grip to return to the default size. Orb remembers the size on each device.
+
 ## Generate text
 
 Place the cursor where the Writer should continue and select **Generate**. You can

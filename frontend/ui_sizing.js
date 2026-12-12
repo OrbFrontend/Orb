@@ -1,6 +1,7 @@
 // Sizes the reader sets by hand, kept per device: a panel's width (drag its edge), a region's scale (pinch or
-// Ctrl+wheel over it), and the height cap of a scrolling box (its native resize grip). Everything lands in
-// custom properties on the root, so markup that is rebuilt keeps its size and the stylesheets own the defaults.
+// Ctrl+wheel over it), the document page's width and height (drag its edges or corner), and the height cap of a
+// scrolling box (its native resize grip). Everything lands in custom properties on the root, so markup that is
+// rebuilt keeps its size and the stylesheets own the defaults.
 
 const LS_KEY = "orb-ui-sizing";
 const SCALE_MIN = 0.75;
@@ -12,6 +13,9 @@ const PANEL_MIN_PX = 200; // on screen
 const PANEL_MAX_FRACTION = 0.45; // of the window, so the two panels cannot close the chat between them
 const EDGE_GRAB_PX = 5;
 const BOX_MIN_PX = 60;
+const PAGE_MIN_WIDTH = 320;
+const PAGE_MIN_HEIGHT = 200;
+const PAGE_FILL_SNAP = 8; // a page dragged this close to the full height fills it, as it does by default
 
 // `edge` is the panel side that borders the chat. Its grab zone sits on the side with no scrollbar.
 const REGIONS = {
@@ -70,7 +74,7 @@ function parseSizing(text) {
   try {
     raw = JSON.parse(text || "null");
   } catch {}
-  return { scale: numbers(raw?.scale), width: numbers(raw?.width), box: numbers(raw?.box) };
+  return { scale: numbers(raw?.scale), width: numbers(raw?.width), box: numbers(raw?.box), page: numbers(raw?.page) };
 }
 
 let sizing = parseSizing(null);
@@ -92,6 +96,26 @@ function save() {
   } catch {}
 }
 
+let shownPage = {};
+
+/**
+ * Size the document page. A set height moves scrolling from the area into the page, and a new width rewraps the text,
+ * so the reader's place is carried over as a share of the whole.
+ */
+function applyPage(set) {
+  const { width, height } = sizing.page;
+  if (width === shownPage.width && height === shownPage.height) return;
+  const scroller = () => document.getElementById(shownPage.height ? "doc-page" : "doc-editor-scroll");
+  const before = scroller();
+  const place = before ? before.scrollTop / before.scrollHeight : 0;
+  shownPage = { width, height };
+  set("--doc-page-width", width ? `${width}px` : null);
+  set("--doc-page-height", height ? `${height}px` : null);
+  document.documentElement.toggleAttribute("data-doc-page-height", Boolean(height));
+  const after = scroller();
+  if (place && after) after.scrollTop = place * after.scrollHeight;
+}
+
 function apply() {
   frame = 0;
   const root = document.documentElement.style;
@@ -106,12 +130,72 @@ function apply() {
     set(region.widthVar, width ? `${panelWidth(width * scale, scale, window.innerWidth)}px` : null);
   }
   for (const box of BOXES) set(box.cssVar, sizing.box[box.key] ? `${sizing.box[box.key]}px` : null);
+  applyPage(set);
   pinEnds();
 }
 
 function changed() {
   save();
   if (!frame) frame = requestAnimationFrame(apply);
+}
+
+/** Drag the document page's grips to size it inside the area around it; double-click one to return to the defaults. */
+function initPageGrips() {
+  const sheet = document.getElementById("doc-sheet");
+  const area = document.getElementById("doc-editor-scroll");
+  if (!sheet || !area) return;
+
+  // The area's content box, on screen: the most the page may take up.
+  const bounds = () => {
+    const rect = area.getBoundingClientRect();
+    const zoom = area.currentCSSZoom || 1;
+    const pad = getComputedStyle(area);
+    const top = rect.top + parseFloat(pad.paddingTop) * zoom;
+    const width = (area.clientWidth - parseFloat(pad.paddingLeft) - parseFloat(pad.paddingRight)) * zoom;
+    return { top, width, bottom: rect.bottom - parseFloat(pad.paddingBottom) * zoom };
+  };
+
+  let drag = null;
+  sheet.addEventListener("pointerdown", (e) => {
+    const grip = e.button === 0 && e.target.closest("[data-doc-grip]");
+    if (!grip) return;
+    e.preventDefault(); // the page keeps its caret and selection
+    grip.setPointerCapture(e.pointerId);
+    const side = grip.dataset.docGrip;
+    const rect = sheet.getBoundingClientRect();
+    // How far the pointer is from the edge it holds. A page taller than the area is held at the area's bottom.
+    drag = {
+      side,
+      dx: (side === "w" ? rect.left : rect.right) - e.clientX,
+      dy: Math.min(rect.bottom, bounds().bottom) - e.clientY,
+    };
+  });
+  sheet.addEventListener("pointermove", (e) => {
+    if (!drag) return;
+    const most = bounds();
+    if (drag.side !== "s") {
+      // The page stays centred, so its far side moves as much as the one held.
+      const rect = sheet.getBoundingClientRect();
+      const reach = e.clientX + drag.dx - (rect.left + rect.right) / 2;
+      const width = localPx(sheet, 2 * (drag.side === "w" ? -reach : reach));
+      sizing.page.width = Math.round(clamp(width, PAGE_MIN_WIDTH, localPx(sheet, most.width)));
+    }
+    if (drag.side.includes("s")) {
+      const height = localPx(sheet, e.clientY + drag.dy - most.top);
+      const full = localPx(sheet, most.bottom - most.top);
+      if (height >= full - PAGE_FILL_SNAP) delete sizing.page.height;
+      else sizing.page.height = Math.round(clamp(height, PAGE_MIN_HEIGHT, full));
+    }
+    changed();
+  });
+  const endDrag = () => (drag = null);
+  sheet.addEventListener("pointerup", endDrag);
+  sheet.addEventListener("pointercancel", endDrag);
+  sheet.addEventListener("dblclick", (e) => {
+    if (!e.target.closest("[data-doc-grip]")) return;
+    sizing.page = {};
+    changed();
+  });
 }
 
 /** Apply the stored sizes and start listening for the gestures that change them. */
@@ -214,6 +298,8 @@ export function initUiSizing() {
     },
     true,
   );
+
+  initPageGrips();
 
   // -- Box height: the native grip writes an inline height; keep it as that kind of box's cap instead --
   let pressed = null;

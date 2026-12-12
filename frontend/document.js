@@ -654,14 +654,17 @@ function stopFlushInterval() {
   }
 }
 
-let docScrollFollow = null;
+// The text scrolls in the page once the reader has given it a height, else in the area around it. Scrolling the other
+// one does nothing, so both are always driven.
+const docScrollers = () => [$("doc-page"), $("doc-editor-scroll")];
+let docScrollFollows = [];
 function initDocAutoscroll() {
-  const scroll = $("doc-editor-scroll");
-  if (!scroll) return;
-  docScrollFollow = createScrollFollow(scroll, { threshold: 40, debounceMs: 0, twoWayScroll: true });
+  docScrollFollows = docScrollers().map((el) =>
+    createScrollFollow(el, { threshold: 40, debounceMs: 0, twoWayScroll: true }),
+  );
 }
 function scrollAnchorIntoView() {
-  docScrollFollow?.toBottom();
+  for (const follow of docScrollFollows) follow.toBottom();
 }
 
 let genRunStart = 0;
@@ -719,7 +722,7 @@ async function generate(record, did, assisted, probs) {
   anchorTextNode = anchor.firstChild;
 
   lockEditor(true);
-  docScrollFollow?.setFollowing(true);
+  for (const follow of docScrollFollows) follow.setFollowing(true);
   updateUndoButton();
   syncRewriteButton();
   startFlushInterval();
@@ -955,12 +958,12 @@ function selectDocRange(start, end) {
   sel?.removeAllRanges();
   sel?.addRange(range);
   window.CSS?.highlights?.set(REVEAL_HIGHLIGHT, new Highlight(range.cloneRange()));
-  const scroll = $("doc-editor-scroll");
-  if (!scroll) return;
-  const box = range.getBoundingClientRect();
-  const view = scroll.getBoundingClientRect();
-  if (box.top < view.top || box.bottom > view.bottom) {
-    scroll.scrollTop += box.top - view.top - Math.max(0, (view.height - box.height) / 2);
+  for (const scroll of docScrollers()) {
+    const box = range.getBoundingClientRect();
+    const view = scroll.getBoundingClientRect();
+    if (box.top < view.top || box.bottom > view.bottom) {
+      scroll.scrollTop += box.top - view.top - Math.max(0, (view.height - box.height) / 2);
+    }
   }
 }
 
