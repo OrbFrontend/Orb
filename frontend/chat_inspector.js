@@ -599,7 +599,7 @@ function _portraitInfoHtml(card) {
       ? `${size.summarized_count} summarized · ${size.message_count - size.summarized_count} in full`
       : "Waiting for first update";
     chatRows.push([
-      "Rolling compression",
+      "Summary",
       `<button class="portrait-info-world" data-wf-action="conversations:rolling">${status}</button>`,
     ]);
   }
