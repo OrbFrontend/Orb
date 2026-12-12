@@ -24,7 +24,7 @@ class PairFacts:
     forced_choice_ignored: bool = False
     # The model ignored a strict response_format schema it was sent.
     structured_output_ignored: bool = False
-    # No tool_choice value is routed for this model; the field is dropped.
+    # The model refuses tool_choice in any form; the field is dropped.
     tool_choice_unsupported: bool = False
     # Only tool_choice "auto" is accepted; other values are rewritten to it.
     tool_choice_auto_only: bool = False

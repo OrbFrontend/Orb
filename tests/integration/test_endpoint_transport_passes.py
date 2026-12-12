@@ -406,6 +406,48 @@ async def test_an_always_reasoning_model_learns_to_drop_every_reasoning_off_swit
     assert not any({"reasoning", "thinking"} & body.keys() for body in bodies[1:])
 
 
+class _NanoGPTRefusal(_Refusal):
+    async def aread(self):
+        error = {
+            "message": self.message,
+            "type": "invalid_request_error",
+            "param": "tool_choice",
+            "code": "unsupported_parameter",
+        }
+        return json.dumps({"error": error}).encode()
+
+
+async def test_a_model_that_refuses_tool_choice_learns_to_send_tools_without_it():
+    """Measured on NanoGPT 2026-12-12: Tencent Hy4 Flash refuses any tool_choice. Unlearned, every forced agent call failed twice
+    (once more without cache markers) and its pass was skipped."""
+    from backend.inference.endpoint_profiles import honors_forced_tool_choice, note_structured_output_ignored
+
+    LEDGER.reset()
+    endpoint, model = "https://nano-gpt.com/api/v1", "tencent/hy4-flash"
+    # Demoted from structured output earlier in the session, so forced calls go out as native tool_choice.
+    note_structured_output_ignored(endpoint, model)
+    transport = _ScriptedTransport(
+        [
+            _NanoGPTRefusal("Tencent Hy4 Flash does not support tool_choice."),
+            _openai_tool("direct_scene"),
+            _openai_tool("editor_apply_patch"),
+        ]
+    )
+    client = LLMClient(endpoint, "secret")
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        director = await _complete(client, model, DIRECTOR)
+        editor = await _complete(client, model, EDITOR)
+
+    bodies = [request["body"] for request in transport.requests]
+    assert len(bodies) == 3
+    assert bodies[0]["tool_choice"] == DIRECTOR
+    assert all("tool_choice" not in body and body["tools"] for body in bodies[1:])
+    assert [call["name"] for call in parse_tool_calls(director[-1]["message"])] == ["direct_scene"]
+    assert [call["name"] for call in parse_tool_calls(editor[-1]["message"])] == ["editor_apply_patch"]
+    assert not honors_forced_tool_choice(endpoint, model)
+
+
 async def test_a_route_probed_onto_googles_surface_gets_its_dialect_on_the_first_call():
     """The dialect follows the route being called, not the configured URL, so the call that discovers the route already speaks
     it instead of sending the reasoning fields that surface refuses by name."""

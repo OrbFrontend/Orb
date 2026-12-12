@@ -272,6 +272,21 @@ def _is_tool_choice_auto_only(status: int, text: str) -> bool:
     return status in {400, 404} and "tool_choice" in low and "only" in low and "auto" in low and "support" in low
 
 
+# Substrings, not the word-bounded refusal regex: a JSON error code such as ``unsupported_parameter`` must count.
+_TOOL_CHOICE_REFUSAL_MARKERS = ("not support", "unsupported", "not allowed", "no endpoints found")
+
+
+def _is_tool_choice_refused(status: int, text: str) -> bool:
+    """Return True when the body refuses the ``tool_choice`` field outright.
+
+    NanoGPT answers "Tencent Hy4 Flash does not support tool_choice." (code ``unsupported_parameter``); OpenRouter answers "No
+    endpoints found that support the provided 'tool_choice' value." when no routed provider takes any value. Checked after the
+    auto-only rule, so a refusal that offers ``auto`` keeps the field.
+    """
+    low = text.lower()
+    return status in {400, 404, 422} and "tool_choice" in low and any(m in low for m in _TOOL_CHOICE_REFUSAL_MARKERS)
+
+
 _THINKING_REFUSAL_RE = re.compile(r"thinking (?:budget|level)\b.*\bnot supported")
 _REASONING_MANDATORY_RE = re.compile(
     r"mandatory|reasoning(?: is|_is)?[ _]required|(?:cannot|can ?not|can't|unable to|not support\w*|not allow\w*)\s+(?:be\s+)?disabl"
@@ -499,6 +514,12 @@ def recover_from_error(endpoint_url: str, model: str, body: dict, status: int, t
         tc = body["tool_choice"]
         body["tool_choice"] = {"type": "auto"} if isinstance(tc, dict) and "function" not in tc else "auto"
         return f"Model {model} accepts only tool_choice='auto'; retrying with auto."
+    # The field is refused in any form. Dropping it leaves the tools offered under the provider's default (auto), and later
+    # calls drop it up front, so honors_forced_tool_choice reports False for the pair.
+    if "tool_choice" in body and _is_tool_choice_refused(status, text):
+        facts.tool_choice_unsupported = True
+        tc = body.pop("tool_choice")
+        return f"Model {model} rejected tool_choice={tc!r}; retrying without it."
     if "reasoning_effort" in body and _is_reasoning_effort_rejected(status, text):
         effort = body["reasoning_effort"]
         if not isinstance(effort, str):
