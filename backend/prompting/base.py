@@ -6,6 +6,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ..core import CardScripts, ChatMessage, ContentPart, Macros, TurnCast
+from ..core.llm_types import PrefixBoundary
 from ..core.prompt_layout import LayoutBlock, cast_template, default_layout
 from .group_context import render_cast_section
 from .layout import PrefixInputs, SectionInputs, join_history, render_prefix
@@ -104,12 +105,26 @@ def render_history(
     return processed_messages
 
 
+def text_chars(messages: Sequence[ChatMessage]) -> int:
+    """Text only, excluding image bytes."""
+    total = 0
+    for message in messages:
+        content = message["content"]
+        total += len(content) if isinstance(content, str) else sum(len(p["text"]) for p in content if p["type"] == "text")
+    return total
+
+
+def recap_text(summary: str) -> str:
+    return f"Story so far (earlier events)\n{summary}" if summary else ""
+
+
 def build_prefix(
     system_prompt: str,
     sections: SectionInputs,
     messages: Sequence[Mapping[str, Any]] | None = None,
     macros: Macros | None = None,
     *,
+    summary: str = "",
     constant_lorebook_block: str = "",
     cast: TurnCast | None = None,
     speaker_names: Mapping[str, str] | None = None,
@@ -133,4 +148,13 @@ def build_prefix(
     history = render_history(
         messages or [], macros, cast=cast, speaker_names=speaker_names, scripts=scripts, speaker_scripts=speaker_scripts
     )
+    if summary:
+        # Keep recap prose literal. It has no speaker, scripts or second macro pass.
+        # Each paragraph gets a stable block boundary. Appending one never changes the last byte of an older
+        # paragraph. Keep the live exchange separate even when it too opens with a user message.
+        paragraphs = [p.strip() for p in recap_text(summary).split("\n\n") if p.strip()]
+        for index, paragraph in enumerate(paragraphs):
+            text = paragraph + "\n\n"
+            head.append({"role": "user", "content": PrefixBoundary(text) if index == len(paragraphs) - 1 else text})
+        return join_history([*head, {"role": "user", "content": "Recent conversation"}], history)
     return join_history(head, history)

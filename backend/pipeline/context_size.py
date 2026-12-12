@@ -17,9 +17,11 @@ from ..prompting import (
     largest_cast_section,
     macro_identity,
     persona_macros,
+    recap_text,
     render_history,
     render_state_body,
     resolve_mood_fragment_randoms,
+    text_chars,
 )
 from ..prompting.layout import PrefixInputs, WriterInputs, prefix_block_texts, writer_block_texts
 from ..prompting.lorebook import compute_constant_lorebook_block
@@ -65,21 +67,18 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
     # The same sections the prefix renders: a group's card-derived ones are empty, the cast section stands in.
     sections = conversation_sections(settings, conv, card_text, macros, user_desc, turn_cast)
     # Project the history through the same macros, card scripts, and group labels used by the model-facing prefix.
+    threshold = conv.get("summary_threshold")
+    recap = await db.get_rolling_summary(cid, messages) if threshold else None
+    covered = recap["covered"] if recap else 0
     history = render_history(
-        messages,
+        messages[covered:],
         macros,
         cast=turn_cast,
         speaker_names=await db.get_speaker_names(cid) if turn_cast.grouped else None,
         scripts=CardScripts.from_extensions(card.get("extensions") if card else None),
         speaker_scripts=await db.get_group_member_scripts(cid) if turn_cast.grouped else None,
     )
-    history_chars = 0
-    for message in history:
-        content = message["content"]
-        if isinstance(content, str):
-            history_chars += len(content)
-        else:
-            history_chars += sum(len(part["text"]) for part in content if part["type"] == "text")
+    history_chars = text_chars(history)
 
     # Scene guidance -- fragment {{random}} resolves against a throwaway copy of the stored choice map so the estimate
     # matches the prompt bytes a real turn would inject, without recording new picks.
@@ -133,7 +132,9 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
         _row(block.id, block.label, block.kind, block.region, len(text))
         for block, text in prefix_block_texts(layout, prefix, macros)
     ]
-    rows.append(_row("history", "Chat history", "history", "history", history_chars))
+    if recap:
+        rows.append(_row("recap", "Rolling summary", "recap", "history", len(recap_text(recap["summary"]))))
+    rows.append(_row("history", "Recent messages" if recap else "Chat history", "history", "history", history_chars))
     rows += [
         _row(block.id, block.label, block.kind, block.region, len(text))
         for block, text in writer_block_texts(layout, writer, block_macros)
@@ -144,5 +145,7 @@ async def estimate_context_size(conv: ConversationRow) -> dict[str, Any]:
         "total_tokens_est": estimate_tokens(total_chars),
         "breakdown": rows,
         "message_count": len(messages),
+        "summary_threshold": threshold,
+        "summarized_count": covered,
         "estimate_kind": "maximum" if turn_cast.grouped else "single_call",
     }

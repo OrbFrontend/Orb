@@ -594,6 +594,15 @@ function _portraitInfoHtml(card) {
     const msgs = `${size.message_count.toLocaleString()} msg${size.message_count === 1 ? "" : "s"}`;
     chatRows.push(["Context", `≈ ${size.total_tokens_est.toLocaleString()} tokens · ${msgs}`]);
   }
+  if (size?.summary_threshold) {
+    const status = size.summarized_count
+      ? `${size.summarized_count} summarized · ${size.message_count - size.summarized_count} in full`
+      : "Waiting for first update";
+    chatRows.push([
+      "Rolling summary",
+      `<button class="portrait-info-world" data-wf-action="conversations:rolling">${status}</button>`,
+    ]);
+  }
   const bars = size?.total_tokens_est ? _contextBarsHtml(size) : "";
   if (chatRows.length)
     html += _portraitSection("This chat", chatRows, bars && `<div class="portrait-info-context">${bars}</div>`);

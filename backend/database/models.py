@@ -161,6 +161,14 @@ class ConversationRow(TypedDict):
     # The group family this conversation belongs to: the id of the conversation it descends from, or None when it *is* that
     # root. Read it through ``group_root_of()`` rather than directly -- None is a value, not a gap.
     group_root_id: str | None
+    summary_threshold: NotRequired[int | None]
+
+
+class RollingSummary(TypedDict):
+    message_id: int
+    covered: int
+    source_hash: str
+    summary: str
 
 
 class GroupMemberRow(TypedDict):

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 # Map new top-level entities to domains; children inherit through ownership edges.
 # Domain names are stable export identifiers. Roots have no incoming CASCADE edge.
-OWNERSHIP_COLUMNS: dict[str, str] = {"conversation_worlds": "conversation_id"}
+OWNERSHIP_COLUMNS: dict[str, str] = {"conversation_worlds": "conversation_id", "rolling_summaries": "conversation_id"}
 
 DOMAIN_ROOTS: dict[str, str] = {
     "conversations": "chats",

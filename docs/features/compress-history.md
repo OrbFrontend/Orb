@@ -1,5 +1,37 @@
 # Compress History
 
+## Rolling Summary
+
+Open the conversation menu, choose **Rolling Summary**, turn on **Use in this
+conversation**, then **Save**. The chat stays in place. Every message remains
+readable and editable, and swiping still works. Turn it off to send the full
+history again. Orb keeps the saved recap for later.
+
+The suggested threshold is **12,000 estimated tokens**. Orb checks the text
+of the shared prompt, recap, recent exchanges and incoming message before
+generation. This is a trigger, not a hard context limit. Leave room for tools,
+images, instructions specific to a pass and the reply.
+
+When the threshold is reached, Orb aims to keep about half the remaining
+space for recent dialogue. It summarizes earlier exchanges in batches,
+keeping group exchanges together. Each batch costs a Writer call. Enabling
+it in a long chat can take several calls before the first reply. **Stop**
+keeps finished batches. If an update fails, Orb warns you and uses the
+last good recap plus the remaining messages.
+
+Reopen **Rolling Summary** to check which messages it covers and correct
+the text. New paragraphs normally append to the recap. When it grows to
+about a fifth of the available space, the next update condenses it again.
+A correction to a shared recap also invalidates later recaps derived from
+it. Switching branches or editing earlier messages makes Orb look for the
+latest recap that still matches.
+
+For facts you want to keep in your own words, enable **Notes** in
+**Interactive Fragments** and add them in **Inspector → State**.
+[State fragments](state-fragments.md) stay separate from the recap.
+
+## Start a new conversation
+
 Compress History summarizes an existing conversation and starts a new
 conversation with the summary and the most recent messages. Use it when a chat is
 getting too large or when you want a fresh context window.

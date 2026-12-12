@@ -51,6 +51,7 @@ async def stream_summary(
     reasoning_on: bool,
     reasoning_prefill: str = "",
     kv_tracker: KVCacheTracker | None = None,
+    require_complete: bool = False,
 ) -> AsyncIterator[str]:
     """Stream the summary as a Writer call extending *base*, the turn's Writer base over the summarized history, so the call
     reads that turn's cached prefix and only *request* is new."""
@@ -64,6 +65,10 @@ async def stream_summary(
         **extract_hyperparams(settings),
     ):
         if item["type"] == "done":
+            if require_complete and item["message"].get("finish_reason") in {"length", "max_tokens", "content_filter"}:
+                raise ValueError("The rolling summary was cut short.")
             return
         if item["type"] == "content":
             yield item["delta"]
+    if require_complete:
+        raise ValueError("The rolling summary stream ended early.")

@@ -30,6 +30,10 @@ class ImagePart(TypedDict):
 ContentPart = TextPart | ImagePart
 
 
+class PrefixBoundary(str):
+    """Text ending a reusable section inside a longer base. Serializes as ordinary text on every transport."""
+
+
 class ChatMessage(TypedDict):
     """A text or multimodal message in the shared, byte-stable pipeline prefix.
 

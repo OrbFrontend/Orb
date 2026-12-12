@@ -471,6 +471,31 @@ Director's reasoning setup, then adds one request, so the next Director call
 finds that prefix already cached. A rejected title (not a title, or one a
 sibling chat has) is replayed with its reason for one corrective request.
 
+## Rolling Summary
+
+A chat with Rolling Summary enabled checks its text estimate before the
+turn's shared base is frozen. It waits until the threshold is reached, then
+summarizes whole exchanges toward a lower target. A long backlog can take
+several windows. Each call uses the Writer lane over the previous recap and
+only the exchanges being retired. The current user request and retained
+tail stay out of that call. Summary calls appear in the KV report.
+
+The recap follows the layout prefix, oldest paragraph first. Each paragraph
+is a separate user block. The last one carries a `PrefixBoundary`, a string
+that serializes as plain text. Marked transports put a 1 h breakpoint there,
+within the base. When an update appends a paragraph, the previous paragraph
+still ends at exactly the same bytes. Providers can reuse that prefix.
+The new paragraph and retained dialogue need a fresh read. Occasional
+consolidation replaces the recap from the beginning. Between rolls no
+moving window, message count or position enters the prefix.
+
+The active branch is never truncated in storage. A checkpoint is keyed by
+chat and final covered message, with a digest of the ordered roles and
+message text. The latest valid checkpoint is selected for the actual path
+being generated. State folding, decision anchors, and keyword scans still
+read the original rows. The context estimate and off-turn workflows use
+the saved projection without triggering generation.
+
 ## Providers that cache only where asked
 
 llama.cpp, DeepSeek, OpenAI, and most routed open models reuse any matching
@@ -482,12 +507,13 @@ top-level automatic caching does, never matches in Orb: the trailing request
 differs on every call. Measured on Claude, that layout wrote the whole prompt on
 every call and read none of it.
 
-`backend/inference/prompt_cache.py` therefore marks three positions on every
-chat request:
+`backend/inference/prompt_cache.py` marks the following positions on eligible
+chat requests.
 
 | Anchor | TTL | Reused by |
 |---|---|---|
 | End of the system prompt | 1 h | Every call on the lane, including edited histories and batch lanes |
+| Last recap paragraph, when present | 1 h | The next incremental recap and the turns that read it |
 | Last message of the `CachedBase` prefix | 1 h | Every pass of the turn, and the next turn |
 | Final block | 5 min | The Editor extending the Writer's request, and its ReAct iterations |
 

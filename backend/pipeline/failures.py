@@ -234,6 +234,7 @@ _STEP_HEADLINES = {
     "feedback": "Feedback didn't finish.",
     "editor": "The Editor didn't finish.",
     "world_changes": "The World change check didn't finish.",
+    "rolling_summary": "The rolling summary couldn’t update. Using the existing history.",
     "sheet_updates": "The character sheet review didn't finish.",
 }
 

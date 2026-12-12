@@ -53,6 +53,7 @@ out requests across the whole app.
 | [Profiles](profiles.md) | Switch between named setups, each with its own switches, models, prompt layout, fragments, phrase bank, and global Worlds. |
 | [Super-regenerate](super-regenerate.md) | Ask for a substantially different version of a reply. |
 | [Magic Rewrite](magic-rewrite.md) | Rewrite a message using your instructions. |
+| [Rolling Summary](compress-history.md#rolling-summary) | Keep recent exchanges in full and summarize older ones automatically in the same chat. |
 | [Compress History](compress-history.md) | Summarize a conversation and continue in a new one. |
 | [Document Mode](document-mode.md) | Write and continue freeform text outside a character chat. |
 
