@@ -33,6 +33,7 @@ import { countWords } from "./text_segmentation.js";
 import {
   $,
   CHAT_AVATAR_ICON,
+  HOME_AVATAR_HTML,
   convUrl,
   esc,
   formatRelativeDate,
@@ -133,9 +134,7 @@ export function resetChatUI() {
   S.directorState = null;
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
-  setChatTitle("Select a character");
-  $("chat-avatar").textContent = CHAT_AVATAR_ICON;
-  $("chat-avatar").style.cursor = "";
+  paintHomeHeader();
   $("chat-input").disabled = true;
   $("send-btn").disabled = true;
   renderGroupCast();
@@ -302,8 +301,23 @@ document.addEventListener(
   { passive: true },
 );
 
+/** The header with no chat open: the app's mark and a prompt to pick a character, with no chat details to open. */
+function paintHomeHeader() {
+  setChatTitle("Select a character");
+  const title = $("chat-header-title");
+  title.disabled = true;
+  title.removeAttribute("title");
+  const av = $("chat-avatar");
+  av.innerHTML = HOME_AVATAR_HTML;
+  av.style.cursor = "";
+  av.classList.remove("avatar-halo");
+}
+
 /** Show *conv*'s title and avatar in the chat header, and mark its character in the sidebar. */
 function paintChatHeader(conv) {
+  const title = $("chat-header-title");
+  title.disabled = false;
+  title.title = "Show chat details";
   const prevCharId = S.activeCharId;
   if (conv?.kind === "group") S.activeCharId = null;
   else if (conv?.character_card_id) S.activeCharId = conv.character_card_id;
@@ -461,8 +475,7 @@ function closeDeletedConversation(id) {
     S.groupCast = null;
     S.pinnedSpeakerId = null;
     S.consumedSpeakerId = null;
-    setChatTitle("Select a character");
-    $("chat-avatar").textContent = CHAT_AVATAR_ICON;
+    paintHomeHeader();
     renderGroupCast();
   }
   renderMessages();
@@ -656,11 +669,11 @@ async function showRollingCompression() {
           data-wf-action="conversations:rollingToggle" data-wf-on="change"><span class="tog-slider"></span></label>
       </div>
       <div class="field setting-row">
-        <label for="rolling-threshold">Update near (estimated tokens)</label>
+        <label for="rolling-threshold" title="The length your model still handles well, often far below the context it advertises. Older exchanges are summarized when the prompt reaches it.">Effective context (estimated tokens)</label>
         <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
           value="${data.threshold ?? 12000}" ${data.threshold ? "" : "disabled"}>
       </div>
-      <p class="modal-subtitle">Orb summarizes older exchanges in batches, keeping roughly half the available space for recent messages. Updates use extra Writer calls. A long chat may need several on the first reply.</p>
+      <p class="modal-subtitle">Orb summarizes older exchanges in batches, keeping roughly half the available space for recent messages. Compression is handled by the Writer.</p>
       ${
         data.summary
           ? `

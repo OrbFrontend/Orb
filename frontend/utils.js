@@ -214,6 +214,7 @@ export function convActivity(c) {
 
 export const NO_AVATAR_ICON = "👤"; // character lists
 export const CHAT_AVATAR_ICON = "📜"; // active conversation header
+export const HOME_AVATAR_HTML = '<img src="/static/favicon.svg" alt="">'; // header with no chat open
 
 // *icon* is plain text: shown when there is no image, or when it fails to load.
 /** An avatar <img>, or its fallback icon without *src*. A *deferred* image holds its URL in data-src until its owner loads
