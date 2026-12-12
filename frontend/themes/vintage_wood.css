@@ -1,12 +1,11 @@
 /* Vintage Wood: the app is three stamped walnut boards on a dark desk, like woodshop signs. Each board carries one
-   inset rounded frame; headings are tracked serif capitals over a stamped star rule; anything chosen is a flat
-   light-wood fill with burnt ink. Flat: no shadows, gradients or bevels, and no rules between parts. Lora prose,
-   Playfair only for headlines. Static paint only. */
+   inset rounded frame; headings are tracked serif capitals; anything chosen is a flat light-wood fill with burnt ink.
+   Flat: no shadows, gradients or bevels, and no rules between parts. Lora prose, Playfair only for headlines.
+   Static paint only. */
 :root {
   --vw-desk:#171210; --vw-board:#30251f; --vw-card:#241d19; --vw-burn:#231b17; --vw-well:#1f1814;
   --vw-oak:#d9ae86; --vw-oak-hover:#e6bf99; --vw-ink:#2a170e; --vw-stamp:#d8b89c;
   --vw-frame:rgba(216,184,156,0.55);
-  --vw-rule:url("/static/themes/assets/vintage-wood-rule.svg");
 
   --bg-deep:#1f1814; --bg-primary:#30251f; --bg-surface:#241d19; --bg-elevated:#3b2f28; --bg-hover:#45372f;
   --border:#4a3b32; --border-light:#5d4b40;
@@ -61,8 +60,7 @@ body { background: var(--vw-desk) !important; }
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding: 16px 18px 10px !important; }
 .sidebar-header h1 { font-family: var(--font-display) !important; font-weight: 700 !important; font-size: var(--fs-5xl) !important;
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .16em !important; color: var(--vw-stamp) !important; }
-.sidebar-header-top { margin-bottom: 10px !important; padding-bottom: 20px;
-  background: var(--vw-rule) left bottom / 160px 14px no-repeat; }
+.sidebar-header-top { margin-bottom: 16px !important; }
 .sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
 .sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--vw-oak) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
@@ -84,16 +82,12 @@ body { background: var(--vw-desk) !important; }
 :is(.char-item, .group-chat-item, .doc-item).active :is(.char-item-name, .doc-item-name) { font-weight: 700 !important; }
 .lb-entry-item.active, .conv-history-item.active-conv { background: var(--accent-muted) !important; border: none !important; }
 
-/* ── Chat header: the sign's lettering over a star rule ── */
+/* ── Chat header: the sign's lettering ── */
 
 #chat-header, #doc-header { background: transparent !important; border: none !important; }
 #chat-header .chat-title, #doc-header .doc-title { font-family: var(--font-display) !important; font-size: var(--fs-3xl) !important;
   font-weight: 700 !important; line-height: 1.15 !important; text-transform: uppercase; letter-spacing: .14em;
   color: var(--vw-stamp) !important; }
-@media (min-width: 901px) {
-  #chat-header, #doc-header { padding: 12px 20px 22px !important;
-    background: var(--vw-rule) left 20px bottom 4px / 160px 14px no-repeat !important; }
-}
 #chat-header .chat-avatar { width: 40px; height: 40px; border: 1.5px solid var(--vw-stamp) !important; }
 
 /* ── Controls: flat burnt blocks; light wood is the main action and whatever is chosen ── */
@@ -207,8 +201,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   border-radius: 8px !important; outline: 5px solid var(--vw-board); outline-offset: 0; }
 .modal h2, .modal h3 { font-family: var(--font-display) !important; font-weight: 700 !important; color: var(--vw-stamp) !important; }
 .modal > h2 { font-size: var(--fs-3xl) !important; line-height: 1.2; text-transform: uppercase; letter-spacing: .14em;
-  border-bottom: none !important; padding-bottom: 20px !important;
-  background: var(--vw-rule) left bottom 2px / 160px 14px no-repeat; }
+  border-bottom: none !important; padding-bottom: 0 !important; }
 .conv-history-item { border-bottom: none !important; border-radius: 8px; }
 .conv-history-item + .conv-history-item { margin-top: 2px; }
 .toast { background: var(--vw-oak) !important; color: var(--vw-ink) !important; border: none !important;
