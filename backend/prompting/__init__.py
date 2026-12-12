@@ -1,6 +1,6 @@
 """Deterministic, provider-independent model-facing construction."""
 
-from .base import build_prefix, format_message_with_attachments, group_speaker_label, render_history
+from .base import build_prefix, format_message_with_attachments, group_speaker_label, recap_text, render_history, text_chars
 from .conversation import (
     CharContext,
     PassReasoning,

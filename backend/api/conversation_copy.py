@@ -10,6 +10,7 @@ import re
 from ..database import (
     add_conversation_log,
     add_message,
+    copy_rolling_compressions,
     copy_state_events,
     decision_evaluations_of,
     fork_conversation,
@@ -111,6 +112,8 @@ async def checkpoint_conversation(source_cid: str, new_title: str) -> Conversati
     # The path's state history, re-anchored through the same id map as the
     # decision anchors, so the copy keeps each value's history and source.
     await copy_state_events(source_cid, new_cid, id_map)
+    # The copy keeps the original's recaps, hand corrections included, instead of re-reading its whole history.
+    await copy_rolling_compressions(source_cid, new_cid, id_map)
 
     # Carry the director state verbatim so the first turn on the checkpoint starts from the same moods as the original.
     director = await get_director_state(source_cid)

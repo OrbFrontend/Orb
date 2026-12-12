@@ -8,7 +8,8 @@
 .chat-title { font-family: var(--font-prose); font-size: var(--font-prose-size); font-weight: 400;
   color: var(--text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .chat-header-title { background: none; border: none; padding: 0; min-width: 0; text-align: left; cursor: pointer; }
-.chat-header-title:hover { color: var(--text-primary); }
+.chat-header-title:enabled:hover { color: var(--text-primary); }
+.chat-header-title:disabled { cursor: default; }
 @media (max-width: 900px) { .chat-header-title { display: none; } }
 #chat-header .chat-actions { display: flex; gap: 6px; flex-shrink: 0; }
 .chat-title-btn { padding: 6px; background: none; border: none; color: var(--text-muted); flex-shrink: 0;

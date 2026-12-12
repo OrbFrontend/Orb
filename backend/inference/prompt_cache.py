@@ -13,6 +13,8 @@ import json
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ..core.llm_types import PrefixBoundary
+
 _LONG: dict[str, str] = {"type": "ephemeral", "ttl": "1h"}
 _SHORT: dict[str, str] = {"type": "ephemeral"}
 
@@ -35,7 +37,7 @@ def _last_text(message: Mapping[str, Any]) -> int | None:
 
 
 def mark_cache_breakpoints(messages: Sequence[Mapping[str, Any]], prefix_len: int | None) -> list[Mapping[str, Any]]:
-    """Return *messages* with cache breakpoints at the system, base, and tail ends.
+    """Mark the system, optional internal prefix boundary, base and tail ends.
 
     *prefix_len* is how many leading messages every call on this base shares; ``None`` leaves only the system and tail anchors.
     Each anchor walks back to the nearest message with text, never past the previous anchor, and TTLs only shorten from one
@@ -46,8 +48,13 @@ def mark_cache_breakpoints(messages: Sequence[Mapping[str, Any]], prefix_len: in
     system_end = 0
     while system_end < len(out) and out[system_end].get("role") == "system":
         system_end += 1
+    base = min(prefix_len or 0, len(out))
+    # A fourth anchor lets the next roll find the older recap even when many raw messages follow it.
+    boundary = next(
+        (i + 1 for i in range(base - 1, system_end - 1, -1) if isinstance(out[i].get("content"), PrefixBoundary)), 0
+    )
     floor = 0
-    for end, control in ((system_end, _LONG), (min(prefix_len or 0, len(out)), _LONG), (len(out), _SHORT)):
+    for end, control in ((system_end, _LONG), (boundary, _LONG), (base, _LONG), (len(out), _SHORT)):
         for index in range(end - 1, floor - 1, -1):
             part = _last_text(out[index])
             if part is None:

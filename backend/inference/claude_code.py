@@ -13,7 +13,7 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any
 
-from ..core.llm_types import CompletionEvent, CompletionMessage, ToolCall
+from ..core.llm_types import CompletionEvent, CompletionMessage, PrefixBoundary, ToolCall
 from .client import AbortToken, LLMClient
 
 ENDPOINT = "claude-code://local"
@@ -155,6 +155,10 @@ def _transcript(messages: Sequence[Mapping[str, Any]], cache_prefix_len: int | N
     blocks: list[dict[str, Any]] = [{"type": "text", "text": text} for text in texts[:base]]
     if blocks:
         blocks[-1]["cache_control"] = {"type": "ephemeral", "ttl": _BASE_CACHE_TTL}
+        for i in range(base - 1, -1, -1):
+            if isinstance(turns[i]["content"], PrefixBoundary):
+                blocks[i]["cache_control"] = {"type": "ephemeral", "ttl": _BASE_CACHE_TTL}
+                break
     blocks.append({"type": "text", "text": "".join(texts[base:]) + "]"})
     return "\n\n".join(system), blocks
 

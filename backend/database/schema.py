@@ -99,7 +99,8 @@ CREATE TABLE IF NOT EXISTS conversations (
     -- no write here and only forks carry a value. ON DELETE SET NULL is the
     -- floor, not the plan -- delete_conversation() promotes a surviving child
     -- to root first, so a family outlives the conversation it started as.
-    group_root_id TEXT DEFAULT NULL REFERENCES conversations(id) ON DELETE SET NULL
+    group_root_id TEXT DEFAULT NULL REFERENCES conversations(id) ON DELETE SET NULL,
+    compression_threshold INTEGER DEFAULT NULL
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversations_group_root ON conversations(group_root_id);
@@ -516,6 +517,17 @@ CREATE TABLE IF NOT EXISTS reply_prompts (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reply_prompts_message ON reply_prompts(message_id);
+
+CREATE TABLE IF NOT EXISTS rolling_compressions (
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    covered INTEGER NOT NULL CHECK (covered > 0),
+    source_hash TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    PRIMARY KEY (conversation_id, message_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_rolling_compressions_message ON rolling_compressions(message_id);
 
 CREATE TABLE IF NOT EXISTS dataset_meta (
     id INTEGER PRIMARY KEY CHECK (id = 1),
