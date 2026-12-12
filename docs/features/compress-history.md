@@ -8,9 +8,8 @@ readable and editable, and swiping still works. Turn it off to send the full
 history again. Orb keeps the saved recap for later.
 
 Set **Effective context** to the length your model still handles well.
-Many models advertise a far larger context than they can use: a model
-sold on 1M tokens may lose track of the story at 16,000. The suggested
-value is **12,000 estimated tokens**. Orb checks the text of the shared
+Many models advertise a far larger context than they can use. The suggested
+value is **20,000 estimated tokens**. Orb checks the text of the shared
 prompt, recap, recent exchanges and incoming message before generation.
 The estimate leaves out tools, images, instructions specific to a pass and
 the reply, so the request the model reads can run somewhat larger.

@@ -671,7 +671,7 @@ async function showRollingCompression() {
       <div class="field setting-row">
         <label for="rolling-threshold" title="The length your model still handles well, often far below the context it advertises. Older exchanges are summarized when the prompt reaches it.">Effective context (estimated tokens)</label>
         <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
-          value="${data.threshold ?? 12000}" ${data.threshold ? "" : "disabled"}>
+          value="${data.threshold ?? 20000}" ${data.threshold ? "" : "disabled"}>
       </div>
       <p class="modal-subtitle">Orb summarizes older exchanges in batches, keeping roughly half the available space for recent messages. Compression is handled by the Writer.</p>
       ${
