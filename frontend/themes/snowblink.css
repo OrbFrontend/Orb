@@ -1,37 +1,36 @@
-/* Dark Frost: Frost at night. A flat deep slate ground with borderless tiles a step lighter that separate by tone
-   and subtle shadows alone, near-square corners and pale ink. No accent colour: state shows through ink weight and
-   grey fills; raised means lighter here, and the primary fill is pale ink on dark text. Hue is kept only for
-   dialogue (steel blue) and destructive controls (red). No borders, lit edges or gradients: text fields are sunk
-   wells that show an edge only on hover and focus, and the base theme's accent edge stripes are cleared. Static
-   paint only, so scrolling and streaming cost the same as in a flat theme. */
+/* Snowblink: a cool operations console. A flat pale slate-blue ground with borderless near-white tiles that separate by
+   tone and subtle shadows alone, near-square corners and slate ink. No accent colour: state shows through ink
+   weight and grey fills. Hue is kept only for dialogue (steel blue) and destructive controls (red). No borders,
+   lit edges or gradients: text fields are sunk wells that show an edge only on hover and focus, and the base
+   theme's accent edge stripes are cleared. Static paint only, so scrolling and streaming cost the same as in a
+   flat theme. */
 :root {
-  --ink:#eef2f6; --ink-fill:#dfe5ec; --ink-fill-hover:#f4f7fa; --on-ink-fill:#141922;
-  --wash:#232a34; --card:#1b212a; --well:#12171e;
-  --edge-hover:#3a4451; --edge-focus:#6b7888;
-  --tile:0 2px 4px rgba(0,0,0,0.3), 0 6px 18px rgba(0,0,0,0.3);
-  --tile-sm:0 1px 2px rgba(0,0,0,0.35), 0 2px 6px rgba(0,0,0,0.25);
-  --tile-high:0 16px 40px rgba(0,0,0,0.55), 0 3px 8px rgba(0,0,0,0.4);
-  --focus-ring:0 0 0 3px rgba(200,215,235,0.12);
+  --ink:#1c2431; --ink-2:#2b3646; --wash:#e3e8ef; --card:#fbfcfd; --well:#ebeff3;
+  --edge-hover:#c4ccd6; --edge-focus:#8d98a6;
+  --tile:0 1px 3px rgba(22,32,48,0.06), 0 4px 14px rgba(22,32,48,0.05);
+  --tile-sm:0 1px 2px rgba(22,32,48,0.10), 0 1px 4px rgba(22,32,48,0.05);
+  --tile-high:0 12px 32px rgba(22,32,48,0.16), 0 2px 6px rgba(22,32,48,0.08);
+  --focus-ring:0 0 0 3px rgba(28,36,49,0.10);
 
-  --bg-deep:#0f1319; --bg-primary:#161b23; --bg-surface:#1a2029; --bg-elevated:#1f2630; --bg-hover:#242c37;
-  --border:#232a34; --border-light:#3a4451;
-  --text-primary:#e3e8ef; --text-secondary:#b4bfcc; --text-muted:#8794a4;
-  --accent:#c9d1db; --accent-dim:#9aa6b4; --accent-glow:rgba(200,215,235,0.06); --accent-muted:rgba(200,215,235,0.1);
-  --on-accent:#141922; --red:#f07a8b; --warning:#b4bfcc;
+  --bg-deep:#e4e9ef; --bg-primary:#f4f6f9; --bg-surface:#f8fafc; --bg-elevated:#ffffff; --bg-hover:#e9edf2;
+  --border:#e1e6ec; --border-light:#c4ccd6;
+  --text-primary:#1c2431; --text-secondary:#3e4959; --text-muted:#5c6878;
+  --accent:#2b3646; --accent-dim:#3e4959; --accent-glow:rgba(28,36,49,0.06); --accent-muted:rgba(28,36,49,0.1);
+  --on-accent:#ffffff; --red:#b3364a; --warning:#3e4959;
 
   --font-prose:'Inter','Segoe UI',Roboto,'Helvetica Neue',system-ui,sans-serif;
   --font-ui:'Inter','Segoe UI',Roboto,'Helvetica Neue',system-ui,sans-serif;
   --font-mono:'SF Mono','DejaVu Sans Mono',Menlo,Consolas,'Liberation Mono',monospace; --radius:2px; --font-prose-size:15px;
   --sidebar-width:300px; --inspector-width:340px;
 
-  --scrollbar-width:thin; --scrollbar-thumb:#3a4451; --scrollbar-track:transparent;
+  --scrollbar-width:thin; --scrollbar-thumb:#c4ccd6; --scrollbar-track:transparent;
 
   /* Lanes are the one place hue stays: they must tell four passes apart. Kept faint so they read as grey tints. */
-  --frag-lane-offset:45; --frag-lane-alpha:0.14;
+  --frag-lane-offset:45; --frag-lane-alpha:0.12;
 
-  --mobile-overlay-color:rgba(4,6,10,0.55) !important;
-  --mobile-panel-shadow-left:10px 0 28px rgba(0,0,0,0.5) !important;
-  --mobile-panel-shadow-right:-10px 0 28px rgba(0,0,0,0.5) !important;
+  --mobile-overlay-color:rgba(28,36,49,0.32) !important;
+  --mobile-panel-shadow-left:10px 0 28px rgba(22,32,48,0.18) !important;
+  --mobile-panel-shadow-right:-10px 0 28px rgba(22,32,48,0.18) !important;
 }
 
 body { background: var(--bg-deep) !important; }
@@ -69,36 +68,35 @@ body { background: var(--bg-deep) !important; }
 .sidebar-section-header { text-transform: none !important; letter-spacing: 0 !important; font-size: var(--fs-sm) !important;
   color: var(--text-muted) !important; font-weight: 500 !important; }
 .sidebar-section-header:hover { color: var(--ink) !important; }
-.sidebar-section-header.stuck { box-shadow: 0 8px 12px -6px rgba(0,0,0,0.55) !important; }
+.sidebar-section-header.stuck { box-shadow: 0 6px 10px -6px rgba(22,32,48,0.14) !important; }
 .char-item, .group-chat-item, .doc-item, .world-item, .lb-entry-item { border: none !important; }
 .char-item:hover, .group-chat-item:hover, .doc-item:hover, .world-item:hover, .lb-entry-item:hover {
   background: var(--bg-hover) !important; }
 .char-item.active, .group-chat-item.active, .doc-item.active, .world-item.active, .lb-entry-item.active {
-  background: #29313c !important; }
+  background: var(--wash) !important; }
 
 #chat-header, #doc-header { background: var(--bg-surface) !important; border: none !important; }
 #chat-header .chat-title, #doc-header .doc-title { color: var(--ink) !important; font-weight: 600 !important; }
 
-/* ── Controls: flat tiles a step lighter, on a small shadow ── */
+/* ── Controls: flat white tiles on a small shadow ── */
 
 .btn { background: var(--bg-elevated) !important; border: none !important; color: var(--ink) !important;
   font-weight: 500; box-shadow: var(--tile-sm) !important;
   transition: background .12s, color .12s !important; }
-.btn:not(:disabled):hover { background: #29313c !important; }
-.btn-accent, .ui-send { background: var(--ink-fill) !important; border: none !important;
-  color: var(--on-ink-fill) !important; font-weight: 600 !important; }
-.btn-accent:not(:disabled):hover, .ui-send:not(:disabled):hover {
-  background: var(--ink-fill-hover) !important; color: var(--on-ink-fill) !important; }
-/* A toggled button (the open side panel) is a flat lit fill with no shadow: raised dark means off, flat lit grey
+.btn:not(:disabled):hover { background: #f2f5f8 !important; }
+.btn-accent, .ui-send { background: var(--ink) !important; border: none !important;
+  color: #ffffff !important; font-weight: 600 !important; }
+.btn-accent:not(:disabled):hover, .ui-send:not(:disabled):hover { background: var(--ink-2) !important; color: #ffffff !important; }
+/* A toggled button (the open side panel) is a flat grey fill with no shadow: raised white means off, flat grey
    means on. */
-.btn-active { background: #36404c !important; color: var(--ink) !important; font-weight: 600; box-shadow: none !important; }
-.btn-active:not(:disabled):hover { background: #3e4957 !important; }
+.btn-active { background: #dae0e8 !important; color: var(--ink) !important; font-weight: 600; box-shadow: none !important; }
+.btn-active:not(:disabled):hover { background: #d1d8e1 !important; }
 .btn-danger, .ui-stop { background: var(--bg-elevated) !important; border: none !important; color: var(--red) !important; }
-.btn-danger:not(:disabled):hover, .ui-stop:hover { background: #29313c !important; }
+.btn-danger:not(:disabled):hover, .ui-stop:hover { background: var(--wash) !important; }
 #burger-btn, .ui-sidebar-toggle {
   background: var(--bg-elevated) !important; border: none !important; color: var(--ink) !important;
   box-shadow: var(--tile-sm) !important; }
-#burger-btn:hover { background: #29313c !important; }
+#burger-btn:hover { background: #f2f5f8 !important; }
 
 /* Text fields are sunk wells: no edge until hover, a firm edge and ring on focus. */
 input[type="text"], input[type="number"], input[type="password"], input[type="search"], input[type="email"],
@@ -115,19 +113,18 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   border: none !important; box-shadow: none !important; }
 .image-gen-edit[readonly] { background: transparent !important; border-color: transparent !important;
   box-shadow: none !important; color: inherit !important; }
-::placeholder { color: #6b7888 !important; }
+::placeholder { color: #8591a0 !important; }
 
 .ui-popover { background: var(--bg-elevated) !important; border: none !important; box-shadow: var(--tile-high) !important; }
-.cb-option.active, .cb-option:hover, .burger-menu-item:hover { background: var(--bg-hover) !important;
+.cb-option.active, .cb-option:hover, .burger-menu-item:hover { background: var(--wash) !important;
   color: var(--ink) !important; }
 
-.tog-slider { background: #3a4451 !important; border: 1px solid transparent !important; }
-.tog-slider:before { background: #c9d1db !important; box-shadow: 0 1px 2px rgba(0,0,0,0.4) !important; }
-.tog input:checked + .tog-slider { background: var(--ink-fill) !important; }
-.tog input:checked + .tog-slider:before { background: var(--on-ink-fill) !important; }
+.tog-slider { background: #d3dae3 !important; border: 1px solid transparent !important; }
+.tog-slider:before { background: #ffffff !important; box-shadow: 0 1px 2px rgba(22,32,48,0.25) !important; }
+.tog input:checked + .tog-slider { background: var(--ink) !important; }
 
-/* Tabs are one segmented track: a recessed dark rail, plain labels, and the selected segment raised. */
-.tabs, .tab-row, .lb-tabs { gap: 2px !important; padding: 2px !important; background: var(--well) !important;
+/* Tabs are one segmented track: a recessed grey rail, plain labels, and the selected segment raised. */
+.tabs, .tab-row, .lb-tabs { gap: 2px !important; padding: 2px !important; background: var(--wash) !important;
   border: none !important; border-radius: var(--radius); }
 .tabs, .lb-tabs { width: fit-content; align-self: flex-start; }
 .lb-tabs { margin: 6px 10px 0; }
@@ -136,8 +133,8 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   color: var(--text-secondary) !important; font-weight: 500 !important; text-transform: none !important;
   letter-spacing: 0 !important; transition: background .12s, color .12s !important; }
 .tab:not(.active):hover, .tab-button:not(.tab-button-active):hover, .lb-tab:not(.active):hover {
-  background: rgba(255,255,255,0.04) !important; color: var(--ink) !important; }
-.tab.active, .tab-button.tab-button-active, .lb-tab.active { background: #2a323d !important;
+  background: rgba(255,255,255,0.5) !important; color: var(--ink) !important; }
+.tab.active, .tab-button.tab-button-active, .lb-tab.active { background: var(--card) !important;
   color: var(--ink) !important; font-weight: 600 !important; box-shadow: var(--tile-sm) !important; }
 
 .ui-avatar { border: none !important; background: var(--bg-elevated) !important; }
@@ -147,19 +144,19 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .message .msg-role { color: var(--text-muted) !important; font-weight: 600 !important; letter-spacing: .04em !important; }
 .message.user .msg-role, .message.scene-intro .msg-role { color: var(--text-muted) !important; }
 
-.message .msg-body { background: var(--card) !important; color: var(--text-primary); border: none !important;
+.message .msg-body { background: var(--card) !important; color: var(--ink); border: none !important;
   box-shadow: var(--tile) !important; }
-.message.user .msg-body { background: #222a35 !important; box-shadow: var(--tile-sm) !important; }
+.message.user .msg-body { background: #eef1f5 !important; box-shadow: var(--tile-sm) !important; }
 .message.user .msg-edit-area textarea { background: var(--well) !important; }
-/* Asides are a near-neutral step dimmer than narration; dialogue alone is saturated, in a hue the theme already uses. All three stay apart under protan, deutan and tritan vision. */
-.message .msg-body .quoted { color: #7fb2f0 !important; }
-.message .msg-body em { color: #9aa4b2 !important; }
+/* Asides are a near-neutral step lighter than narration; dialogue alone is saturated, in a hue the theme already uses. All three stay apart under protan, deutan and tritan vision. */
+.message .msg-body .quoted { color: #1f5fa8 !important; }
+.message .msg-body em { color: #5c6474 !important; }
 .message .msg-body .quoted em { color: inherit !important; }
 .message .msg-body pre, .message .msg-body code.inline-code, .message .msg-body .code-block-btn {
   background: var(--well) !important; border: none !important; }
 .message .msg-body blockquote { border-left: none !important; padding-left: 1.4em !important;
   color: var(--text-secondary); }
-.message .msg-inspect { border: none !important; background: var(--well) !important; }
+.message .msg-inspect { border: none !important; background: var(--bg-surface) !important; }
 .msg-toolbar, .swipe-counter, .swipe-nav, .empty-state, .slop-chip { color: var(--text-muted) !important; }
 .msg-toolbar button, .swipe-nav button { color: inherit !important; }
 .msg-toolbar button:hover, .swipe-nav button:hover { color: var(--ink) !important; background: var(--wash) !important; }
@@ -176,7 +173,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 
 /* ── Overlays ── */
 
-.modal-overlay { background: rgba(4,6,10,0.6) !important; }
+.modal-overlay { background: rgba(28,36,49,0.32) !important; }
 .modal, .modal-crop { background: var(--bg-surface) !important; border: none !important; box-shadow: var(--tile-high) !important; }
 .modal h2, .modal h3 { color: var(--ink) !important; font-family: var(--font-ui) !important; font-weight: 600 !important;
   border-bottom: none !important; }
@@ -185,9 +182,9 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   box-shadow: var(--tile-high) !important; }
 .turn-error { background: var(--bg-elevated) !important; border: none !important; box-shadow: var(--tile) !important; }
 .field-warning { color: var(--warning) !important; }
-/* Off cards sit flat in the pane; switching one on raises it to a lighter tile. */
+/* Off cards sit flat in the pane; switching one on raises it to a white tile. */
 .tool-card, .stat-card, .wc-card { border: none !important; }
-.tool-card { background: #131820 !important; }
+.tool-card { background: var(--wash) !important; }
 .tool-card.tool-on { background: var(--bg-elevated) !important; box-shadow: var(--tile-sm) !important; }
 .stat-card { background: var(--card) !important; box-shadow: var(--tile) !important; }
 .stat-card-favorite { background: var(--bg-elevated) !important; }
@@ -202,17 +199,17 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   border-left: none !important; }
 
 #doc-editor-scroll { background: transparent !important; }
-#doc-page { background: var(--card) !important; border: none !important; box-shadow: var(--tile) !important; }
-.doc-mode-toggle, .doc-probs-toggle { border: none !important; background: var(--well); }
+#doc-page { background: var(--bg-elevated) !important; border: none !important; box-shadow: var(--tile) !important; }
+.doc-mode-toggle, .doc-probs-toggle { border: none !important; background: var(--wash); }
 .doc-mode-opt + .doc-mode-opt { border-left: none !important; }
-.doc-mode-opt.active, .doc-probs-toggle.active { background: #2a323d !important; color: var(--ink) !important;
+.doc-mode-opt.active, .doc-probs-toggle.active { background: var(--card) !important; color: var(--ink) !important;
   box-shadow: var(--tile-sm) !important; }
 #doc-help pre { background: var(--well) !important; border: none !important; }
 
-::selection { background: rgba(200,215,235,0.24); color: var(--ink); }
+::selection { background: rgba(28,36,49,0.16); color: var(--ink); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #3a4451; border-radius: 0; }
-::-webkit-scrollbar-thumb:hover { background: #4a5563; }
+::-webkit-scrollbar-thumb { background: #c4ccd6; border-radius: 0; }
+::-webkit-scrollbar-thumb:hover { background: #a7b2bf; }
 textarea { appearance: none; -webkit-appearance: none; }
 textarea::-webkit-resizer { background: transparent; }
