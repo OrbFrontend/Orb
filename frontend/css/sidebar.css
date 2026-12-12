@@ -22,7 +22,7 @@
 .theme-select:focus { border-color: var(--accent-dim); outline: none; }
 .sidebar-section { border-bottom: 1px solid var(--border); }
 .sidebar-section-header { position: sticky; top: 0; z-index: 2; display: flex; align-items: center;
-  width: 100%; border: 0; text-align: left; font-family: inherit;
+  width: 100%; border: 0; text-align: left; font-family: inherit; gap: 8px;
   justify-content: space-between; padding: 10px 16px; background: var(--bg-primary); cursor: pointer; font-size: var(--fs-xs);
   font-weight: 500; text-transform: uppercase; letter-spacing: .8px; color: var(--text-secondary);
   -webkit-user-select: none; user-select: none; }
@@ -30,16 +30,20 @@
 .sidebar-section-header:hover { color: var(--text-primary); }
 .sidebar-section-header:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .sidebar-section-header .arrow { --ui-icon-size: 11px; --ui-icon-stroke: 3; transition: transform .2s;
-  display: inline-flex; align-items: center; }
+  display: inline-flex; align-items: center; flex-shrink: 0; }
 .sidebar-section-header .arrow.collapsed { transform: rotate(-90deg); }
+/* A count or state pill at the end of a section name's row, beside its chevron. The negative
+   margins keep it from making its row taller than the rest. */
+.sidebar-badge { margin: -2px 0 -2px auto; flex-shrink: 0; padding: 1px 6px; border-radius: 8px; font-size: var(--fs-xs);
+  font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--accent);
+  background: var(--accent-muted, color-mix(in srgb, var(--accent) 18%, transparent)); }
+.sidebar-badge.missing { color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
 .sidebar-section-body { padding: 0 8px 12px; overflow: hidden; }
 /* A lane's rows reach its edges, so their content lines up with rows outside lanes. */
 .frag-lane > .fragment-item { margin-inline: -8px; }
 #endpoints-label { display: flex; min-width: 0; white-space: nowrap; }
 .endpoints-label-head { overflow: hidden; text-overflow: ellipsis; }
 .endpoints-label-tail { flex-shrink: 0; }
-.sidebar-section-header:has(#endpoints-label) { gap: 8px; }
-.sidebar-section-header:has(#endpoints-label) .arrow { flex-shrink: 0; }
 #endpoints-section { padding-top: 6px; }
 .claude-code-setup { margin: 10px 0 12px; }
 .claude-code-setup-action { display: flex; flex-direction: column; gap: 8px; }

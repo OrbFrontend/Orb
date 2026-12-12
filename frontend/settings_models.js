@@ -121,6 +121,7 @@ async function toggleAgentSameAsWriter(checked) {
     _fillEndpointFields(AGENT_CTX);
   }
   updateAgentModelWarning();
+  updateEndpointsLabel();
 }
 
 export function renderEndpoints() {
@@ -542,11 +543,28 @@ function updateReasoningEffortFields() {
   }
 }
 
+function _laneModel(ctx) {
+  const input = document.querySelector(`[data-key="${ctx.modelField}"]`);
+  return (input ? input.value : S.settings[ctx.modelField] || "").trim();
+}
+
+// The section name is the Writer's model; the badge beside it says the Agent runs on one of its own. Turns fail while
+// that lane has no endpoint or model, so the badge says so rather than counting a model that is not there.
+function _updateAgentBadge(writerModel) {
+  const badge = document.getElementById("endpoints-agent-badge");
+  if (!badge) return;
+  badge.hidden = S.agentSameAsWriter;
+  const agentModel = S.agentEndpointId ? _laneModel(AGENT_CTX) : "";
+  badge.textContent = agentModel ? "+1" : "No agent";
+  badge.classList.toggle("missing", !agentModel);
+  badge.title = `Writer: ${writerModel || "not set"}\nAgent: ${agentModel || "not set"}`;
+}
+
 function updateEndpointsLabel() {
   const el = document.getElementById("endpoints-label");
   if (!el) return;
-  const input = document.querySelector('[data-key="model_name"]');
-  const model = (input ? input.value : S.settings.model_name || "").trim();
+  const model = _laneModel(WRITER_CTX);
+  _updateAgentBadge(model);
   if (!model || model.toLowerCase() === "default") {
     el.textContent = "Endpoints";
     el.title = "";

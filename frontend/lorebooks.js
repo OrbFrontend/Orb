@@ -168,7 +168,7 @@ export function renderWorldsSidebar() {
   if (countEl) {
     const activeCount = _worlds.filter(_isWorldEnabled).length;
     countEl.textContent = activeCount;
-    countEl.style.display = activeCount > 0 ? "" : "none";
+    countEl.hidden = activeCount === 0;
   }
 
   const searchWrap = $("worlds-search-wrap");

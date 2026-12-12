@@ -72,6 +72,8 @@ body { background: var(--vw-desk) !important; }
   font-size: var(--fs-sm) !important; font-weight: 700 !important; letter-spacing: .18em !important;
   color: var(--text-secondary) !important; padding-block: 9px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--vw-stamp) !important; }
+/* The display face's old-style figures draw a 1 like a small capital I. */
+.sidebar-badge { font-family: var(--font-ui); }
 .sidebar-section .ep-group, .sidebar-portrait-head, .sidebar-portrait-title { border: none !important; }
 
 .char-item, .group-chat-item, .doc-item, .world-item, .lb-entry-item { border: none !important; border-radius: 8px !important; }

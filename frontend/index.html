@@ -30,7 +30,7 @@
     </div>
     <div class="sidebar-scroll">
       <div class="sidebar-section chat-only">
-        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="worlds-section" data-wf-action="sidebar:toggleSection">Worlds<span id="worlds-active-count" style="display:none;margin-left:6px;font-size:var(--fs-xs);font-weight:600;color:var(--accent);background:var(--accent-muted,color-mix(in srgb,var(--accent) 18%,transparent));padding:1px 6px;border-radius:8px;"></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="worlds-section" data-wf-action="sidebar:toggleSection">Worlds <span id="worlds-active-count" class="sidebar-badge" hidden></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
         <div class="sidebar-section-body collapsed" id="worlds-section">
           <div class="btn-row" style="margin-bottom:8px;gap:8px">
             <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="lorebook:create">+ Create</button>
@@ -93,7 +93,7 @@
         </div>
       </div>
       <div class="sidebar-section">
-        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="endpoints-section" data-wf-action="sidebar:toggleSection"><span id="endpoints-label">Endpoints</span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="endpoints-section" data-wf-action="sidebar:toggleSection"><span id="endpoints-label">Endpoints</span> <span id="endpoints-agent-badge" class="sidebar-badge ep-chat-only" hidden></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
         <div class="sidebar-section-body collapsed" id="endpoints-section"><div id="endpoints-form"></div></div>
       </div>
       <div class="sidebar-section chat-only">

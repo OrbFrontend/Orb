@@ -1,5 +1,5 @@
-/* Ocean Depths: the app is a sunlit reef seen from below. Light breaks on the surface above the header and falls in
-   soft shafts; far below, the reef is only colour: out-of-focus pools of coral, violet, blue and gold. Panels are tinted
+/* Ocean Depths: the app is a sunlit reef seen from below. Warm light fades down from the surface above the
+   header; far below, the reef is only colour: out-of-focus pools of coral, violet, blue and gold. Panels are tinted
    water over it: no borders, shadows, or gradients on surfaces. Bubble shapes throughout; your messages rise as air
    bubbles. One bioluminescent aqua, coral for speech, Crimson italic headlines, Fira Code instrument labels. No accent
    edge stripes. Static paint: no backdrop or other filters, fixed or content-scrolled backgrounds, or glows on chat
@@ -38,11 +38,9 @@
   --text-primary:var(--od-ink); --text-secondary:var(--od-ink); --text-muted:#0d4a52; --accent:var(--od-ink);
   --accent-dim:var(--od-ink); --red:var(--od-ink); }
 
-/* ── The water: sunlight on the surface, shafts fading by mid-depth, the reef on the floor of the chat ── */
+/* ── The water: warm light from the surface fading by mid-depth, the reef on the floor of the chat ── */
 
 body { background:
-    url("/static/themes/assets/ocean-depths-surface.svg") 0 0 / 520px 130px repeat-x,
-    url("/static/themes/assets/ocean-depths-rays.svg") 0 0 / 100% 100% no-repeat,
     radial-gradient(70% 45% at 50% -8%, rgba(255,214,150,0.16), rgba(255,214,150,0) 70%),
     radial-gradient(40% 38% at 4% 106%, rgba(255,128,72,0.3), rgba(255,128,72,0) 72%),
     radial-gradient(34% 34% at 30% 110%, rgba(146,96,240,0.3), rgba(146,96,240,0) 72%),
