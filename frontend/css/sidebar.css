@@ -207,6 +207,12 @@
 .frag-skip-badge { color: var(--warning, #c8a84b); border-color: currentColor; }
 .frag-toggle-wrapper { display: flex; align-items: center; margin-left: 8px; flex-shrink: 0; position: relative;
   z-index: 1; }
+/* A click that lands just off the switch means the switch, not the row's editor: an invisible extension of its label
+   reaches the row's top, bottom and right edges and a little way left, without drawing the switch any bigger. */
+.fragment-item .frag-toggle-wrapper .tog::after { content: ""; position: absolute; inset: -8px -8px -8px -16px;
+  cursor: pointer; }
+/* The role icon sits right beside the switch here, so stop at the gap to leave the icon its tooltip. */
+.pl-block .frag-toggle-wrapper .tog::after { left: -8px; }
 #sidebar-collapse-btn, .sidebar-expand-btn { --ui-icon-size: 14px; display: none; padding: 4px; background: none;
   border: none; border-radius: var(--radius); color: var(--text-muted); cursor: pointer; transition: color .15s; }
 :is(#sidebar-collapse-btn, .sidebar-expand-btn):hover { color: var(--text-primary); }
