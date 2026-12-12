@@ -13,7 +13,7 @@ import { CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON } from "./icons.js";
 import { renderInteractiveFragments, renderMoodFragments } from "./library_fragments.js";
 import { chatHeaderAvatarHtml, refreshCharacters, renderCharacters } from "./library_sidebar.js";
 import { reflectConversationWorldActivation, renderWorldsSidebar } from "./lorebooks.js";
-import { closeModal, setModalDismiss, showConfirmModal, showModal } from "./modal.js";
+import { closeModal, setModalDismiss, showConfirmModal, showModal, switchTab } from "./modal.js";
 import { begin, beginStream, finish, ownsView, runningFor, settle, streamEvents } from "./operations.js";
 import { updateUserBtn } from "./settings_personas.js";
 import { unescapeSSE } from "./sse.js";
@@ -651,47 +651,91 @@ function rerollMacros() {
   );
 }
 
-async function showRollingCompression() {
+// Most people settle on one way to shorten a chat, so a chat without Rolling Compression reopens on the tab last chosen.
+const LS_STORY_TAB = "orb-story-so-far-tab";
+
+/**
+ * Story So Far: one dialog for both ways of shortening a long chat, each in its own tab with its own actions. Rolling
+ * Compression is a setting of this conversation; Compress History is a one-off that continues in a new one. It opens on
+ * the tab asked for, else Rolling Compression while it is on here, else the tab last chosen, else Compress History.
+ */
+async function showStorySoFar(tab = null) {
   const cid = S.activeConvId;
   const token = S.conversationViewToken;
   if (!cid) return toast("Open a conversation first", true);
   if (turnActive()) return toast("Wait for the reply to finish", true);
+  let data;
   try {
-    const data = await api.get(`/conversations/${cid}/rolling-compression`);
-    if (!ownsView(token, cid) || turnActive()) return;
-    const recent = data.message_count - data.covered;
-    showModal(`
-      <h2>Rolling Compression</h2>
-      <p class="modal-subtitle">The Writer summarizes older exchanges in batches once the prompt reaches the effective context, keeping about half the space for recent messages. Your messages are never changed.</p>
-      <div class="field setting-row">
-        <label for="rolling-enabled">Use in this conversation</label>
-        <label class="tog"><input type="checkbox" id="rolling-enabled" ${data.threshold ? "checked" : ""}
-          data-wf-action="conversations:rollingToggle" data-wf-on="change"><span class="tog-slider"></span></label>
-      </div>
-      <div class="field setting-row">
-        <label for="rolling-threshold" title="The length your model still handles well, often far below the context it advertises. Older exchanges are summarized when the prompt reaches it.">Effective context (estimated tokens)</label>
-        <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
-          value="${data.threshold ?? 20000}" ${data.threshold ? "" : "disabled"}>
-      </div>
-      <p class="modal-subtitle">Includes the system prompt, card, persona, recap and messages.</p>
-      ${
-        data.summary
-          ? `
-        <div class="field">
-          <label for="rolling-text">Story so far · messages 1–${data.covered}</label>
-          <textarea id="rolling-text" class="modal-textarea-lg" spellcheck="false">${esc(data.summary)}</textarea>
-          <p class="modal-hint">${plural(recent, "recent message")} kept in full. Edits carry into the next recap. Turning this off restores full history and keeps the recap for later.</p>
-        </div>`
-          : `<p class="modal-hint">The first recap will appear here when the chat reaches the threshold. You can edit it at any time.</p>`
-      }
-      <div class="modal-actions">
-        <button class="btn" data-wf-action="modal:close">Cancel</button>
-        <button class="btn btn-accent" id="rolling-save" data-wf-action="conversations:rollingSave">Save</button>
-      </div>`);
-    $("rolling-save").snapshot = { cid, token, data };
+    data = await api.get(`/conversations/${cid}/rolling-compression`);
   } catch (e) {
     if (ownsView(token, cid)) toast(e.message, true);
+    return;
   }
+  if (!ownsView(token, cid) || turnActive()) return;
+  const compress = prepareCompression();
+  const remembered = localStorage.getItem(LS_STORY_TAB);
+  const open =
+    tab || (data.threshold && "rolling") || (["rolling", "compress"].includes(remembered) && remembered) || "compress";
+  const tabHtml = (name, label) =>
+    `<div class="tab${name === open ? " active" : ""}" role="tab" tabindex="0" aria-selected="${name === open}" data-story-tab="${name}">${label}</div>`;
+  const paneHtml = (name, html) =>
+    `<div class="tab-content${name === open ? " active" : ""}" id="story-${name}" role="tabpanel">${html}</div>`;
+  showModal(`
+    <h2 class="modal-title-flush">Story So Far</h2>
+    <div class="tabs" role="tablist">
+      ${tabHtml("rolling", "Rolling Compression")}
+      ${tabHtml("compress", "Compress History")}
+    </div>
+    ${paneHtml("rolling", rollingPaneHtml(data))}
+    ${paneHtml("compress", compress.html)}`);
+  $("rolling-save").snapshot = { cid, token, data };
+  setModalDismiss(cancelCompression);
+  if (compress.ready) paintCompressionTake();
+  const tabs = [...document.querySelectorAll("[data-story-tab]")];
+  for (const el of tabs) {
+    const select = () => {
+      switchTab(el, `story-${el.dataset.storyTab}`);
+      localStorage.setItem(LS_STORY_TAB, el.dataset.storyTab);
+      for (const other of tabs) other.setAttribute("aria-selected", String(other === el));
+    };
+    el.addEventListener("click", select);
+    el.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      e.preventDefault();
+      select();
+    });
+  }
+}
+
+function rollingPaneHtml(data) {
+  const recent = data.message_count - data.covered;
+  return `
+    <p class="modal-subtitle">The Writer summarizes older exchanges in batches once the prompt reaches the effective context, keeping about half the space for recent messages. Your messages are never changed.</p>
+    <div class="field setting-row">
+      <label for="rolling-enabled">Use in this conversation</label>
+      <label class="tog"><input type="checkbox" id="rolling-enabled" ${data.threshold ? "checked" : ""}
+        data-wf-action="conversations:rollingToggle" data-wf-on="change"><span class="tog-slider"></span></label>
+    </div>
+    <div class="field setting-row">
+      <label for="rolling-threshold" title="The length your model still handles well, often far below the context it advertises. Older exchanges are summarized when the prompt reaches it.">Effective context (estimated tokens)</label>
+      <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
+        value="${data.threshold ?? 20000}" ${data.threshold ? "" : "disabled"}>
+    </div>
+    <p class="modal-subtitle">Includes the system prompt, card, persona, recap and messages.</p>
+    ${
+      data.summary
+        ? `
+      <div class="field">
+        <label for="rolling-text">Story so far · messages 1–${data.covered}</label>
+        <textarea id="rolling-text" class="modal-textarea-lg" spellcheck="false">${esc(data.summary)}</textarea>
+        <p class="modal-hint">${plural(recent, "recent message")} kept in full. Edits carry into the next recap. Turning this off restores full history and keeps the recap for later.</p>
+      </div>`
+        : `<p class="modal-hint">The first recap will appear here when the chat reaches the threshold. You can edit it at any time.</p>`
+    }
+    <div class="modal-actions">
+      <button class="btn" data-wf-action="chat-compression:cancel">Cancel</button>
+      <button class="btn btn-accent" id="rolling-save" data-wf-action="conversations:rollingSave">Save</button>
+    </div>`;
 }
 
 async function saveRollingCompression(button) {
@@ -709,7 +753,7 @@ async function saveRollingCompression(button) {
   try {
     await api.put(`/conversations/${cid}/rolling-compression`, body);
     if (ownsView(token, cid)) updateContextCounter();
-    if (button.isConnected) closeModal();
+    if (button.isConnected) cancelCompression();
   } catch (e) {
     button.disabled = false;
     if (button.isConnected) toast(e.message, true);
@@ -728,23 +772,20 @@ function compressionHistory() {
   return (S.messages || []).map((m) => `${m.id}:${(m.content || "").length}`).join(",");
 }
 
-function showCompressModal() {
-  if (!S.activeConvId) {
-    toast("No active conversation", true);
-    return;
-  }
-  if ((S.messages || []).length < 4) {
-    toast("Not enough messages to compress", true);
-    return;
-  }
-  if (turnActive()) {
-    toast("Wait for the reply before compressing", true);
-    return;
-  }
+/** The Compress History tab: its markup, or why it cannot run yet, with its takes restored for an unchanged history. */
+function prepareCompression() {
+  const unavailable = (reason) => ({
+    ready: false,
+    html: `<p class="modal-subtitle">Summarize the story so far into a new conversation, carrying over the most recent messages.</p>
+      <p class="modal-hint">${reason}</p>
+      <div class="modal-actions"><button class="btn" data-wf-action="chat-compression:cancel">Close</button></div>`,
+  });
+  if ((S.messages || []).length < 4) return unavailable("Not enough messages to compress yet.");
   if (runningFor("conversationId", S.activeConvId).some((op) => op.kind.startsWith("compression"))) {
-    toast("Wait for the previous summary to settle", true);
-    return;
+    return unavailable("The previous summary is still settling. Reopen this in a moment.");
   }
+  _compressDialogToken++;
+  _compressOperation = null;
   const history = compressionHistory();
   if (_compress?.cid !== S.activeConvId || _compress.history !== history) {
     _compress = {
@@ -756,14 +797,13 @@ function showCompressModal() {
       index: 0,
     };
   }
-  _compressDialogToken++;
-  _compressOperation = null;
   const c = _compress;
   const validOptions = [2, 4, 6, 8].filter((n) => n < c.total);
   const preferred = c.takes[c.index]?.keep ?? _compressKeepCount;
   const keep = validOptions.includes(preferred) ? preferred : validOptions[validOptions.length - 1];
-  showModal(`
-    <h2>Compress History</h2>
+  return {
+    ready: true,
+    html: `
     <p class="modal-subtitle">Summarize the story so far into a new conversation, carrying over the most recent messages.</p>
     <div class="field">
       <label for="compress-instructions">Instructions (optional)</label>
@@ -796,9 +836,8 @@ function showCompressModal() {
       <button class="btn" data-wf-action="chat-compression:cancel">Cancel</button>
       <button class="btn" id="compress-gen-btn" data-wf-action="chat-compression:generate">Generate</button>
       <button class="btn" id="compress-apply-btn" data-wf-action="chat-compression:apply">Create New Conversation</button>
-    </div>`);
-  setModalDismiss(cancelCompression);
-  paintCompressionTake();
+    </div>`,
+  };
 }
 
 function selectedKeep() {
@@ -1115,12 +1154,12 @@ registerActions("conversations", {
   selectChar: (el) => selectChar(el.dataset.charId, el.dataset.source),
   newHere: () => newConversationHere(),
   history: () => showConvHistoryModal(),
-  rolling: () => showRollingCompression(),
+  storySoFar: () => showStorySoFar(),
+  rolling: () => showStorySoFar("rolling"),
   rollingToggle: (el) => {
     $("rolling-threshold").disabled = !el.checked;
   },
   rollingSave: (el) => saveRollingCompression(el),
-  compress: () => showCompressModal(),
   checkpoint: () => createCheckpoint(),
   rerollMacros: () => rerollMacros(),
   editTitle: () => startEditTitle(),
