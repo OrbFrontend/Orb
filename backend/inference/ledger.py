@@ -28,6 +28,8 @@ class PairFacts:
     tool_choice_unsupported: bool = False
     # Only tool_choice "auto" is accepted; other values are rewritten to it.
     tool_choice_auto_only: bool = False
+    # A forced tool_choice is refused while reasoning; reasoning-on calls send "auto".
+    forced_choice_refused_with_reasoning: bool = False
     # reasoning_effort levels the model refused.
     effort_refused: set[str] = field(default_factory=set)
     # A level stepped past on a refusal that named nothing, learned only once the stepped call succeeds.

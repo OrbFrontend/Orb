@@ -144,6 +144,37 @@ def _walk_strings(payload: Any, *, limit: int = 6, budget: int = 200) -> str:
     return "; ".join(dict.fromkeys(found))
 
 
+# How a provider says a request field cannot be sent. Substrings rather than words: "not support" covers "not supported" and
+# NanoGPT's "does not support", and "unsupported" covers a JSON code such as ``unsupported_parameter``.
+UNSUPPORTED_MARKERS = ("unsupported", "not support", "not allowed", "not permitted", "extra inputs")
+# Plus the wording of a strict schema refusing a key it does not know.
+FIELD_REFUSAL_MARKERS = (*UNSUPPORTED_MARKERS, "additional properties", "unexpected", "unknown", "unrecognized")
+
+
+def says_unsupported(low: str) -> bool:
+    """Whether lowercased error text says something in the request is unsupported."""
+    return any(marker in low for marker in UNSUPPORTED_MARKERS)
+
+
+def error_params(body: str) -> set[str]:
+    """The lowercased ``param`` values an OpenAI-shaped error body names (``{"error": {"param": "top_k", ...}}``).
+
+    That field names the refused key outright, so it beats reading the key off the message. Empty for any other shape.
+    """
+    try:
+        payload = json.loads(body)
+    except (ValueError, TypeError):
+        return set()
+    errors = payload if isinstance(payload, list) else [payload]
+    found: set[str] = set()
+    for item in errors:
+        error = item.get("error") if isinstance(item, Mapping) else None
+        param = error.get("param") if isinstance(error, Mapping) else None
+        if isinstance(param, str) and param:
+            found.add(param.lower())
+    return found
+
+
 def _first_string(value: Any) -> str:
     """A string, or the first string inside a list of them (FastAPI ``detail``)."""
     if isinstance(value, str):

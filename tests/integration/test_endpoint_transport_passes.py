@@ -407,11 +407,15 @@ async def test_an_always_reasoning_model_learns_to_drop_every_reasoning_off_swit
 
 
 class _NanoGPTRefusal(_Refusal):
+    def __init__(self, message: str, param: str = "tool_choice"):
+        super().__init__(message)
+        self.param = param
+
     async def aread(self):
         error = {
             "message": self.message,
             "type": "invalid_request_error",
-            "param": "tool_choice",
+            "param": self.param,
             "code": "unsupported_parameter",
         }
         return json.dumps({"error": error}).encode()
@@ -446,6 +450,62 @@ async def test_a_model_that_refuses_tool_choice_learns_to_send_tools_without_it(
     assert [call["name"] for call in parse_tool_calls(director[-1]["message"])] == ["direct_scene"]
     assert [call["name"] for call in parse_tool_calls(editor[-1]["message"])] == ["editor_apply_patch"]
     assert not honors_forced_tool_choice(endpoint, model)
+
+
+async def test_a_refused_field_is_learned_from_the_errors_param_and_does_not_support_wording():
+    """NanoGPT words a refusal "does not support" with code ``unsupported_parameter``; neither was refusal wording, and the
+    message need not name the key at all when ``param`` does."""
+    LEDGER.reset()
+    transport = _ScriptedTransport(
+        [_NanoGPTRefusal("Tencent Hy4 Flash does not support this sampler.", param="top_k"), _openai_text(), _openai_text()]
+    )
+    client = LLMClient("https://nano-gpt.com/api/v1", "secret")
+
+    async def run() -> None:
+        async for _ in client.complete([{"role": "user", "content": "turn"}], "hy4-test", max_tokens=100, top_k=40):
+            pass
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        await run()
+        await run()
+
+    assert ["top_k" in request["body"] for request in transport.requests] == [True, False, False]
+
+
+async def test_a_forced_choice_refused_while_thinking_stays_forced_with_thinking_off():
+    """DeepSeek and Anthropic's extended thinking take only auto/none while reasoning; learning the refusal for the whole model
+    would cost its thinking-off calls their forced tool."""
+    from backend.inference.client import reasoning_cfg
+
+    LEDGER.reset()
+    transport = _ScriptedTransport(
+        [
+            _Refusal("deepseek-test does not support tool_choice 'function' in thinking mode."),
+            _openai_tool("direct_scene"),
+            _openai_tool("direct_scene"),
+            _openai_tool("direct_scene"),
+        ]
+    )
+    client = LLMClient("https://openai.test/v1/chat/completions", "secret")
+
+    async def run(on: bool) -> None:
+        async for _ in client.complete(
+            [{"role": "user", "content": "turn"}],
+            "deepseek-test",
+            tools=TOOLS,
+            tool_choice=DIRECTOR,
+            max_tokens=100,
+            **reasoning_cfg(on),
+        ):
+            pass
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        await run(True)
+        await run(False)
+        await run(True)
+
+    choices = [request["body"].get("tool_choice") for request in transport.requests]
+    assert choices == [DIRECTOR, "auto", DIRECTOR, "auto"]
 
 
 async def test_a_route_probed_onto_googles_surface_gets_its_dialect_on_the_first_call():

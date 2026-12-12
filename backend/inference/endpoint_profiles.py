@@ -13,6 +13,7 @@ from typing import Any, Literal
 from urllib.parse import SplitResult, urlsplit, urlunsplit
 
 from . import providers
+from .errors import FIELD_REFUSAL_MARKERS, error_params, says_unsupported
 from .ledger import LEDGER
 from .providers import Dialect, is_forced_tool_choice
 
@@ -238,18 +239,6 @@ _EFFORT_LEVELS = ("none", "minimal", "low", "medium", "high", "xhigh")
 # cannot be disabled" to a disabling ``reasoning`` object while taking the other dialects' off switches, so a reasoning-off call
 # sheds that object and runs, reasoning. A reasoning-on call keeps it, and with it ``reasoning.effort``.
 
-_FIELD_REFUSAL_MARKERS = (
-    "unsupported",
-    "not supported",
-    "not allowed",
-    "not permitted",
-    "extra inputs",
-    "additional properties",
-    "unexpected",
-    "unknown",
-    "unrecognized",
-)
-
 # Orb forwards top-level keys only some servers read -- the min_p/top_k/repetition samplers, every reasoning dialect, the user's
 # extra body -- and a server that validates its schema answers 400/422 naming the one it does not take. Learning each refusal
 # stands in for a hand-kept list of what every provider accepts.
@@ -263,17 +252,14 @@ _ESSENTIAL_BODY_FIELDS = frozenset({"model", "messages", "stream", "tools", "too
 # field (serde's "unknown field `min_p`, expected one of ...") names several body keys; the refused one is next to the marker.
 _REFUSAL_WINDOW = 48
 
-_REFUSAL_RE = re.compile(r"(?<!\w)(?:" + "|".join(re.escape(marker) for marker in _FIELD_REFUSAL_MARKERS) + r")(?!\w)")
+# Substrings, as in errors.FIELD_REFUSAL_MARKERS: a trailing word boundary would miss ``unsupported_parameter``.
+_REFUSAL_RE = re.compile("|".join(re.escape(marker) for marker in FIELD_REFUSAL_MARKERS))
 
 
 def _is_tool_choice_auto_only(status: int, text: str) -> bool:
     """Return True when the body states that only ``auto`` is accepted."""
     low = text.lower()
     return status in {400, 404} and "tool_choice" in low and "only" in low and "auto" in low and "support" in low
-
-
-# Substrings, not the word-bounded refusal regex: a JSON error code such as ``unsupported_parameter`` must count.
-_TOOL_CHOICE_REFUSAL_MARKERS = ("not support", "unsupported", "not allowed", "no endpoints found")
 
 
 def _is_tool_choice_refused(status: int, text: str) -> bool:
@@ -284,7 +270,36 @@ def _is_tool_choice_refused(status: int, text: str) -> bool:
     auto-only rule, so a refusal that offers ``auto`` keeps the field.
     """
     low = text.lower()
-    return status in {400, 404, 422} and "tool_choice" in low and any(m in low for m in _TOOL_CHOICE_REFUSAL_MARKERS)
+    return status in {400, 404, 422} and "tool_choice" in low and (says_unsupported(low) or "no endpoints found" in low)
+
+
+def _forces_tool(tc: object) -> bool:
+    """Whether *tc* forces a tool call, in OpenAI's shape or the Messages translation's (``any``/``tool``)."""
+    if isinstance(tc, Mapping):
+        return "function" in tc or tc.get("type") in {"any", "tool"}
+    return tc == "required"
+
+
+def _reasoning_on(body: Mapping[str, Any]) -> bool:
+    """Whether *body* asks for reasoning, in the canonical body or the Messages translation (``adaptive``)."""
+    reasoning = body.get("reasoning")
+    thinking = body.get("thinking")
+    return (isinstance(reasoning, Mapping) and reasoning.get("enabled") is True) or (
+        isinstance(thinking, Mapping) and thinking.get("type") in {"enabled", "adaptive"}
+    )
+
+
+def _is_forced_choice_refused_with_reasoning(body: Mapping[str, Any], status: int, text: str) -> bool:
+    """Return True when a reasoning-on request is refused for forcing a tool while thinking.
+
+    DeepSeek and Anthropic's extended thinking take only ``auto``/``none`` while reasoning; the same models take a forced choice
+    with it off. A refusal naming both the choice and thinking is learned for reasoning-on calls only, so it does not cost the
+    model forced calls everywhere (as the whole-field and auto-only rules would).
+    """
+    if status not in {400, 422} or not _reasoning_on(body) or not _forces_tool(body.get("tool_choice")):
+        return False
+    low = text.lower()
+    return ("tool_choice" in low or "tool use" in low) and ("thinking" in low or "reasoning" in low)
 
 
 _THINKING_REFUSAL_RE = re.compile(r"thinking (?:budget|level)\b.*\bnot supported")
@@ -304,7 +319,7 @@ def _is_reasoning_effort_rejected(status: int, text: str) -> bool:
     if status != 400:
         return False
     if "reasoning_effort" in low:
-        return any(marker in low for marker in ("invalid", "unsupported", "not supported", "not allowed", "valid values"))
+        return says_unsupported(low) or "invalid" in low or "valid values" in low
     return _THINKING_REFUSAL_RE.search(low) is not None
 
 
@@ -374,7 +389,7 @@ def _refused_replay_fields(body: dict, status: int, text: str) -> set[str]:
     low = text.lower()
     if status not in {400, 422} or "messages" not in low:
         return set()
-    if not any(marker in low for marker in _FIELD_REFUSAL_MARKERS):
+    if not any(marker in low for marker in FIELD_REFUSAL_MARKERS):
         return set()
     messages = body.get("messages")
     carried = {
@@ -390,9 +405,9 @@ def _refused_replay_fields(body: dict, status: int, text: str) -> set[str]:
 def _refused_body_field(body: Mapping[str, Any], status: int, text: str) -> str | None:
     """Return the one top-level body key a rejection refuses, or ``None``.
 
-    Only a 400/422 with refusal wording counts, and only a key the body carries and can shed. The key named nearest that wording
-    wins, within :data:`_REFUSAL_WINDOW` characters. A key spelled as a path segment (``messages.1.reasoning``) belongs to a
-    message, not the body.
+    Only a 400/422 with refusal wording counts, and only a key the body carries and can shed. A key the error's ``param`` names
+    wins; otherwise the key named nearest that wording, within :data:`_REFUSAL_WINDOW` characters. A key spelled as a path
+    segment (``messages.1.reasoning``) belongs to a message, not the body.
     """
     if status not in {400, 422}:
         return None
@@ -400,6 +415,10 @@ def _refused_body_field(body: Mapping[str, Any], status: int, text: str) -> str 
     markers = [match.span() for match in _REFUSAL_RE.finditer(low)]
     if not markers:
         return None
+    params = error_params(text)
+    named = next((key for key in body if key not in _ESSENTIAL_BODY_FIELDS and key.lower() in params), None)
+    if named is not None:
+        return named
     best: tuple[int, str] | None = None
     for key in body:
         if key in _ESSENTIAL_BODY_FIELDS:
@@ -472,6 +491,11 @@ def prepare_request_body(endpoint_url: str, model: str, body: dict, route: Endpo
         if dropped:
             actions.append(f"replayed reasoning {dropped} dropped (session-learned unsupported)")
 
+    if facts.forced_choice_refused_with_reasoning and _reasoning_on(body) and _forces_tool(body.get("tool_choice")):
+        tc = body["tool_choice"]
+        body["tool_choice"] = "auto"
+        actions.append(f"tool_choice {tc!r} -> 'auto' (session-learned: refused while reasoning)")
+
     # A model we already learned rejects tool_choice this session: drop it up front so we skip the failing round-trip entirely.
     if "tool_choice" in body and facts.tool_choice_unsupported:
         tc = body.pop("tool_choice")
@@ -497,12 +521,16 @@ def recover_from_error(endpoint_url: str, model: str, body: dict, status: int, t
     facts = LEDGER.facts(endpoint_url, model)
     tc = body.get("tool_choice")
     low = text.lower()
+    if _is_forced_choice_refused_with_reasoning(body, status, text):
+        facts.forced_choice_refused_with_reasoning = True
+        body["tool_choice"] = {"type": "auto"} if isinstance(tc, Mapping) and "function" not in tc else "auto"
+        return f"Model {model} refused tool_choice={tc!r} while reasoning; retrying reasoning-on calls with auto."
     native_forced_rejected = (
         status == 400
         and isinstance(tc, Mapping)
         and tc.get("type") in {"any", "tool"}
         and "tool_choice" in low
-        and any(marker in low for marker in ("not supported", "unsupported", "not allowed"))
+        and says_unsupported(low)
     )
     if native_forced_rejected:
         facts.tool_choice_auto_only = True

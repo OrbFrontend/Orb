@@ -9,7 +9,7 @@ from typing import Any
 
 from ..core.llm_types import CompletionDelta
 from .chat_stream import ChatStream
-from .errors import PromptShapeError, llm_stream_error
+from .errors import PromptShapeError, llm_stream_error, says_unsupported
 from .ledger import LEDGER
 from .schema import strictify_schema
 
@@ -272,7 +272,7 @@ def recover_thinking_error(endpoint_url: str, model: str, body: dict[str, Any], 
         return None
     if not any(key in low for key in (*present, "effort", "budget_tokens")):
         return None
-    if not any(marker in low for marker in ("unsupported", "not supported", "not allowed", "extra inputs")):
+    if not says_unsupported(low):
         return None
     LEDGER.facts(endpoint_url, model).thinking_unsupported = True
     for key in present:
@@ -288,7 +288,7 @@ def recover_sampling_error(endpoint_url: str, model: str, body: dict[str, Any], 
     present = [key for key in ("temperature", "top_p", "top_k") if key in body]
     if not present or not any(key in low for key in present):
         return None
-    if not any(marker in low for marker in ("unsupported", "not supported", "not allowed", "extra inputs")):
+    if not says_unsupported(low):
         return None
     LEDGER.facts(endpoint_url, model).sampling_unsupported = True
     for key in present:
