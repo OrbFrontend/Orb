@@ -152,9 +152,7 @@ def build_prefix(
         # Keep recap prose literal. It has no speaker, scripts or second macro pass.
         # Each paragraph gets a stable block boundary. Appending one never changes the last byte of an older
         # paragraph. Keep the live exchange separate even when it too opens with a user message.
-        paragraphs = [p.strip() for p in recap_text(summary).split("\n\n") if p.strip()]
-        for index, paragraph in enumerate(paragraphs):
-            text = paragraph + "\n\n"
-            head.append({"role": "user", "content": PrefixBoundary(text) if index == len(paragraphs) - 1 else text})
+        *older, last = [p.strip() + "\n\n" for p in recap_text(summary).split("\n\n") if p.strip()]
+        head += [ChatMessage(role="user", content=text) for text in [*older, PrefixBoundary(last)]]
         return join_history([*head, {"role": "user", "content": "Recent conversation"}], history)
     return join_history(head, history)

@@ -452,65 +452,52 @@ async def _roll_history(
         if not count:
             return
         yield {"event": "step_start", "data": {"step": "rolling_compression"}}
-        end = start + count
+        end, retiring = start + count, sum(sizes[:count])
         cfg = offturn_config(ctx, history[:end], recap=recap)
         lane = cfg.writer_lane
         tool_notice = lane.sends_tool_schemas([{"role": "user", "content": ""}])
         max_words = word_ceiling(ctx.settings.get("max_tokens"), reasoning_on=cfg.writer_reasoning_on)
         # A failed consolidation falls back to a paragraph on the same base. Retrying it every turn instead would stop the
         # history shrinking for good wherever the consolidation cannot fit, as with reasoning on a tight budget.
-        text, updated = "", previous
         for consolidate in (True, False) if recap and previous >= available // 5 else (False,):
             request = rolling_request(
                 consolidate=consolidate,
                 available=available,
-                retiring=sum(sizes[:count]),
+                retiring=retiring,
                 tool_notice=tool_notice,
                 max_words=max_words,
             )
             try:
-                text = await _write_recap(ctx, cfg, request, kv_tracker)
+                stream = stream_summary(
+                    lane.client,
+                    lane.base,
+                    ctx.settings,
+                    request,
+                    reasoning_on=cfg.writer_reasoning_on,
+                    reasoning_prefill=cfg.writer_reasoning_prefill,
+                    require_complete=True,
+                    kv_tracker=kv_tracker,
+                )
+                if not (text := "".join([delta async for delta in stream]).strip()):
+                    raise ValueError("The model returned an empty recap.")
                 if recap and not consolidate:
                     text = recap["summary"] + "\n\n" + text
-                updated = estimate_tokens(len(recap_text(text)))
-                if updated >= previous + sum(sizes[:count]):
+                if (updated := estimate_tokens(len(recap_text(text)))) >= previous + retiring:
                     raise ValueError("The model did not shorten the history.")
-                break
             except Exception as exc:
-                text = ""
                 if ctx.client.is_aborted:
                     return
                 step = "recap_consolidation" if consolidate else "rolling_compression"
                 yield step_failure_warning(exc, step, stage="rolling compression")
-        if not text or ctx.client.is_aborted:
+                continue
+            break
+        else:
+            return
+        if ctx.client.is_aborted:
             return
         recap = await db.save_rolling_compression(cid, history[:end], text)
         yield recap
-        previous = updated
-        start, sizes = end, sizes[count:]
-
-
-async def _write_recap(
-    ctx: PipelineContext, cfg: PipelineConfig, request: list[ChatMessage], kv_tracker: KVCacheTracker
-) -> str:
-    """One complete recap call on the Writer lane, with that lane's reasoning setup."""
-    lane = cfg.writer_lane
-    parts = [
-        delta
-        async for delta in stream_summary(
-            lane.client,
-            lane.base,
-            ctx.settings,
-            request,
-            reasoning_on=cfg.writer_reasoning_on,
-            reasoning_prefill=cfg.writer_reasoning_prefill,
-            require_complete=True,
-            kv_tracker=kv_tracker,
-        )
-    ]
-    if not (text := "".join(parts).strip()):
-        raise ValueError("The model returned an empty recap.")
-    return text
+        previous, start, sizes = updated, end, sizes[count:]
 
 
 async def prepare_turn(

@@ -41,12 +41,9 @@ async def get_rolling_compression(cid: str, history: History) -> RollingCompress
 
 
 async def save_rolling_compression(cid: str, history: History, summary: str) -> RollingCompression:
-    digest = hashlib.sha256()
-    for row in history:
-        digest.update(_source(row))
-    result = RollingCompression(
-        message_id=history[-1]["id"], covered=len(history), source_hash=digest.hexdigest(), summary=summary
-    )
+    # Hashing the concatenation equals the running digest get_rolling_compression() compares against.
+    source_hash = hashlib.sha256(b"".join(map(_source, history))).hexdigest()
+    result = RollingCompression(message_id=history[-1]["id"], covered=len(history), source_hash=source_hash, summary=summary)
     async with immediate_tx() as db:
         await db.execute(
             "INSERT INTO rolling_compressions (conversation_id, message_id, covered, source_hash, summary) "
@@ -78,7 +75,7 @@ async def configure_rolling_compression(
     cid: str, threshold: int | None, current: RollingCompression | None, text: str | None
 ) -> None:
     async with immediate_tx() as db:
-        if current and text is not None and text != current["summary"]:
+        if current and text != current["summary"]:
             # Recaps further along this branch may have incorporated the old wording.
             await db.execute(
                 """WITH RECURSIVE later(id) AS (

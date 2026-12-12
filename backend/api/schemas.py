@@ -557,7 +557,7 @@ class SceneProfileDraft(BaseModel):
 
 class RollingCompressionUpdate(BaseModel):
     threshold: int | None = Field(ge=2048, le=1000000)
-    summary: str | None = None
+    summary: Annotated[str, StringConstraints(strip_whitespace=True)] | None = None
     expected_summary: str | None = None
     message_id: int | None = None
 

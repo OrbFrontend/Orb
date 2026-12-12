@@ -401,13 +401,8 @@ async def api_update_conversation(
 async def api_rolling_compression(cid: str, conv: ConversationRow = Depends(require_conversation)):  # noqa: B008
     messages = await get_active_path(cid)
     recap = await get_rolling_compression(cid, messages)
-    return {
-        "threshold": conv.get("compression_threshold"),
-        "message_count": len(messages),
-        "covered": recap["covered"] if recap else 0,
-        "message_id": recap["message_id"] if recap else None,
-        "summary": recap["summary"] if recap else None,
-    }
+    shown = {"covered": 0, "message_id": None, "summary": None} | {k: v for k, v in (recap or {}).items() if k != "source_hash"}
+    return {"threshold": conv.get("compression_threshold"), "message_count": len(messages), **shown}
 
 
 @router.put("/api/conversations/{cid}/rolling-compression")
@@ -418,15 +413,13 @@ async def api_configure_rolling_compression(
 ):
     with idle_chats_guard([conv]):
         recap = None
-        text = data.summary
-        if text is not None:
-            text = text.strip()
-            if not text:
+        if data.summary is not None:
+            if not data.summary:
                 raise HTTPException(status_code=400, detail="The recap cannot be empty.")
             recap = await get_rolling_compression(cid, await get_active_path(cid))
             if not recap or recap["message_id"] != data.message_id or recap["summary"] != data.expected_summary:
                 raise HTTPException(status_code=409, detail="This recap changed. Reopen Rolling Compression to review it.")
-        await configure_rolling_compression(cid, data.threshold, recap, text)
+        await configure_rolling_compression(cid, data.threshold, recap, data.summary)
     return {"ok": True}
 
 
