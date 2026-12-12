@@ -7,7 +7,7 @@ import json
 import logging
 import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any, NamedTuple
 
@@ -22,7 +22,6 @@ from ...subject_tags import TaggedReply, branch_tags, subjects_enabled
 from ...timing import latency_event, timed_events
 from ..director import cooldown
 from ..judge import JudgeConfig
-from .feedback import FeedbackResult, feedback_step
 from .reply_edits import ReplyEditResult, reply_edit_step, subject_fixation_step
 
 if TYPE_CHECKING:
@@ -37,8 +36,8 @@ from ....inference import CachedBase, KVCacheTracker, LLMClient, parse_tool_call
 from ....prompting.layout import replay_reply
 from ....prompting.tool_catalog import require_tool
 from ....prompting.tool_schemas import build_feedback_tool
-from .gate import condition_gate
-from .prompts import EDITOR_RENUMBER_NOTICE, build_editor_prompt, editor_patches, patch_instructions, with_condition
+from .gate import turn_conditions
+from .prompts import EDITOR_RENUMBER_NOTICE, build_editor_prompt, editor_patches, patch_instructions
 from .rewrite import rewritten_text
 
 logger = logging.getLogger(__name__)
@@ -159,7 +158,6 @@ async def editor_pass(
     reasoning_prefill: str = "",
     audit_context_msgs: list[str] | None = None,
     writer_request: Sequence[ChatMessage] | None = None,
-    feedback_fragments: Sequence[Mapping[str, Any]] | None = None,
     reply_edit_fragments: Sequence[Mapping[str, Any]] | None = None,
     judge_config: JudgeConfig | None = None,
     macros: Macros | None = None,
@@ -167,10 +165,10 @@ async def editor_pass(
     timing_entries: list[GenerationTimingRow] | None = None,
     conditions: ConditionInputs,
 ) -> AsyncIterator[Mapping[str, Any]]:
-    """Run the audit/edit loop, the subject fixation edit, recast and rewrite fragments, and feedback.
+    """Run the audit/edit loop, the subject fixation edit, and recast and rewrite fragments.
 
     The audit loop and subject fixation edit run before the recast and rewrite fragments, or after them when
-    ``editor_audit_after_fragments`` is set. Feedback always reads the final draft.
+    ``editor_audit_after_fragments`` is set.
 
     *subject_history* (newest first) turns the subject fixation edit on; None leaves it off. *conditions* is what fragment
     conditions read besides the draft, which each one takes as it stands at its turn.
@@ -296,74 +294,10 @@ async def editor_pass(
         async for ev in auditor_steps():
             yield ev
 
-    done["feedback"] = {}
-    if feedback_fragments and final_text and not client.is_aborted:
-        # Conditions narrow the live view only; the tools blob offers every defined feedback fragment, so it stays cached.
-        feedback_fragments, records = _feedback_conditions(
-            feedback_fragments, replace(conditions, draft=final_text), macros=macros
-        )
-        add_calls(records)
-    if feedback_fragments and final_text and not client.is_aborted:
-        yield {"type": "step", "data": {"step": "feedback"}}
-        async for ev in _editor_events(
-            _reporting_failures(
-                timed_events(
-                    feedback_step(
-                        client,
-                        base,
-                        final_text,
-                        settings,
-                        feedback_fragments,
-                        writer_request=writer_msg,
-                        kv_tracker=kv_tracker,
-                        reasoning_on=reasoning_on,
-                        reasoning_prefill=reasoning_prefill,
-                    ),
-                    timing_entries,
-                    "editor",
-                    "Feedback fragments (combined)",
-                    stopped=lambda: client.is_aborted,
-                ),
-                during="feedback",
-                note="Feedback step failed; the reply keeps no feedback",
-            )
-        ):
-            if ev["type"] == "done":
-                fb: FeedbackResult = ev["result"]
-                done["feedback"] = fb.values
-                # A feedback fragment fires when it returned a value, as a Director field does.
-                for fragment_id in fb.values:
-                    yield {"type": "fired", "fragment_id": fragment_id}
-            else:
-                yield ev
-
     done["draft"] = final_text if final_text != draft else None
-    # elapsed covers the whole editor pass, feedback sub-step included (the edit loop's own elapsed only timed the loop).
+    # elapsed covers the whole editor pass (the edit loop's own elapsed only timed the loop).
     done["elapsed"] = int((time.monotonic() - t0) * 1000)
     yield done
-
-
-def _feedback_conditions(
-    fragments: Sequence[Mapping[str, Any]],
-    inputs: ConditionInputs,
-    *,
-    macros: Macros | None,
-) -> tuple[list[Mapping[str, Any]], list[ParsedToolCall]]:
-    """The feedback fragments whose conditions hold on *draft*, each with ``{{condition}}`` filled, and the conditions'
-    Inspector records."""
-    live: list[Mapping[str, Any]] = []
-    records: list[ParsedToolCall] = []
-    for fragment in fragments:
-        condition = ""
-        # The feedback prompt speaks of the reply that was just written, not a draft.
-        if checked := condition_gate(fragment, inputs, macros=macros, subject="reply"):
-            result, record, condition = checked
-            records.append(record)
-            if not result.passed:
-                logger.info("Feedback fragment %r skipped by its condition", fragment.get("id", ""))
-                continue
-        live.append(with_condition(fragment, condition))
-    return live, records
 
 
 async def _editor_events(events: AsyncIterator[Mapping[str, Any]]) -> AsyncIterator[Mapping[str, Any]]:
@@ -395,7 +329,6 @@ async def editor_stage(
     settings: Settings,
     turn_message: str,
     phrase_bank: list[PhraseGroup] | None,
-    feedback_fragments: Sequence[Mapping[str, Any]],
     reply_edit_fragments: Sequence[Mapping[str, Any]] = (),
     editor_audit_history: Sequence[Mapping[str, Any]] | None,
     kv_tracker: KVCacheTracker,
@@ -406,33 +339,25 @@ async def editor_stage(
 ) -> AsyncIterator[CoreTurnEvent]:
     """Gating + editor pass + event translation.
 
-    Decides whether the editor runs (the audit, reply edits or feedback wanted, given a non-empty draft), then runs
-    :func:`editor_pass` and folds the results back into *state* (``resp_text``, ``reasoning_editor``, ``feedback_values``,
-    ``latency``). Each sub-step announces itself with its own ``step_start``.
+    Decides whether the editor runs (the audit or reply edits wanted, given a non-empty draft), then runs :func:`editor_pass`
+    and folds the results back into *state* (``resp_text``, ``reasoning_editor``, ``latency``). Each sub-step announces itself
+    with its own ``step_start``.
     """
-    # The feedback step is an editor sub-step (it runs on the final text), not a top-level pass: it shares the editor's
-    # reasoning channel and timing and surfaces only its user-facing note. Feedback, recast and rewrite fragments are Post-Writer
-    # fragments, gated on that switch (under the Agent) and on at least one enabled fragment, so their LLM calls are fully
-    # opt-in. Because they are folded in here, we still enter the editor pass (with audit editing disabled) when only fragment
-    # work is wanted.
-    post_writer_on = post_writer_enabled(settings)
-    feedback_needed = post_writer_on and bool(feedback_fragments)
+    # Recast and rewrite fragments are Post-Writer fragments, gated on that switch (under the Agent) and on at least one enabled
+    # fragment, so their LLM calls are fully opt-in. Because they are folded in here, we still enter the editor pass (with audit
+    # editing disabled) when only fragment work is wanted.
     # Cooldowns of the fragments that fire here; the caller has already dropped the resting ones.
-    cooldowns = {
-        str(fragment["id"]): int(fragment.get("cooldown_turns") or 0)
-        for fragment in (*feedback_fragments, *reply_edit_fragments)
-    }
-    reply_edits_needed = post_writer_on and bool(reply_edit_fragments)
-    run_editor = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed or feedback_needed))
+    cooldowns = {str(fragment["id"]): int(fragment.get("cooldown_turns") or 0) for fragment in reply_edit_fragments}
+    reply_edits_needed = post_writer_enabled(settings) and bool(reply_edit_fragments)
+    run_editor = bool(state.resp_text and (cfg.audit_enabled or reply_edits_needed))
 
     if run_editor:
         logger.info(
-            "Editor pass starting (draft=%d chars, phrase_bank=%d groups, audit=%s, reply_edits=%s, feedback=%s)",
+            "Editor pass starting (draft=%d chars, phrase_bank=%d groups, audit=%s, reply_edits=%s)",
             len(state.resp_text),
             len(phrase_bank) if phrase_bank else 0,
             cfg.audit_enabled,
             reply_edits_needed,
-            feedback_needed,
         )
         # The draft the browser was last told is authoritative.
         announced = state.resp_text
@@ -442,10 +367,6 @@ async def editor_stage(
         if editor_audit_history is not None:
             history = editor_audit_history
             editor_audit_msgs = [m["content"] for m in reversed(history) if m.get("role") == "assistant"]
-        # The turn's own message is never in history yet. A turn without one (a later group speaker, /speak) finds the user's
-        # newest message there already; an empty one counts as none, as exchange_history treats it.
-        transcript = [(str(m.get("role") or ""), str(m.get("content") or "")) for m in history or ()]
-        conditions = ConditionInputs("", [*transcript, ("user", turn_message)] if turn_message else transcript)
         subject_history = None
         if cfg.audit_enabled and history is not None and subjects_enabled(settings):
             try:
@@ -470,12 +391,11 @@ async def editor_stage(
                 audit_context_msgs=editor_audit_msgs,
                 writer_request=state.writer_request,
                 reply_edit_fragments=reply_edit_fragments if reply_edits_needed else None,
-                feedback_fragments=feedback_fragments if feedback_needed else None,
                 judge_config=judge_config,
                 macros=macros,
                 subject_history=subject_history,
                 timing_entries=state.latency_breakdown,
-                conditions=conditions,
+                conditions=turn_conditions(history, turn_message),
             ),
             during="editor",
             note="Editor pass failed; keeping the draft it had reached",
@@ -485,8 +405,6 @@ async def editor_stage(
             elif event["type"] == "failure":
                 yield step_failure_warning(event["error"], event["during"], stage=STAGE_EDITOR, label=event.get("label", ""))
             elif event["type"] == "reasoning":
-                # Feedback reasoning is folded into the editor channel (it is an
-                # editor sub-step, so it shares the Editor reasoning toggle and box).
                 yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", event)}}
             elif event["type"] == "draft_update":
                 # Each one is a finished patch batch, rewrite, or fragment edit, so the turn keeps it if it is stopped before
@@ -507,9 +425,6 @@ async def editor_stage(
                     # On state.calls too, so the saved log lists them as the live Inspector does after merging ``editor_done``.
                     state.calls = [*state.calls, *event["tool_calls"]]
                     yield {"event": "editor_done", "data": {"tool_calls": event["tool_calls"]}}
-                state.feedback_values = event.get("feedback", {}) or {}
-                if state.feedback_values:
-                    yield {"event": "feedback", "data": {"values": state.feedback_values}}
         # A pass that failed outside its sub-steps ends without ``done``; the
         # draft it had reached is still the reply, so announce it.
         if state.resp_text != announced:
@@ -517,10 +432,9 @@ async def editor_stage(
         yield latency_event(state)
     else:
         logger.info(
-            "Editor pass skipped (audit=%s, reply_edits=%s, feedback=%s, draft=%d chars)",
+            "Editor pass skipped (audit=%s, reply_edits=%s, draft=%d chars)",
             cfg.audit_enabled,
             reply_edits_needed,
-            feedback_needed,
             len(state.resp_text),
         )
 

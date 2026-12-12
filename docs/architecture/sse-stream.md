@@ -18,6 +18,8 @@ browser ── POST /conversations/{cid}/send ──▶ backend
         ◀──── director_start / director_done
         ◀──── token (many)
         ◀──── step_start / editor_done
+        ◀──── reply_saved                 (the reader has the reply)
+        ◀──── step_start / feedback / state
         ◀──── done
 ```
 
@@ -92,9 +94,10 @@ pass being skipped.
 | `draft_update` | `{draft}` | Optional cosmetic Editor or Prose Rewriter progress update. The browser never keeps it as the reply. |
 | `writer_rewrite` | `{refined_text}` | Replaces the visible draft after an Editor or workflow change. |
 | `editor_done` | Editor data | Updates the inspector. |
+| `reply_saved` | `{message_id}` | The reply is final and stored; every step still to come only reads it. A group speaker's `speaker_done` says the same. |
 | `feedback` | Feature data | Updates feature panels. |
 | `state` | `{changes, rejected, dropped}` | This turn's state-fragment changes so far, the operations refused, and the carried corrections dropped. Sent after each state step that changed or refused something, and after carried corrections are applied; each payload replaces the previous one. Shown on the Inspector's Main tab; its State tab refetches after the stream. |
-| `world_change_proposed` | `{message_id, changeset}` | Shows a pending Dynamic Worlds proposal. |
+| `world_change_proposed` | `{message_id, changeset}` | Shows a pending Dynamic Worlds proposal. Sent just before `done`. |
 | `warning` | Warning data | Shows a non-terminal warning; the turn continues. |
 | `error` | JSON object or string | Terminal failure. |
 | `done` | — | Terminal success; the stream closes. |
@@ -137,14 +140,32 @@ A group request wraps those events in three group events:
 | `speaker_done` | Confirms that speaker's saved message. |
 
 The ordinary turn events between `speaker_start` and `speaker_done` belong to
-that speaker. There is still one request-level `done`. If a later speaker
-fails, earlier saved replies remain; the final refetch reconciles the group
-exchange.
+that speaker, as do the after-reply steps that follow `speaker_done`: its own
+feedback, and after the last speaker the exchange's state, World and sheet
+steps. There is still one request-level `done`. If a later speaker fails,
+earlier saved replies remain; the final refetch reconciles the group exchange.
 
 ## Persistence and reconciliation
 
 The internal `_result` event carries the completed reply to the persistence
 layer. It is consumed by `consume_pipeline` and never sent to the browser.
+The pipeline yields it as soon as nothing can change the reply any more: after
+the Editor and the post-pipeline hooks, and before the steps that only read the
+reply. `consume_pipeline` saves the reply there and announces it with
+`reply_saved`, so the reader never waits on those steps:
+
+```text
+Writer → Editor → workflow hooks → save → feedback → state → World changes → sheets → done
+                                    └─ reply_saved
+```
+
+The after-reply steps go on changing the same `TurnState`. However the pipeline
+ends, `_finish_reply` commits what they produced exactly once: the new state
+changes and the cooldowns in one transaction, the World proposals, the subject
+tags, and the log row. The state a reply was *written with* still commits in the
+reply's own INSERT. A failure in this second write costs only that update and is
+a `warning`, because the reply is already stored.
+
 The internal `_turn_state` event, emitted just before the Writer starts, hands
 persistence the turn's live working state and is consumed the same way. When a
 turn fails or is cancelled before `_result`, persistence saves that state as a
@@ -180,6 +201,22 @@ failure, which is reported as `error` even when the turn was stopped.
   artifact, or message state that it hands over. Its
   [`draft_update` previews](secondary-workflow.md#a-workflow-inside-a-turn)
   never become part of the result.
+
+### Showing the saved reply early
+
+The browser does not wait for `done` to show a saved reply. When a `step_start`
+follows `reply_saved` (or the last `speaker_done`), `showSavedReplies()`
+refetches the messages and hands the streamed bubble over to the message list.
+Hidden and expression-buffered replies are revealed at this point, and TTS
+auto-play finds its attachment. A turn with no after-reply step goes straight to
+`done` and settles in one refetch.
+
+From then on `turnWriting()` is false while `turnActive()` stays true. The reply
+is an ordinary row: it can be edited (the edit is queued like any other during a
+turn), and its in-chat Inspector blocks stay live until the log is stored. The
+conversation lane is still held, because the next turn reads the state these
+steps write, so Send, Regenerate and branch switches wait and say why. Stop skips
+the steps that are left and keeps the reply.
 
 `afterStream()` then:
 
@@ -218,7 +255,7 @@ Stop does not drop the connection. The browser posts `/stop` and keeps reading:
 ```text
 browser ── POST /stop ─────────────▶ abort token set
         ◀──── writer_rewrite / ...    (stages wind down, nothing new starts)
-        ◀──── done                    (after the reply is saved)
+        ◀──── done                    (after everything is saved)
 stream closes                          lock released
         ◀── /stop: {active, settled}
 browser refetches
@@ -270,7 +307,8 @@ is held throughout, so a queued `/edit`, `/delete`, `/switch-branch`, or the
 next turn starts only after that save.
 
 After Stop, no new call or hook starts. A call that Stop cut short is
-discarded. Stop does not interrupt the save. The stopped turn ends with `done`,
+discarded. Stop does not interrupt either save: an after-reply step that had
+already finished is kept. The stopped turn ends with `done`,
 not `error`. A failure caused by cutting a call short is logged instead. A
 failed save is still reported as `error`.
 

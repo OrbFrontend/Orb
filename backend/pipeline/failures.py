@@ -35,7 +35,7 @@ STAGE_DIRECTOR = "director pass"
 STAGE_WRITER = "writer pass"
 STAGE_EDITOR = "editor pass"
 STAGE_WORKFLOWS = "workflow hook"
-# The steps that read the finished reply: the after-reply state update, World proposals and sheet reviews.
+# The steps that read the saved reply: feedback, the after-reply state update, World proposals and sheet reviews.
 STAGE_AFTER_REPLY = "after-reply update"
 # Saving the reply is not a pass, but a failure there is the one a stopped turn
 # must still report: the user was told nothing else about losing the reply.

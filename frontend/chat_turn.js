@@ -38,6 +38,9 @@ export function idleTurn() {
     completedIds: [], // saved replies of the group speakers who already finished
     liveGroupReplies: 0, // group replies shown live before an expressive speaker began buffering
     expressionBuffering: false, // replies are held for playback, from the first speaker with expressions on
+    repliesSaved: false, // every reply is saved; the steps still to come only read them
+    repliesFrom: null, // where this turn's replies start in the message list, once the list shows them
+    liveId: null, // the last of those replies, whose Inspector blocks still follow the turn
     worldProposalArrived: false,
   };
 }
@@ -83,6 +86,11 @@ export function settleTurn(turn) {
     content: null,
     pendingUserMsg: null,
   });
+}
+
+/** The messages the turn was written from, without its own replies. */
+export function turnHistory(turn, messages) {
+  return messages.slice(0, turn.repliesFrom ?? turn.cutoffIndex ?? messages.length);
 }
 
 /** The status line's text: null when no step is showing. */

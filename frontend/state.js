@@ -225,6 +225,11 @@ export function turnActive(state = S) {
   return state.turn.phase !== "idle";
 }
 
+/** Is the turn still writing? Not once its replies show as ordinary messages, though steps that read them may still run. */
+export function turnWriting(state = S) {
+  return turnActive(state) && state.turn.repliesFrom == null;
+}
+
 /** Is a chat turn running in any conversation, on screen or not? */
 export function anyTurnActive() {
   return turnActive(S) || [...S.conversationStates.values()].some((state) => turnActive(state));

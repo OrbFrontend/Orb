@@ -31,7 +31,7 @@ messages.
 |---|---|---|
 | Director | OOC instruction and the current user message | A forced `direct_scene` tool call |
 | Writer | Selected lore, scene direction, and the user message | Streaming prose |
-| Editor | The Writer request, the evolving draft, and an edit instruction | Audit fixes, the subject fixation edit, recast patches, rewrite-fragment rewrites, or feedback |
+| Editor | The Writer request, the evolving draft, and an edit instruction | Audit fixes, the subject fixation edit, recast patches, or rewrite-fragment rewrites |
 
 The Editor extends the Writer request instead of rebuilding a new conversation.
 Its first call can therefore reuse the Writer's history and draft; later ReAct

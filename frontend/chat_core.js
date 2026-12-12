@@ -10,6 +10,7 @@ import { renderMessageDiffHtml, renderMessageHtml } from "./message_html.js";
 import {
   ensureInspections,
   inlineInspectorHtml,
+  renderLiveInspector,
   restoreBoxScrolls,
   setInlineInspectorRepaint,
 } from "./message_inspector.js";
@@ -20,9 +21,11 @@ import {
   notify,
   S,
   sendBlocker,
+  streamBusy,
   streamingHidden,
   subscribe,
   turnActive,
+  turnWriting,
 } from "./state.js";
 import { requestSendPermission } from "./tabLock.js";
 import {
@@ -52,10 +55,21 @@ export function setWorkflowMessagePresentation({ renderArtifacts, renderRejectio
   _refreshWorkflowViewportObserver = refreshViewport;
 }
 
+/**
+ * Does the conversation's stream hold off this action? While a reply is being written that is plain to see; once it shows as
+ * finished and only the steps after it run, say so.
+ */
+export function streamBlocks() {
+  if (!streamBusy()) return false;
+  if (turnActive() && !turnWriting()) toast("Wait for the last updates to finish, or press Stop to skip them");
+  return true;
+}
+
 export function canStartGeneration() {
   const blocker = sendBlocker();
   if (blocker === "loading") toast("Conversation is still loading", true);
   else if (blocker === "edits") toast("Save or discard pending edits first", true);
+  else if (blocker === "busy") streamBlocks();
   return !blocker && requestSendPermission();
 }
 
@@ -75,7 +89,7 @@ const MESSAGE_SETTINGS = [
 subscribe("cast", () => renderMessages());
 subscribe("expression-playback", () => renderMessages(true));
 subscribe("settings", (patch) => MESSAGE_SETTINGS.some((key) => key in patch) && renderMessages());
-subscribe("local-ml", () => turnActive() || renderMessages()); // the prose rewrite button gates on it
+subscribe("local-ml", () => turnWriting() || renderMessages()); // the prose rewrite button gates on it
 subscribe("personas", () => renderMessages());
 subscribe("attachments", () => renderMessages());
 
@@ -526,6 +540,8 @@ export function renderMessages(forceBottom = false, { deferSegments = false } = 
         // Rescue desktop-width card layouts first: it changes a collapsed bubble's height by thousands of pixels, so it
         // has to settle before anything records that height.
         fitMessageCards(fresh);
+        // The reply the turn's last steps report on: its row holds an empty slot for the live blocks.
+        if (S.turn.liveId != null) renderLiveInspector();
         // Seed the new bubbles' intrinsic sizes before the scroll math below reads scrollHeight, or a node that has
         // never been rendered still counts as the 300px placeholder and the restore lands short.
         _measureIntrinsicSizes(fresh);

@@ -415,6 +415,20 @@ async def add_message(
     return message_id, rejected_workflow_atts
 
 
+async def add_after_reply_changes(
+    cid: str, message_id: int, state_events: Sequence[Mapping[str, Any]], fragment_cooldowns: Mapping[str, int]
+) -> None:
+    """Commit what the steps after a saved reply changed on it, in one transaction: the state changes they made, in apply
+    order, and the cooldown snapshot those changes and the feedback left."""
+    async with get_db() as db:
+        await db.execute("BEGIN IMMEDIATE")
+        await insert_state_events(db, cid, message_id, state_events, datetime.now(UTC).isoformat())
+        await db.execute(
+            "UPDATE messages SET fragment_cooldowns = ? WHERE id = ?", (json.dumps(dict(fragment_cooldowns)), message_id)
+        )
+        await db.commit()
+
+
 async def get_user_attachments_for_message(message_id: int) -> list[UserAttachmentRow]:
     rows = await select_rows(
         "SELECT id, mime_type, data_b64, filename, size, created_at FROM user_attachments WHERE message_id = ? ORDER BY id",

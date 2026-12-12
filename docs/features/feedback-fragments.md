@@ -13,8 +13,8 @@ comments, or other information that would not belong in the scene.
 3. Set its Description and optional Injection label.
 4. Enable the fragment.
 
-Orb runs all enabled feedback fragments after the Writer and Editor finish. The
-notes appear in the **Inspector**. Each fragment becomes a separate note.
+Orb runs all enabled feedback fragments once the reply is finished and shown, on
+the text after every edit and workflow. The notes appear in the **Inspector**. Each fragment becomes a separate note.
 
 A fragment with a **Cooldown** rests for that many turns after it returned a
 note, the same rule as a Director field.

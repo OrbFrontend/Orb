@@ -47,8 +47,8 @@ replaces keyword activation for dynamic entries as well as authored ones.
 
 ## Proposing changes
 
-`pipeline/world_proposal.py` runs after the editor and post-pipeline rewriting,
-so it evaluates the text that will be saved. It does nothing when the Agent is
+`pipeline/world_proposal.py` runs after the reply is saved, so it evaluates the
+stored text while the user already reads it. It does nothing when the Agent is
 off, no enabled World has dynamic updates enabled, or the reply is empty,
 aborted, or failed.
 
@@ -58,7 +58,7 @@ The stage:
 2. makes one forced model call with the turn and a catalog of those Worlds;
 3. validates the operations against the live entries;
 4. splits valid operations into one pending changeset per World;
-5. stages those changesets with the assistant message and emits one
+5. stages those changesets on the saved assistant message and emits one
    `world_change_proposed` event per changeset.
 
 A failed or malformed proposal is logged and discarded. It never changes the

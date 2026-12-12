@@ -147,8 +147,8 @@ class TurnState:
     reasoning_writer: str = ""
     reasoning_editor: str = ""
     feedback_values: dict = field(default_factory=dict)
-    # State changes to commit with this reply, in apply order: carried user
-    # corrections first, then the turn's own validated model changes.
+    # State changes anchored on this reply, in apply order: carried user corrections first, then the turn's own validated model
+    # changes. Those made before the reply is final commit with it, the after-reply ones once their steps finish.
     state_events: list[dict] = field(default_factory=list)
     # Rejected model operations and dropped carried corrections, for the Inspector.
     state_report: dict = field(default_factory=empty_state_report)
@@ -160,7 +160,7 @@ class TurnState:
     staged_attachments: list[dict] = field(default_factory=list)
     staged_message_state: dict = field(default_factory=dict)
 
-    # Validated proposals, staged after the assistant message is persisted.
+    # Validated proposals, staged once the after-reply steps finish.
     world_proposals: list[dict] = field(default_factory=list)
 
     def seed_from(self, director_seed: TurnState) -> None:

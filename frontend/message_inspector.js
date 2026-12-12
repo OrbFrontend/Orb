@@ -2,6 +2,7 @@
 // director logs. Open states are shared except the chat's Reasoning block.
 import { api } from "./api.js";
 import { decisionOutcomes, decisionsHtml } from "./chat_decisions.js";
+import { turnHistory } from "./chat_turn.js";
 import { CHEVRON_RIGHT_ICON } from "./icons.js";
 import { sectionHtml } from "./inspector_section.js";
 import { preserveScroll } from "./scroll_follow.js";
@@ -122,7 +123,7 @@ function turnViewFromLog(msgId, data) {
 
 function liveTurnView() {
   // The reply before this turn carries the cooldowns the Director read.
-  const history = S.messages.slice(0, S.turn.cutoffIndex ?? S.messages.length);
+  const history = turnHistory(S.turn, S.messages);
   const resting = history.findLast((message) => message.role === "assistant")?.fragment_cooldowns || {};
   return turnView(null, S.lastDirectorData, resting, {
     reasoning: { director: S.reasoningDirector, writer: S.reasoningWriter, editor: S.reasoningEditor },
@@ -446,6 +447,14 @@ export function rememberInspection(msgId, data) {
   inspections.set(msgId, data ?? null);
 }
 
+/** Read and store a reply's log ahead of the repaint that shows it. A failed read leaves the reply without blocks. */
+export async function loadInspection(convId, msgId) {
+  try {
+    const data = await api.get(convUrl(convId, "messages", msgId, "director-log"));
+    if (S.activeConvId === convId) rememberInspection(msgId, data);
+  } catch (_) {}
+}
+
 /** A reply's cached `director-log` payload; undefined when not fetched yet. */
 export function rememberedInspection(msgId) {
   syncCacheConversation();
@@ -455,6 +464,8 @@ export function rememberedInspection(msgId) {
 /** Message *m*'s in-chat blocks, or "" when the setting is off or there is nothing to show. */
 export function inlineInspectorHtml(m) {
   if (!S.inspectorInline || m.role !== "assistant" || !m.id) return "";
+  // Its log is stored when the turn ends; until then renderLiveInspector fills the slot.
+  if (m.id === S.turn.liveId) return '<div class="msg-inspect-live"></div>';
   syncCacheConversation();
   const data = inspections.get(m.id);
   return data ? blocksHtml(turnViewFromLog(m.id, data)) : "";
@@ -465,7 +476,9 @@ export function ensureInspections(msgs) {
   if (!S.inspectorInline || !S.activeConvId || !msgs?.length) return;
   syncCacheConversation();
   const ids = msgs
-    .filter((m) => m.role === "assistant" && m.id && !inspections.has(m.id) && !inflight.has(m.id))
+    .filter(
+      (m) => m.role === "assistant" && m.id && m.id !== S.turn.liveId && !inspections.has(m.id) && !inflight.has(m.id),
+    )
     .map((m) => m.id);
   const convId = S.activeConvId;
   for (let start = 0; start < ids.length; start += MAX_BATCH) {
@@ -505,19 +518,38 @@ export function refreshInlineInspector(msgId) {
   restoreBoxScrolls(slot);
 }
 
-/** Repaint the streaming bubble's blocks. Returns whether its Reasoning block rendered. */
+/** The row whose blocks follow the turn: the streaming bubble, or the reply saved from it. */
+function liveRow() {
+  if (S.turn.liveId == null) return S.turn.bodyEl?.closest(".message");
+  return document.querySelector(`#chat-messages .message[data-msg-id="${S.turn.liveId}"]`);
+}
+
+/** Run *mutate* on the live blocks. The text of a saved reply is being read, so it stays put while the blocks above it grow. */
+export function holdReplyText(mutate) {
+  const text = S.turn.liveId != null ? liveRow()?.querySelector(":scope > .msg-body") : null;
+  const chat = text?.closest("#chat-messages");
+  const before = text?.getBoundingClientRect().top;
+  mutate();
+  if (!chat || before >= chat.getBoundingClientRect().bottom) return;
+  const moved = text.getBoundingClientRect().top - before;
+  if (moved) chat.scrollTop += localPx(chat, moved);
+}
+
+/** Repaint the live blocks. Returns whether the Reasoning block rendered. */
 export function renderLiveInspector() {
-  const slot = S.turn.bodyEl?.closest(".message")?.querySelector(".msg-inspect-live");
+  const slot = liveRow()?.querySelector(".msg-inspect-live");
   if (!slot) return false;
   const view = S.inspectorInline ? liveTurnView() : null;
   const reasoning = view ? reasoningBlockHtml(view) : "";
-  preserveScroll(
-    () => document.getElementById("reasoning-box"),
-    REASONING_BOTTOM_THRESHOLD,
-    () => {
-      slot.innerHTML = view ? reasoning + inspectorBlockHtml(view) : "";
-      restoreBoxScrolls(slot);
-    },
+  holdReplyText(() =>
+    preserveScroll(
+      () => document.getElementById("reasoning-box"),
+      REASONING_BOTTOM_THRESHOLD,
+      () => {
+        slot.innerHTML = view ? reasoning + inspectorBlockHtml(view) : "";
+        restoreBoxScrolls(slot);
+      },
+    ),
   );
   return reasoning !== "";
 }

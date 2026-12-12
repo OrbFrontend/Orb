@@ -277,8 +277,8 @@
         <div class="pass-step" data-s="user"><span class="pn">0</span>persist user message</div>
         <div class="pass-step" data-s="director"><span class="pn">1</span>Director pass</div>
         <div class="pass-step" data-s="writer"><span class="pn">2</span>Writer pass (streams prose)</div>
-        <div class="pass-step" data-s="editor"><span class="pn">3</span>Editor / feedback pass</div>
-        <div class="pass-step" data-s="persist"><span class="pn">4</span>persist reply + log</div>
+        <div class="pass-step" data-s="editor"><span class="pn">3</span>Editor pass</div>
+        <div class="pass-step" data-s="persist"><span class="pn">4</span>save reply, then after-reply steps</div>
       </div>
       <div class="be-note" id="beNote"><b>Black box:</b> what each pass does internally is out of scope here — see the KV-cache doc. This panel only shows <em>which</em> pass is emitting.</div>
     </div>
@@ -435,7 +435,7 @@ const STEPS = [
     dots: ["done", "done", "active"], bubble: `Eli leans in, voice dropping to a near-whisper. "You shouldn't have come back."`,
     feline: `prose finished; the status bar names the Editor work`,
     beNote: `Optional — sent only when an Editor sub-step runs. Each one names itself.`,
-    narr: `When the Editor has work, each of its sub-steps sends its own <span class="mw">step_start</span> — <code>output_auditor</code>, <code>recast</code>, <code>feedback</code> — so the status bar describes the check that is actually running. A turn with no Editor work sends none, and the stream moves on to <code>done</code>.`,
+    narr: `When the Editor has work, each of its sub-steps sends its own <span class="mw">step_start</span> — <code>output_auditor</code>, <code>recast</code>, <code>rewrite</code> — so the status bar describes the check that is actually running. A turn with no Editor work sends none, and the stream moves on to <code>done</code>.`,
   }),
 
   // 10 ── writer_rewrite (optional)
@@ -450,16 +450,16 @@ const STEPS = [
     narr: `<span class="mw">writer_rewrite</span> (optional) delivers the Editor's <code>refined_text</code>. The FE diffs it against the streamed draft, stores the diff, and swaps the bubble to the refined version — showing a <span class="tw">sentence-level diff</span> if the editor-diff toggle is on. This is the moment the reasoning indicator advances to the <span class="k">Editor dot</span>.`,
   }),
 
-  // 11 ── editor_done + feedback
+  // 11 ── editor_done
   step({
-    phase: "Turn", title: "editor_done & feedback — inspector + user note",
-    ev: "event: editor_done   ·   event: feedback", evKw: "event:", data: '{ "tool_calls": [...] }   /   { "values": { ... } }',
+    phase: "Turn", title: "editor_done — the Editor's calls reach the inspector",
+    ev: "event: editor_done", evKw: "event:", data: '{ "tool_calls": [...] }',
     dir: "tofe", kind: "meta", arrow: "BE → FE",
-    passDone: ["user", "director", "writer", "editor"], passActive: "editor", fePhase: "refining", fePhaseText: "Preparing feedback…",
+    passDone: ["user", "director", "writer", "editor"], passActive: "editor", fePhase: "refining", fePhaseText: "Auditing the draft…",
     dots: ["done", "done", "done"], bubble: `Eli leans in, his voice barely above a whisper. "You shouldn't have come back."`,
-    feline: `merge tool_calls → inspector; store feedback`,
-    beNote: `Editor pass closes. <code>feedback</code> carries user-facing notes the editor surfaced.`,
-    narr: `Two more meta events close the refining stage. <span class="mw">editor_done</span> merges the editor's tool calls into the inspector. <span class="mw">feedback</span> carries optional user-facing notes (the values shown in the inspector's Feedback block). Both are <strong>display-only</strong> — they re-render the inspector but don't touch the reply bubble. All three dots are now green.`,
+    feline: `merge tool_calls → inspector`,
+    beNote: `Editor pass closes.`,
+    narr: `One more meta event closes the refining stage. <span class="mw">editor_done</span> merges the Editor's tool calls into the inspector. It is <strong>display-only</strong> — it re-renders the inspector but doesn't touch the reply bubble. All three dots are now green.`,
   }),
 
   // 12 ── workflow events
@@ -482,11 +482,23 @@ const STEPS = [
     passDone: ["user", "director", "writer", "editor"], passActive: "persist", fePhase: "refining", fePhaseText: "Synthesizing…",
     dots: ["done", "done", "done"], bubble: `Eli leans in, his voice barely above a whisper. "You shouldn't have come back."`,
     feline: `— (FE never sees this) —`,
-    beNote: `<code>_consume_pipeline</code> intercepts <code>_result</code>, persists the assistant row + log, and does <b>not</b> forward it.`,
-    narr: `One event never crosses the wire. The pipeline emits a terminal <span class="warnword">_result</span> carrying the assembled reply; <code>_consume_pipeline</code> catches it, <strong>persists the assistant message and conversation log</strong>, then swallows it. The underscore prefix marks it internal. The browser already has every token, so it doesn't need this — but the backend needs it to commit the turn to disk before the stream ends.`,
+    beNote: `<code>_consume_pipeline</code> intercepts <code>_result</code>, saves the assistant row, and does <b>not</b> forward it.`,
+    narr: `One event never crosses the wire. Once nothing can change the reply any more, the pipeline emits an internal <span class="warnword">_result</span> carrying it; <code>_consume_pipeline</code> catches it, <strong>saves the assistant message</strong>, then swallows it. The underscore prefix marks it internal. The steps that only read the reply have not run yet.`,
   }),
 
-  // 14 ── done
+  // 14 ── reply_saved + after-reply steps
+  step({
+    phase: "Turn", title: "reply_saved — read on while the last steps run",
+    ev: "event: reply_saved   ·   event: feedback   ·   event: state", evKw: "event:", data: '{ "message_id": 42 }   /   { "values": { ... } }',
+    dir: "tofe", kind: "meta", arrow: "BE → FE", optional: true,
+    passDone: ["user", "director", "writer", "editor"], passActive: "persist", fePhase: "refining", fePhaseText: "Updating state…",
+    dots: ["done", "done", "done"], bubble: `Eli leans in, his voice barely above a whisper. "You shouldn't have come back."`,
+    feline: `refetch → the bubble becomes an <b>ordinary message</b>`,
+    beNote: `Feedback, after-reply state, World changes and sheet reviews read the <b>saved</b> text. What they change is committed, with the log, once they finish.`,
+    narr: `<span class="mw">reply_saved</span> tells the browser the reply is stored. If a step follows, the FE shows the finished message <strong>right away</strong> — a hidden reply is revealed, speech can start — while <span class="mw">feedback</span> and <span class="mw">state</span> arrive for the inspector. Sending waits for them, because the next turn reads that state; Stop skips what is left and keeps the reply.`,
+  }),
+
+  // 15 ── done
   step({
     phase: "Turn", title: "done — the terminal event",
     ev: "event: done", evKw: "event:", data: '(no data)',
@@ -498,7 +510,7 @@ const STEPS = [
     narr: `<span class="fw">done</span> is yielded last, right before the connection closes. The FE doesn't even need a handler for it — the reader simply hits end-of-stream. What matters is what happens <em>after</em>: the reply was persisted server-side during <code>_result</code>, so the browser can now trust the database.`,
   }),
 
-  // 15 ── afterStream reconcile
+  // 16 ── afterStream reconcile
   step({
     phase: "Turn", title: "afterStream() — reconcile optimistic UI with truth",
     ev: "GET  /conversations/{cid}/messages", evKw: "GET", data: '(refetch persisted turn)',
@@ -510,7 +522,7 @@ const STEPS = [
     narr: `With the stream closed, <code>afterStream</code> reconciles the optimistic UI against the server: it <strong>refetches the message list and director state</strong>, finalizes the streaming bubble in place (stamping the real assistant id, no DOM flash), flushes any edits that were queued while the stream lock was held, and clears the phase chip. The turn is complete and durable.`,
   }),
 
-  // 16 ── stop / disconnect path
+  // 17 ── stop / disconnect path
   step({
     phase: "Edge cases", title: "Stop & disconnect — closing the stream early",
     ev: "POST  /conversations/{cid}/stop", evKw: "POST", data: '(signals the abort token)',
@@ -522,7 +534,7 @@ const STEPS = [
     narr: `A turn can end early. Clicking Stop sends <span class="fw">POST /stop</span>, which fires the conversation's <code>abort_token</code> — the backend breaks its LLM loop and closes the upstream connection cleanly. If the user just closes the tab, a background watcher polling <code>is_disconnected()</code> trips the same token. Either way, <code>_consume_pipeline</code>'s <code>finally</code> still runs, persisting whatever prose streamed so far. A per-conversation <strong>lock</strong> ensures only one stream runs at a time; a second concurrent <code>/send</code> gets an immediate <span class="warnword">error</span> event.`,
   }),
 
-  // 17 ── error
+  // 18 ── error
   step({
     phase: "Edge cases", title: "error — a single failure event",
     ev: "event: error", evKw: "event:", data: 'data: Conversation not found',
@@ -534,7 +546,7 @@ const STEPS = [
     narr: `Failures arrive as a plain <span class="mw">error</span> event whose <code>data</code> is a human-readable string. The FE just toasts it. Because cleanup lives in <code>afterStream</code> and the backend's <code>finally</code>, an error mid-turn still leaves both sides consistent — partial prose is persisted, the lock is released, the phase chip clears. The protocol has exactly one error channel; there's no separate HTTP error code mid-stream.`,
   }),
 
-  // 18 ── summary
+  // 19 ── summary
   step({
     phase: "Recap", title: "The whole contract on one wire",
     ev: "event: <name>", evKw: "event:", data: 'name routes; payload fills in detail',

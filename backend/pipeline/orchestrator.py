@@ -1,4 +1,4 @@
-"""Sequence the Director, Writer, Editor, and post-pipeline stages."""
+"""Sequence the Director, Writer, Editor, post-pipeline, and after-reply stages."""
 
 from __future__ import annotations
 
@@ -37,7 +37,7 @@ from .failures import (
     step_failure_warning,
 )
 from .passes.director import DirectorJudge, apply_state_step_result, cooldown, director_stage, state_event_payload
-from .passes.editor import editor_stage
+from .passes.editor import editor_stage, feedback_stage, turn_conditions
 from .passes.judge import JudgeConfig, JudgeResult
 from .passes.state import StateContract, StateStepResult, offered_state_ids, state_step
 from .passes.writer import strip_speaker_label, writer_stage
@@ -52,7 +52,7 @@ logger = logging.getLogger(__name__)
 
 
 def _make_result(state: TurnState) -> ResultEvent:
-    """Build the terminal ``_result`` event, which hands *state* to persistence."""
+    """Build the ``_result`` event, which hands the finished reply in *state* to persistence."""
     return {"event": "_result", "data": state}
 
 
@@ -182,7 +182,9 @@ async def run_pipeline(
     """Run the director -> writer -> editor passes for one turn.
 
     Streams SSE events as each pass runs, retains the post-Editor draft, then runs post-pipeline hooks (Format Consistency,
-    Prose Rewriter, and artifact workflows) before emitting one ``_result`` event.
+    Prose Rewriter, and artifact workflows) and emits one ``_result`` event: the reply is final, so persistence saves it there.
+    The steps that only read the reply run after that, while the user already reads it. What they change on the same state is
+    committed once this generator ends.
 
     A stop during the director pass exits cleanly with no output. A stop during the writer pass still emits ``_result`` with the
     partial draft so persistence can save it.
@@ -288,7 +290,6 @@ async def run_pipeline(
             settings=settings,
             turn_message=turn_message,
             phrase_bank=phrase_bank,
-            feedback_fragments=feedback_fragments,
             reply_edit_fragments=reply_edit_fragments,
             editor_audit_history=editor_audit_history,
             kv_tracker=kv_tracker,
@@ -300,12 +301,6 @@ async def run_pipeline(
     ):
         yield ev
 
-    # A group speaker's Editor fires go back into the shared Director result, so every later speaker's message carries them and
-    # the next exchange's baseline (its last reply) keeps them. The speaker started from that result, and only the Editor has
-    # changed its cooldowns since.
-    if director_seed is not None:
-        director_seed.fragment_cooldowns = dict(state.fragment_cooldowns)
-
     if (relabeled := _restrip_speaker_label(state, speaker)) is not None:
         yield relabeled
 
@@ -314,8 +309,8 @@ async def run_pipeline(
     # happens atomically with the final assistant message.
     state.writer_draft = state.resp_text
 
-    # A stop during an Editor sub-step keeps the latest authoritative draft but must not start Feedback-adjacent work or any
-    # secondary workflow. This is the post-Writer counterpart to the abort boundary above.
+    # A stop during an Editor sub-step keeps the latest authoritative draft but must not start any secondary workflow or
+    # after-reply step. This is the post-Writer counterpart to the abort boundary above.
     if client.is_aborted:
         yield _make_result(state)
         kv_tracker.log_summary()
@@ -337,6 +332,26 @@ async def run_pipeline(
     ):
         yield ev
 
+    # Nothing below changes the reply, so it is saved now: the reader does not wait for the steps that only read it.
+    yield _make_result(state)
+
+    if feedback_fragments and post_writer_enabled(settings) and _reply_stands(state, client):
+        # The branch the Editor read: a steered regeneration's conditions see the original messages.
+        branch = editor_audit_history if editor_audit_history is not None else history
+        async for ev in staged(
+            STAGE_AFTER_REPLY,
+            feedback_stage(
+                cfg,
+                state,
+                settings=settings,
+                fragments=feedback_fragments,
+                conditions=turn_conditions(branch, turn_message, state.resp_text),
+                macros=macros,
+                kv_tracker=kv_tracker,
+            ),
+        ):
+            yield ev
+
     # `run_exchange_final` is what makes these steps once-per-exchange rather than once-per-speaker; the driver only builds a
     # sheet turn for the final speaker, and the gate here is what keeps that true if another caller forgets.
     if run_exchange_final:
@@ -353,7 +368,11 @@ async def run_pipeline(
         ):
             yield ev
 
-    yield _make_result(state)
+    # A group speaker's Editor and feedback fires go back into the shared Director result, so every later speaker's message
+    # carries them and the next exchange's baseline (its last reply) keeps them. The speaker started from that result, and only
+    # its own fragments have changed its cooldowns since.
+    if director_seed is not None:
+        director_seed.fragment_cooldowns = dict(state.fragment_cooldowns)
     kv_tracker.log_summary()
 
 
@@ -480,8 +499,8 @@ async def _reply_stages(
 ) -> AsyncIterator[CoreTurnEvent]:
     """The steps that judge the finished reply: after-reply state, then world changes, then sheet updates.
 
-    Last, deliberately: they judge the prose that will actually be persisted, so they sit after the editor and after any
-    draft-rewriting post-pipeline hook. Each is skipped on an empty draft (no message to anchor the changes to, nothing to
+    Last, deliberately: they judge the prose that was persisted, so they sit after the editor, after any draft-rewriting
+    post-pipeline hook, and after the save. Each is skipped on an empty draft (no message to anchor the changes to, nothing to
     derive world state from) and once a stop has arrived, so a stop never starts a fresh call.
     """
     resting = cooldown.blocked(director.get("fragment_cooldowns") or {})

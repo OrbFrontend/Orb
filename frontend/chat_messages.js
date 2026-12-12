@@ -7,6 +7,7 @@ import {
   RENDER_WINDOW_SIZE,
   renderMessages,
   setMessages,
+  streamBlocks,
 } from "./chat_core.js";
 import { clearInspectedMessage, clearWorkflowPhase, inspectMessage, setWorkflowPhase } from "./chat_inspector.js";
 import {
@@ -131,7 +132,7 @@ window.addEventListener("resize", () => {
 });
 
 async function deleteMessage(msgId) {
-  if (streamBusy() || S.conversationLoading) return;
+  if (streamBlocks() || S.conversationLoading) return;
   if (!requestSendPermission()) return;
   const cid = S.activeConvId;
   const token = S.conversationViewToken;
@@ -171,7 +172,7 @@ async function deleteMessage(msgId) {
 const PROSE_REWRITE_CHANNEL = "prose-rewrite";
 
 async function rewriteMessageProse(msgId, button) {
-  if (!S.activeConvId || streamBusy()) return;
+  if (!S.activeConvId || streamBlocks()) return;
   const source = S.messages.find((m) => m.id === msgId)?.content || "";
   const selection = pressedSelection(button, msgId);
   if (selection === false) {
@@ -267,7 +268,7 @@ function applyProseRewriteSnapshot(msgId, content) {
 let _branchSwitchSeq = 0;
 
 async function switchBranch(msgId) {
-  if (!msgId || streamBusy() || S.conversationLoading) return;
+  if (!msgId || streamBlocks() || S.conversationLoading) return;
   if (!requestSendPermission()) return;
   const seq = ++_branchSwitchSeq;
   const cid = S.activeConvId;

@@ -124,7 +124,7 @@ async def test_failed_reply_save_rolls_back_director_state_and_message(client, d
     assert await db.all("SELECT id FROM messages WHERE conversation_id = 'atomic'") == []
     await db.execute("DROP TRIGGER fail_leaf")
     await db.commit()
-    message_id, _, _ = await persistence._persist_result("atomic", res, {"enable_agent": True}, None, 1)
+    message_id, _ = await persistence._persist_result("atomic", res, {"enable_agent": True}, None, 1)
     assert message_id is not None
     state = await database.get_director_state("atomic")
     assert state["active_moods"] == ["tense"] and state["macro_choices"] == {"choice": "new"}

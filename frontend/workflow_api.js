@@ -32,7 +32,7 @@ import { pressedSelection } from "./message_selection.js";
 import { closeModal, setModalCloseGuard, showConfirmModal, showModal } from "./modal.js";
 import { refreshLocalMlStatus } from "./settings.js";
 import { sseEvents, streamPost } from "./sse.js";
-import { effectiveWorkflowEnabled, localMlReady, S, subscribe, turnActive } from "./state.js";
+import { effectiveWorkflowEnabled, localMlReady, S, subscribe, turnWriting } from "./state.js";
 import { broadcastWorkflowMutation } from "./tabLock.js";
 import { convUrl, esc, escAttr, notifyError, toast, workflowAttachmentUrl } from "./utils.js";
 import { startWorkflowJob, stopButtonState, stopWorkflowJob } from "./workflow_jobs.js";
@@ -176,11 +176,11 @@ export function registerRegenerateSettled(wid, fn) {
 let _repaintQueued = false;
 
 export function requestRepaint() {
-  if (turnActive() || _repaintQueued) return;
+  if (turnWriting() || _repaintQueued) return;
   _repaintQueued = true;
   requestAnimationFrame(() => {
     _repaintQueued = false;
-    if (!turnActive()) renderMessages();
+    if (!turnWriting()) renderMessages();
   });
 }
 

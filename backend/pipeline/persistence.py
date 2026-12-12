@@ -6,7 +6,7 @@ import asyncio
 import contextlib
 import logging
 from collections.abc import AsyncIterator, Awaitable, Callable
-from typing import Any
+from typing import Any, TypeVar
 
 from .. import database as db
 from ..core import resolve_inline
@@ -14,7 +14,7 @@ from ..core.settings import Settings
 from ..features import lorebook
 from ..workflows.attachment_cache import project_rejected_attachment
 from .events import HookEvent, PipelineEvent, PublicTurnEvent, WorldChangeData
-from .failures import STAGE_SAVE, mark_stage
+from .failures import STAGE_SAVE, mark_stage, step_failure_warning
 from .state import TurnState
 from .subject_tags import tag_saved_reply
 from .timing import latency_event
@@ -23,15 +23,19 @@ logger = logging.getLogger(__name__)
 
 ResultCallback = Callable[[TurnState, int | None], Awaitable[None]]
 
-# What ``_persist_result`` returns: the assistant row id, rejected attachments, and the staged World proposals.
-_Saved = tuple[int | None, list[dict], list[WorldChangeData]]
+# What ``_persist_result`` returns: the assistant row id and rejected attachments.
+_Saved = tuple[int | None, list[dict]]
+# What ``_finish_reply`` returns: the staged World proposals, and the failure that kept the after-reply state from being saved.
+_Finished = tuple[list[WorldChangeData], Exception | None]
+_T = TypeVar("_T")
 
 
 def conversation_log_writer(conversation_id: str, log_turn_index: int) -> ResultCallback:
     """Return an async callback that writes the ``conversation_logs`` row for this turn.
 
-    The callback runs right after the assistant message is saved. Normal turns log at the user turn index; branch-creating paths
-    (fork-edit, regenerate) log at the assistant turn index so their log rows stay distinguishable.
+    The callback runs once the turn's last step has finished, so the row holds what every step produced. Normal turns log at the
+    user turn index; branch-creating paths (fork-edit, regenerate) log at the assistant turn index so their log rows stay
+    distinguishable.
     """
 
     async def _on_result(res: TurnState, asst_id: int | None) -> None:
@@ -57,7 +61,7 @@ def conversation_log_writer(conversation_id: str, log_turn_index: int) -> Result
 
 
 async def _stage_world_proposals(res: TurnState, user_msg_id: int | None, asst_id: int) -> list[WorldChangeData]:
-    """Stage validated proposals after assistant persistence, returning event payloads in World order.
+    """Stage validated proposals on the saved reply, returning event payloads in World order.
 
     Log failures per World without failing the already committed reply or dropping other proposals.
     """
@@ -96,12 +100,12 @@ async def _persist_result(
     turn_index: int,
     speaker_member_id: str | None = None,
     exchange_id: str | None = None,
-    world_source_user_msg_id: int | None = None,
 ) -> _Saved:
-    """Persist the assistant message and turn side effects.
+    """Persist the assistant message with what the turn produced up to it.
 
-    A turn with no reply text commits nothing, the Director's moods included: a regeneration starts from the branch's earlier
-    moods, and an empty attempt (stopped before any prose) must not write those over the committed ones.
+    What the steps after it change is ``_finish_reply``'s to commit. A turn with no reply text commits nothing, the Director's
+    moods included: a regeneration starts from the branch's earlier moods, and an empty attempt (stopped before any prose) must
+    not write those over the committed ones.
     """
     # Skip empty drafts. Inline macros normally freeze after Writer streaming; this is a backstop for other paths. Update res so
     # speaker_done and the DB share settled text, avoiding rerolls and cross-turn prefix drift.
@@ -121,7 +125,7 @@ async def _persist_result(
             # Commit decisions and cooldowns with the reply so partial output remains replayable.
             decision_evaluations=res.decision_evaluations,
             decision_cooldowns=res.decision_cooldowns,
-            # The state the reply produced commits in the same transaction, so a saved reply and its state cannot diverge.
+            # The state the reply was written with commits in the same transaction, so the two cannot diverge.
             state_events=res.state_events,
             speaker_member_id=speaker_member_id,
             exchange_id=exchange_id,
@@ -144,24 +148,52 @@ async def _persist_result(
                     asst_id,
                 )
         await _save_reply_prompt(conversation_id, asst_id, res, settings)
-        # Tag the final saved text after all editing and secondary workflows have finished.
-        await tag_saved_reply(asst_id, resp_text, settings)
         # Counter seed scans existing rows, so this must run after add_message.
         try:
             await db.add_generated_chars(len(resp_text))
         except Exception:
             logger.exception("Failed to update generated-chars counter; row already committed")
-        proposals = await _stage_world_proposals(res, world_source_user_msg_id, asst_id)
-        return asst_id, rejected, proposals
+        return asst_id, rejected
     logger.info("Skipping assistant message persistence: resp_text is empty (reasoning‑only output)")
     if res.state_events:
         logger.info("Dropping %d state change(s): turn produced no assistant message", len(res.state_events))
-    if res.world_proposals:
-        logger.info(
-            "Dropping %d world change proposal(s): turn produced no assistant message to anchor them to",
-            len(res.world_proposals),
-        )
-    return None, [], []
+    return None, []
+
+
+async def _finish_reply(
+    conversation_id: str,
+    asst_id: int | None,
+    res: TurnState,
+    settings: Settings,
+    *,
+    saved_events: int,
+    saved_cooldowns: dict[str, int],
+    world_source_user_msg_id: int | None,
+    extra_on_result: ResultCallback | None,
+) -> _Finished:
+    """Commit what the steps after the saved reply produced, then write the turn's log row.
+
+    *saved_events* and *saved_cooldowns* are what the reply's own save already wrote. The reply is safe by now, so a failure
+    here is returned or logged, never raised.
+    """
+    proposals: list[WorldChangeData] = []
+    failure: Exception | None = None
+    if asst_id is not None:
+        state_events = res.state_events[saved_events:]
+        if state_events or res.fragment_cooldowns != saved_cooldowns:
+            try:
+                await db.add_after_reply_changes(conversation_id, asst_id, state_events, res.fragment_cooldowns)
+            except Exception as exc:
+                logger.exception("Failed to save the after-reply changes of message %s; the reply is unaffected", asst_id)
+                failure = exc
+        proposals = await _stage_world_proposals(res, world_source_user_msg_id, asst_id)
+        await tag_saved_reply(asst_id, res.resp_text, settings)
+    if extra_on_result:
+        try:
+            await extra_on_result(res, asst_id)
+        except Exception:
+            logger.exception("Failed to save conversation log")
+    return proposals, failure
 
 
 async def _fallback_persist(
@@ -173,7 +205,6 @@ async def _fallback_persist(
     *,
     speaker_member_id: str | None,
     exchange_id: str | None,
-    world_source_user_msg_id: int | None,
     extra_on_result: ResultCallback | None,
 ) -> Exception | None:
     """Best-effort persist of live state when the pipeline exits before _result.
@@ -185,7 +216,7 @@ async def _fallback_persist(
         if not res.resp_text.strip():
             logger.info("Fallback persistence: the turn produced no reply text; nothing saved")
             return None
-        asst_id, _, _ = await _persist_result(
+        asst_id, _ = await _persist_result(
             conversation_id,
             res,
             settings,
@@ -193,17 +224,22 @@ async def _fallback_persist(
             turn_index,
             speaker_member_id=speaker_member_id,
             exchange_id=exchange_id,
-            world_source_user_msg_id=world_source_user_msg_id,
         )
         logger.info("Fallback persistence saved incomplete assistant message (%d chars)", len(res.resp_text))
     except Exception as exc:
         logger.exception("Fallback persistence failed")
         return exc
-    if extra_on_result:
-        try:
-            await extra_on_result(res, asst_id)
-        except Exception:
-            logger.exception("Failed to save conversation log")
+    # No step ran on the reply, so this only tags it and writes the log.
+    await _finish_reply(
+        conversation_id,
+        asst_id,
+        res,
+        settings,
+        saved_events=len(res.state_events),
+        saved_cooldowns=res.fragment_cooldowns,
+        world_source_user_msg_id=None,
+        extra_on_result=extra_on_result,
+    )
     return None
 
 
@@ -220,11 +256,12 @@ async def _shielded_fallback(*args: Any, **kwargs: Any) -> Exception | None:
         return await task
 
 
-async def _finish_save(task: asyncio.Future[_Saved]) -> _Saved:
-    """Await the reply's one save through a cancellation of the caller.
+async def _finish_save(task: asyncio.Future[_T]) -> _T:
+    """Await one of the turn's saves through a cancellation of the caller.
 
-    The save runs past the INSERT's commit (message state, counters, World proposals), so a cancellation there must not abandon
-    it half-way or let a fallback insert the reply again. The caller waits for the same task, then its cancellation continues.
+    The reply's save runs past the INSERT's commit (message state, counters), and the one after it ends with the log row's bare
+    INSERT, so a cancellation there must not abandon either half-way or write it again. The caller waits for the same task, then
+    its cancellation continues.
     """
     try:
         return await asyncio.shield(task)
@@ -233,25 +270,6 @@ async def _finish_save(task: asyncio.Future[_Saved]) -> _Saved:
             with contextlib.suppress(Exception):
                 await task
         raise
-
-
-async def _shielded_log_save(extra_on_result: ResultCallback, res: TurnState, asst_id: int | None) -> None:
-    """Run the ``extra_on_result`` callback exactly once under ``asyncio.shield``.
-
-    The callback writes a ``conversation_logs`` row (a bare INSERT with no dedup guard). Cancellation is not retried -- a partial
-    write already committed the row, and re-running would create a duplicate. Non-cancel errors are swallowed so a log failure
-    never crashes the turn.
-    """
-
-    async def _run():
-        try:
-            await extra_on_result(res, asst_id)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("Failed to save conversation log")
-
-    await asyncio.shield(_run())
 
 
 async def consume_pipeline(
@@ -269,9 +287,10 @@ async def consume_pipeline(
     emit_done: bool = True,
     world_source_user_msg_id: int | None = None,
 ) -> AsyncIterator[PublicTurnEvent]:
-    """Forward pipeline events, persist _result, then emit done.
+    """Forward pipeline events, persist the reply at _result and announce it, then emit done.
 
-    After saving, call extra_on_result(res, asst_id) if supplied. Finally saves live state on abort/error before _result. Save
+    The steps after _result only read the saved reply. However the pipeline ends, what they changed is committed once, and
+    extra_on_result(res, asst_id) is called if supplied. Finally saves live state on abort/error before _result. Save the reply
     at most once; mark and raise save failures as STAGE_SAVE even on stopped turns.
     """
     res = TurnState()
@@ -284,81 +303,18 @@ async def consume_pipeline(
     # The ``_result`` save, once started. Its INSERT may commit before a
     # cancellation lands, so from then on the fallback never runs.
     saving: asyncio.Future[_Saved] | None = None
+    # What that save wrote of the state the after-reply steps go on changing.
+    saved_events = 0
+    saved_cooldowns: dict[str, int] = {}
+    proposals: list[WorldChangeData] = []
+    unsaved: Exception | None = None
     exiting: BaseException | None = None
 
-    try:
-        async for event in pipeline:
-            if isinstance(event, HookEvent):
-                yield event
-                continue
-            if event["event"] == "token":
-                accumulated_text += event["data"]
-                yield event
-            elif event["event"] == "_turn_state":
-                live = event["data"]
-            elif event["event"] == "_result":
-                res = event["data"]
-                saving = asyncio.ensure_future(
-                    _persist_result(
-                        conversation_id,
-                        res,
-                        settings,
-                        user_msg_id,
-                        turn_index,
-                        speaker_member_id=speaker_member_id,
-                        exchange_id=exchange_id,
-                        world_source_user_msg_id=world_source_user_msg_id,
-                    )
-                )
-                try:
-                    asst_id, rejected, proposals = await _finish_save(saving)
-                except Exception as exc:
-                    mark_stage(exc, STAGE_SAVE)
-                    raise
-                persisted = True
-                for proposal in proposals:
-                    # Ordered before `done` on purpose: the frontend paints the proposal cards from the same repaint that
-                    # finalises the reply. One event per World -- the payload names a single changeset.
-                    yield {"event": "world_change_proposed", "data": proposal}
-                if rejected and asst_id is not None:
-                    # originating_attachment_id is None (first-write rejection, no DB row).
-                    yield {
-                        "event": "workflow_attachments_rejected",
-                        "data": {"message_id": asst_id, "rejected": [project_rejected_attachment(a, None) for a in rejected]},
-                    }
-            else:
-                yield event
-    except BaseException as exc:
-        exiting = exc
-        raise
-    finally:
-        # Runs on every exit path (normal, exception, cancellation) exactly once.
-        # Cancelled while the save finished: keep its result for the log row.
-        if saving is not None and not persisted and saving.done() and not saving.cancelled() and saving.exception() is None:
-            asst_id, _, _ = saving.result()
-            persisted = True
-        if saving is None:
-            save_error = await _shielded_fallback(
-                conversation_id,
-                live if live is not None else TurnState(resp_text=accumulated_text),
-                settings,
-                user_msg_id,
-                turn_index,
-                speaker_member_id=speaker_member_id,
-                exchange_id=exchange_id,
-                world_source_user_msg_id=world_source_user_msg_id,
-                extra_on_result=extra_on_result,
-            )
-            # The reply is lost, which outweighs whatever ended the turn (that
-            # stays the cause). A closed or cancelled stream has nowhere to say it.
-            if save_error is not None and not isinstance(exiting, (GeneratorExit, asyncio.CancelledError)):
-                mark_stage(save_error, STAGE_SAVE)
-                raise save_error from exiting
-        elif persisted and extra_on_result:
-            await _shielded_log_save(extra_on_result, res, asst_id)
-
-    if exchange_id is not None and speaker_member_id is not None:
-        yield {
+    def speaker_done() -> PublicTurnEvent | None:
+        """A group speaker's confirmation, naming the saved row; None for a solo turn."""
+        if exchange_id is None or speaker_member_id is None:
+            return None
+        return {
             "event": "speaker_done",
             "data": {
                 "exchange_id": exchange_id,
@@ -375,5 +331,98 @@ async def consume_pipeline(
                 "content": res.resp_text if persisted else accumulated_text,
             },
         }
+
+    try:
+        async for event in pipeline:
+            if isinstance(event, HookEvent):
+                yield event
+                continue
+            if event["event"] == "token":
+                accumulated_text += event["data"]
+                yield event
+            elif event["event"] == "_turn_state":
+                live = event["data"]
+            elif event["event"] == "_result":
+                res = event["data"]
+                saved_events, saved_cooldowns = len(res.state_events), dict(res.fragment_cooldowns)
+                saving = asyncio.ensure_future(
+                    _persist_result(
+                        conversation_id,
+                        res,
+                        settings,
+                        user_msg_id,
+                        turn_index,
+                        speaker_member_id=speaker_member_id,
+                        exchange_id=exchange_id,
+                    )
+                )
+                try:
+                    asst_id, rejected = await _finish_save(saving)
+                except Exception as exc:
+                    mark_stage(exc, STAGE_SAVE)
+                    raise
+                persisted = True
+                if rejected and asst_id is not None:
+                    # originating_attachment_id is None (first-write rejection, no DB row).
+                    yield {
+                        "event": "workflow_attachments_rejected",
+                        "data": {"message_id": asst_id, "rejected": [project_rejected_attachment(a, None) for a in rejected]},
+                    }
+                # Announced before the steps that read the reply, so the browser can show it while they run.
+                if confirmation := speaker_done():
+                    yield confirmation
+                elif asst_id is not None:
+                    yield {"event": "reply_saved", "data": {"message_id": asst_id}}
+            else:
+                yield event
+    except BaseException as exc:
+        exiting = exc
+        raise
+    finally:
+        # Runs on every exit path (normal, exception, cancellation) exactly once.
+        # Cancelled while the save finished: keep its result for the log row.
+        if saving is not None and not persisted and saving.done() and not saving.cancelled() and saving.exception() is None:
+            asst_id, _ = saving.result()
+            persisted = True
+        if saving is None:
+            save_error = await _shielded_fallback(
+                conversation_id,
+                live if live is not None else TurnState(resp_text=accumulated_text),
+                settings,
+                user_msg_id,
+                turn_index,
+                speaker_member_id=speaker_member_id,
+                exchange_id=exchange_id,
+                extra_on_result=extra_on_result,
+            )
+            # The reply is lost, which outweighs whatever ended the turn (that
+            # stays the cause). A closed or cancelled stream has nowhere to say it.
+            if save_error is not None and not isinstance(exiting, (GeneratorExit, asyncio.CancelledError)):
+                mark_stage(save_error, STAGE_SAVE)
+                raise save_error from exiting
+        elif persisted:
+            proposals, unsaved = await _finish_save(
+                asyncio.ensure_future(
+                    _finish_reply(
+                        conversation_id,
+                        asst_id,
+                        res,
+                        settings,
+                        saved_events=saved_events,
+                        saved_cooldowns=saved_cooldowns,
+                        world_source_user_msg_id=world_source_user_msg_id,
+                        extra_on_result=extra_on_result,
+                    )
+                )
+            )
+
+    if unsaved is not None:
+        yield step_failure_warning(unsaved, "state", stage=STAGE_SAVE)
+    for proposal in proposals:
+        # Ordered before `done` on purpose: the frontend paints the proposal cards from the refetch that ends the turn. One
+        # event per World -- the payload names a single changeset.
+        yield {"event": "world_change_proposed", "data": proposal}
+    if not persisted and (confirmation := speaker_done()):
+        yield confirmation
     if emit_done:
         yield {"event": "done"}

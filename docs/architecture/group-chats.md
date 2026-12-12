@@ -103,7 +103,8 @@ super-regenerate, and Magic Rewrite follow the speaker already recorded on the
 message and do not consume a pin.
 
 The Director and pre-pipeline setup run once per exchange. Each planned speaker
-then runs the Writer, Editor, feedback, and post-workflow path. Messages form
+then runs the Writer, Editor, and post-workflow path. Its reply is saved and
+confirmed with `speaker_done`, and its feedback follows. Messages form
 
 ```text
 user → speaker 1 → speaker 2 → …

@@ -2,7 +2,7 @@ import { registerActions } from "./actions.js";
 import { api } from "./api.js";
 import { renderMessages } from "./chat_core.js";
 import { currentDecisionsHtml } from "./chat_decisions.js";
-import { turnLabel } from "./chat_turn.js";
+import { turnHistory, turnLabel } from "./chat_turn.js";
 import { expressionLabels, expressionPlaybackCue } from "./expression_playback.js";
 import { syncGenerationStatusMarquee } from "./generation_status.js";
 import { cardDefTokens } from "./group_cast.js";
@@ -11,6 +11,7 @@ import { worldName } from "./lorebooks.js";
 import {
   buildFeedbackHtml,
   buildStateHtml,
+  holdReplyText,
   injectionHtml,
   latencyHtml,
   moodsHtml,
@@ -90,10 +91,12 @@ const withReasoningScroll = (mutate) =>
 
 export function appendReasoningDelta(box, delta) {
   if (!box) return;
-  preserveScroll(
-    () => box,
-    REASONING_BOTTOM_THRESHOLD,
-    () => box.appendChild(document.createTextNode(delta)),
+  holdReplyText(() =>
+    preserveScroll(
+      () => box,
+      REASONING_BOTTOM_THRESHOLD,
+      () => box.appendChild(document.createTextNode(delta)),
+    ),
   );
 }
 
@@ -443,7 +446,7 @@ function currentMoodsHtml() {
   const inspecting = S.inspectedMsgId != null;
   if (!inspecting && !turnActive() && !S.messages.some((message) => message.role === "assistant")) return "";
   const data = inspecting ? S.inspectedDirectorData : S.lastDirectorData;
-  const history = turnActive() ? S.messages.slice(0, S.turn.cutoffIndex ?? S.messages.length) : S.messages;
+  const history = turnActive() ? turnHistory(S.turn, S.messages) : S.messages;
   const lastAssistant = history.findLast((message) => message.role === "assistant");
   // A saved reply stores cooldowns for the following turn. Read the baseline
   // before this reply, including before the whole exchange in group chats.

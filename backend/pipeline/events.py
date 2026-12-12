@@ -133,6 +133,10 @@ class DecisionsData(TypedDict):
     inherited: NotRequired[Literal[1]]
 
 
+class ReplySavedData(TypedDict):
+    message_id: int
+
+
 class WorldChangeData(TypedDict):
     message_id: int
     changeset: WorldChangesetRow
@@ -259,6 +263,11 @@ class DecisionsEvent(TypedDict):
     data: DecisionsData
 
 
+class ReplySavedEvent(TypedDict):
+    event: Literal["reply_saved"]
+    data: ReplySavedData
+
+
 class WorldChangeEvent(TypedDict):
     event: Literal["world_change_proposed"]
     data: WorldChangeData
@@ -313,6 +322,7 @@ CoreTurnEvent = (
     | FeedbackEvent
     | StateEvent
     | DecisionsEvent
+    | ReplySavedEvent
     | WorldChangeEvent
     | AttachmentsRejectedEvent
     | SpeakingPlanEvent

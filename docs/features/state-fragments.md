@@ -69,6 +69,10 @@ Automatic updates need the **Agent** enabled. **Before the Writer** also needs
 **Post-Writer Fragments** and adds an Agent call; **Individual
 fragment processing** updates each fragment separately.
 
+**After the reply** updates run once the reply is saved and shown, so you can
+read it meanwhile. Your next message waits for them, since it needs the new
+facts; **Stop** skips the updates that are left and keeps the reply.
+
 A one-value fragment updated **Before the Writer** is filled in the Director's
 last request, after every Director fragment and every decision between them,
 so it reflects the whole scene direction and adds no call of its own.

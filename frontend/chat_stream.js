@@ -59,7 +59,7 @@ import {
 import { refreshCharacters } from "./library_sidebar.js";
 import { fitMessageCards } from "./message_fit.js";
 import { renderMessageDiffHtml, renderMessageHtml } from "./message_html.js";
-import { REASONING_PASSES, rememberBoxScrolls } from "./message_inspector.js";
+import { loadInspection, REASONING_PASSES, rememberBoxScrolls } from "./message_inspector.js";
 import { beginStream, finish } from "./operations.js";
 import { ensurePersonaPinned } from "./settings_personas.js";
 import { sseEvents, streamPost, unescapeSSE } from "./sse.js";
@@ -74,6 +74,7 @@ import {
   streamBusy,
   streamingHidden,
   turnActive,
+  turnWriting,
 } from "./state.js";
 import { refreshState } from "./state_panel.js";
 import { settledReply, streamAnchor } from "./stream_settle.js";
@@ -192,7 +193,7 @@ setCardScriptRepaint(() => {
     S.pendingRefineDiff = streamingRefineDiff(S.editorDraftBaseline, _paintSource);
     if (S.pendingRefineDiff && S.showEditorDiff && !previewFrozen())
       smoothUpdateBody(S.turn.bodyEl, renderMessageDiffHtml(S.pendingRefineDiff.ops));
-  } else if (!active && S.pendingRefineDiff?.msgId) {
+  } else if (S.pendingRefineDiff?.msgId) {
     settleRefineDiff(S.messages.find((message) => message.id === S.pendingRefineDiff.msgId));
   }
   renderMessages();
@@ -323,7 +324,7 @@ function createStreamingDiv(name = null, memberId = null) {
 export function restoreStreamingView() {
   syncGenerationStatus();
   const turn = S.turn;
-  if (!turnActive() || !S.streamOp) return;
+  if (!turnWriting() || !S.streamOp) return;
   if (S.groupCast && !turn.speaker) return;
   const div = turn.bodyEl?.closest(".message") || createStreamingDiv(turn.speaker?.name, turn.speaker?.member_id);
   if (S.streamOp.holder) S.streamOp.holder.el = div;
@@ -403,6 +404,78 @@ function streamingRefineDiff(baseline, text) {
   return hasDiffChange(ops) ? { original, ops } : null;
 }
 
+// Rows the stream drew, or gave an id in place, take the key the list knows them by: the repaint that adopts them then swaps
+// each one where it stands instead of replaying its entrance.
+function adoptStreamedRows() {
+  for (const row of document.querySelectorAll("#chat-messages > .message[data-msg-id]")) {
+    if (Number(row.dataset.msgId)) row.dataset.rkey = `m${row.dataset.msgId}`;
+  }
+}
+
+// Edits made during the turn are saved when it ends; a refetch before that must not bring the old text back.
+function keepUnsavedEdits(state) {
+  const sentId = state.turn.pendingUserMsg?.id;
+  for (const m of state.messages) {
+    if (m.id in state.queuedEdits) m.content = state.queuedEdits[m.id];
+    else if (state.pendingUserMsgEdit != null && m.id === sentId) m.content = state.pendingUserMsgEdit;
+  }
+}
+
+// Reveal the replies *turn* held back, at the reader's pace. Those a group streamed before its first expressive speaker stay.
+function playHeldReplies(op, turn, messages) {
+  const streamedLive = new Set(turn.completedIds.slice(0, turn.liveGroupReplies));
+  const replies = messages.filter(
+    (msg) =>
+      msg.role === "assistant" &&
+      msg.id &&
+      !op.anchor.knownIds.has(msg.id) &&
+      !streamedLive.has(msg.id) &&
+      (turn.exchangeId == null || msg.exchange_id === turn.exchangeId),
+  );
+  void startExpressionPlayback(replies);
+}
+
+/**
+ * Show the turn's saved replies while the steps that only read them still run, instead of when the last one answers. They are
+ * ordinary rows of the list from here; the turn keeps the status line, the live Inspector blocks and Stop until it ends.
+ */
+async function showSavedReplies(op) {
+  const state = op.state;
+  const turn = state.turn;
+  let msgs;
+  try {
+    msgs = await api.get(convUrl(op.convId, "messages"));
+  } catch (_) {
+    return; // the refetch that ends the turn shows them
+  }
+  const from = msgs.findIndex((m) => m.role === "assistant" && m.id && !op.anchor.knownIds.has(m.id));
+  if (from < 0) return;
+  setMessages(msgs, state);
+  keepUnsavedEdits(state);
+  const reply = state.messages.findLast((m) => m.role === "assistant" && m.id);
+  const bubble = turn.bodyEl?.closest(".message");
+  const held = turn.expressionBuffering;
+  Object.assign(turn, {
+    repliesFrom: from,
+    liveId: reply.id,
+    cutoffIndex: null,
+    bodyEl: null,
+    expressionBuffering: false,
+  });
+  op.holder.el = null;
+  if (!isViewing(state)) return;
+  cancelStreamingPaint();
+  followStreamingMessage(null);
+  if (bubble) {
+    bubble.setAttribute("data-msg-id", reply.id);
+    rememberBoxScrolls(bubble);
+  }
+  adoptStreamedRows();
+  settleRefineDiff(reply);
+  if (held) playHeldReplies(op, turn, state.messages);
+  renderMessages();
+}
+
 async function afterStream(op, { settled = true } = {}) {
   const state = op.state || conversationState(op.convId);
   if (isViewing(state)) {
@@ -437,6 +510,8 @@ async function afterStream(op, { settled = true } = {}) {
     toast(`Failed to sync messages: ${e.message}`, true);
   }
   if (synced && !settled) toast("Failed to sync messages: the stopped reply may still be saving", true);
+  // The stored Inspector blocks replace the live ones in the one repaint below.
+  if (turn.liveId != null && S.inspectorInline && isViewing(state)) await loadInspection(op.convId, turn.liveId);
 
   if (pendingUserMsg) {
     const present = pendingUserMsg.id
@@ -494,23 +569,17 @@ async function afterStream(op, { settled = true } = {}) {
   }
   syncStreamControls();
 
-  settleRefineDiff(
-    wasGroupExchange && !inFlightSpeaker ? state.messages.find((m) => m.id != null && m.id === lastCompletedId) : saved,
-  );
+  // Already drawn against the saved reply if that was shown, and the reader may have cleared it since.
+  if (turn.repliesFrom == null) {
+    settleRefineDiff(
+      wasGroupExchange && !inFlightSpeaker
+        ? state.messages.find((m) => m.id != null && m.id === lastCompletedId)
+        : saved,
+    );
+  }
 
   // Install the buffer before any saved-message repaint can reveal its text.
-  if (buffered && synced && settled) {
-    const streamedLive = new Set(turn.completedIds.slice(0, turn.liveGroupReplies));
-    const replies = state.messages.filter(
-      (msg) =>
-        msg.role === "assistant" &&
-        msg.id &&
-        !op.anchor.knownIds.has(msg.id) &&
-        !streamedLive.has(msg.id) &&
-        (!wasGroupExchange || msg.exchange_id === groupExchangeId),
-    );
-    void startExpressionPlayback(replies);
-  }
+  if (buffered && synced && settled) playHeldReplies(op, turn, state.messages);
 
   const finalized = !wasGroupExchange && !turn.worldProposalArrived && !!saved && finalizeStreamingDiv(saved, turn);
 
@@ -524,6 +593,7 @@ async function afterStream(op, { settled = true } = {}) {
       renderTurnError(ct);
     }
   } else {
+    adoptStreamedRows();
     renderMessages();
   }
   if (spoke) consumeSpeakerOverride(state);
@@ -613,6 +683,7 @@ async function processSSEStream(resp, container, holder, signal, state = S, seed
       try {
         const parsed = JSON.parse(data);
         if (parsed.message_id) turn.completedIds.push(parsed.message_id);
+        turn.repliesSaved = !!turn.plan && turn.completedIds.length === turn.plan.length;
         const viewing = isViewing(state);
         if (viewing) finalizeStreamingDiv({ ...parsed, id: parsed.message_id, role: "assistant" }, turn);
         turn.bodyEl = null;
@@ -622,6 +693,8 @@ async function processSSEStream(resp, container, holder, signal, state = S, seed
       } catch (_) {}
       continue;
     }
+    // The steps from here on only read what is saved, so the reader need not wait for the first one's model call.
+    if (event === "step_start" && turn.repliesSaved && turnWriting(state)) await showSavedReplies(state.streamOp);
     const onToken = () => {
       if (firstToken) {
         firstToken = false;
@@ -872,6 +945,10 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
         notifyError(w.headline || "A workflow step failed.", { sentence: w.sentence });
       }
       break;
+    case "reply_saved": {
+      state.turn.repliesSaved = true;
+      break;
+    }
     case "world_change_proposed": {
       state.turn.worldProposalArrived = true;
       break;

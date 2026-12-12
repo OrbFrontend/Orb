@@ -137,8 +137,8 @@ async def test_ordered_fragments_edit_before_feedback_workflow_and_persistence(c
     log = await client.get_json(f"/api/conversations/{cid}/messages/{assistant['id']}/director-log")
     assert log["latency_breakdown"] == rows
     assert log["agent_latency_ms"] == snapshot["agent_latency_ms"]
-    # Snapshots published before the Editor must not acquire its later rows.
-    assert [r["phase"] for r in [e["data"] for e in events if e["event"] == "latency"][-2]["latency_breakdown"]] == [
+    # Snapshots published before the Editor must not acquire its later rows, nor the feedback that follows the saved reply.
+    assert [r["phase"] for r in [e["data"] for e in events if e["event"] == "latency"][-3]["latency_breakdown"]] == [
         "director",
         "writer",
     ]

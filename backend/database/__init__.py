@@ -159,6 +159,7 @@ from .queries.member_sheets import (
 )
 from .queries.message_subjects import get_message_subjects, set_message_subjects
 from .queries.messages import (
+    add_after_reply_changes,
     add_message,
     clear_writer_draft,
     decision_evaluations_of,

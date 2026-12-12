@@ -61,6 +61,16 @@ def strict_gates(fragment: Mapping[str, Any]) -> tuple[bool, bool]:
     )
 
 
+def turn_conditions(history: Sequence[Mapping[str, Any]] | None, turn_message: str, reply: str = "") -> ConditionInputs:
+    """What this turn's fragment conditions read. A step whose edits change the reply fills it in as it stands at each check.
+
+    The turn's own message is never in *history* yet. A turn without one (a later group speaker, /speak) finds the user's
+    newest message there already; an empty one counts as none, as exchange_history treats it.
+    """
+    transcript = [(str(m.get("role") or ""), str(m.get("content") or "")) for m in history or ()]
+    return ConditionInputs(reply, [*transcript, ("user", turn_message)] if turn_message else transcript)
+
+
 def condition_gate(
     fragment: Mapping[str, Any], inputs: ConditionInputs, *, macros: Macros | None = None, subject: str = "draft"
 ) -> tuple[ConditionResult, ParsedToolCall, str] | None:
