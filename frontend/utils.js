@@ -438,8 +438,18 @@ function _formatLinks(text) {
   });
 }
 
+// A run of three or more asterisks closed by a run of the same length (`***x***`, `****x****`). Pairing them first keeps
+// the `**` and `*` passes from splitting the runs into tags that cross each other.
+const LONG_EMPHASIS_RE = /(?<!\*)(\*{3,})(?!\*)(.+?)(?<!\*)\1(?!\*)/g;
+
+function _longEmphasis(_, run, content) {
+  const inner = run.length % 2 ? `<em>${content}</em>` : content;
+  return `<strong>${inner}</strong>`;
+}
+
 function _applyInlineFormatting(protectedText) {
-  let out = protectedText.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  let out = protectedText.replace(LONG_EMPHASIS_RE, _longEmphasis);
+  out = out.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
   out = out.replace(/\*([^*]+?)\*/g, "<em>$1</em>");
   return out.replace(INLINE_QUOTE_RE, '<span class="quoted">$&</span>');
 }
