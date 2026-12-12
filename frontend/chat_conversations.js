@@ -33,10 +33,10 @@ import { countWords } from "./text_segmentation.js";
 import {
   $,
   CHAT_AVATAR_ICON,
-  HOME_AVATAR_HTML,
   convUrl,
   esc,
   formatRelativeDate,
+  HOME_AVATAR_HTML,
   plural,
   scrollToBottom,
   setChatFollowing,
@@ -662,7 +662,7 @@ async function showRollingCompression() {
     const recent = data.message_count - data.covered;
     showModal(`
       <h2>Rolling Compression</h2>
-      <p class="modal-subtitle">Keep this chat intact. The model reads a recap of earlier events and the latest exchanges in full.</p>
+      <p class="modal-subtitle">The Writer summarizes older exchanges in batches once the prompt reaches the effective context, keeping about half the space for recent messages. Your messages are never changed.</p>
       <div class="field setting-row">
         <label for="rolling-enabled">Use in this conversation</label>
         <label class="tog"><input type="checkbox" id="rolling-enabled" ${data.threshold ? "checked" : ""}
@@ -673,7 +673,7 @@ async function showRollingCompression() {
         <input type="number" inputmode="numeric" required min="2048" max="1000000" id="rolling-threshold"
           value="${data.threshold ?? 20000}" ${data.threshold ? "" : "disabled"}>
       </div>
-      <p class="modal-subtitle">Orb summarizes older exchanges in batches, keeping roughly half the available space for recent messages. Compression is handled by the Writer.</p>
+      <p class="modal-subtitle">Includes the system prompt, card, persona, recap and messages.</p>
       ${
         data.summary
           ? `
