@@ -6,8 +6,8 @@
   --border:#8fc4e2; --border-light:#5fb0e0; --text-primary:#0e3550; --text-secondary:#235d80; --text-muted:#4a7c9a;
   --accent:#0f86cf; --accent-dim:#3da5e2; --accent-glow:rgba(30,150,225,0.16); --accent-muted:rgba(30,150,225,0.12);
   --aero-green:#4fa92c; --aero-yellow:#f1c64a; --aero-orange:#ed8e32; --red:#d9482f; --warning:#8f5c00;
-  --font-prose:'Segoe UI','Open Sans','Frutiger','Helvetica Neue',-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
-  --font-ui:'Segoe UI','Open Sans','Frutiger','Helvetica Neue',-apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+  --font-prose:'Nunito','Segoe UI',system-ui,sans-serif;
+  --font-ui:'Nunito','Segoe UI',system-ui,sans-serif;
   --font-mono:'Consolas','Inconsolata','Segoe UI Mono','Menlo','DejaVu Sans Mono','Lucida Console',monospace; --radius:9px;
   --font-prose-size:16px;
   --sidebar-width:300px; --inspector-width:340px;
@@ -209,6 +209,8 @@ input[type="range"] { background: linear-gradient(180deg, #c9dfee, #e8f4fb) !imp
 .message .msg-body .quoted { color: #0871c1 !important; }
 .message .msg-body em { color: #63594f !important; }
 .message .msg-body .quoted em { color: inherit !important; }
+/* Nunito's semibold is too close to its regular to read as emphasis. */
+.message .msg-body strong { font-weight: 700 !important; }
 .message .msg-body pre, .message .msg-body code.inline-code {
   background: rgba(219,238,250,0.7) !important; border-color: rgba(120,184,222,0.6) !important;
 }
