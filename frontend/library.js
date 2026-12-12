@@ -228,12 +228,12 @@ function charFormTabs(prefix, d, isEdit, worlds = []) {
       ${isEdit ? `<div class="tab" id="${prefix}-tab-frag">Fragments</div>` : ""}
     </div>
     <div id="${prefix}-tp" class="tab-content active">
-      <div class="field"><label>Description</label><textarea id="${prefix}-desc" rows="8">${esc(d.description || "")}</textarea></div>
+      <div class="field field-grow"><label>Description</label><textarea id="${prefix}-desc" rows="8">${esc(d.description || "")}</textarea></div>
       <div class="field"><label>Personality</label><textarea id="${prefix}-personality" rows="3">${esc(d.personality || "")}</textarea></div>
       <div class="field"><label>Scenario</label><textarea id="${prefix}-scenario" rows="3">${esc(d.scenario || "")}</textarea></div>
     </div>
     <div id="${prefix}-tm" class="tab-content">
-      <div class="field"><label>First Message</label><textarea id="${prefix}-first-mes" rows="5">${esc(d.first_mes || "")}</textarea></div>
+      <div class="field field-grow"><label>First Message</label><textarea id="${prefix}-first-mes" rows="5">${esc(d.first_mes || "")}</textarea></div>
       <div class="field"><label>Example Messages</label><textarea id="${prefix}-mes-example" rows="4">${esc(d.mes_example || "")}</textarea></div>
       <div class="field">
         <label>Alternate Greetings</label>
@@ -325,7 +325,7 @@ function showCharCreateModal() {
       <button class="btn" data-wf-action="modal:close">Cancel</button>
       <button class="btn btn-accent" data-wf-action="library:submitCreate">Create</button>
     </div>`,
-    { size: "wide" },
+    { size: "wide", tabbed: true },
   );
 }
 
@@ -482,7 +482,7 @@ export async function showCharEditModal(idOrData) {
           : `<button class="btn btn-accent" data-wf-action="library:save" data-char-id="${escAttr(c.id)}">Save</button>`
       }
     </div>`,
-    { size: "wide" },
+    { size: "wide", tabbed: true },
   );
   _charTagChips.render();
   _readCardScripts = mountCardScriptsEditor($("ce-scripts-editor"), _pendingExtensions.regex_scripts);

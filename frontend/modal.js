@@ -126,6 +126,7 @@ export function closeTopModal() {
 // Width follows the content: "narrow" for a question and its answer, the default
 // for a form, "wide" for a workspace (a card grid, a long editor, a settings page).
 const SIZE_CLASS = { narrow: " modal-narrow", wide: " modal-wide" };
+// Height follows the content too, unless `tabbed` fixes it so that switching tabs does not resize the modal.
 
 function mountLayer(rootId, html, { onBackdrop = null, modalClass = "modal", focusFirst = true } = {}) {
   const root = $(rootId);
@@ -158,12 +159,12 @@ function clearLayer(rootId) {
   else if (modal && !modal.contains(document.activeElement)) focusModal(modal);
 }
 
-export function showModal(html, { size = "", focusFirst = true } = {}) {
+export function showModal(html, { size = "", tabbed = false, focusFirst = true } = {}) {
   _modalCloseGuard = null;
   _modalDismiss = null;
   mountLayer("modal-root", html, {
     onBackdrop: dismissModal,
-    modalClass: `modal${SIZE_CLASS[size] || ""}`,
+    modalClass: `modal${SIZE_CLASS[size] || ""}${tabbed ? " modal-tabbed" : ""}`,
     focusFirst,
   });
 }

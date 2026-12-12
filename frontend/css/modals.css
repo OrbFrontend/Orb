@@ -74,6 +74,26 @@
 .tab-content { display: none; }
 .tab-content.active { display: block; }
 
+/* A tabbed editor keeps one height, so switching tabs moves nothing: the header, the tabs and the actions stay put and
+   the open tab scrolls between them. In a window too short for that, the whole modal scrolls. */
+.modal-tabbed { --modal-pad: 24px; height: min(85dvh, 880px); container-type: inline-size; }
+.modal-tabbed > .tabs { margin-bottom: 0; }
+.modal-tabbed > .modal-actions { margin-top: 8px; }
+
+/* The tab reaches the modal's edges, which puts its scrollbar in the padding and leaves focus rings unclipped. Its
+   children keep the modal's content width (100cqw), so they line up with the header with or without a scrollbar. */
+.modal-tabbed > .tab-content { flex: 1 1 0; min-height: 320px; overflow-y: auto; margin: 0 calc(-1 * var(--modal-pad));
+  padding: 16px 0 16px var(--modal-pad);
+  mask-image: linear-gradient(to bottom, transparent, #000 16px calc(100% - 16px), transparent); }
+.modal-tabbed > .tab-content > * { max-width: 100cqw; }
+
+/* One field per tab may take the height the others leave. */
+.modal-tabbed > .tab-content.active:has(> .field-grow) { display: flex; flex-direction: column; }
+.modal-tabbed > .tab-content > .field { flex-shrink: 0; }
+.modal-tabbed .field-grow { flex-grow: 1; display: flex; flex-direction: column; }
+.modal-tabbed .field-grow > textarea { flex: 1 0 auto; }
+.modal-tabbed .char-tags { max-height: 46px; overflow-y: auto; } /* two rows, level with the avatar column */
+
 /* A section heading inside a modal: bold caps over a rule, so it reads apart
    from the field labels under it. Rendered as a div with role="heading",
    because themes dress `.modal h3` as a title bar. */

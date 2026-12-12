@@ -51,6 +51,7 @@ html { height: 100%; }
   #chat-messages[data-avatars="on"] { --msg-avatar-size: 30px; }
   .modal { width: 100%; max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); padding: 16px;
     border-radius: 8px; }
+  .modal-tabbed { --modal-pad: 16px; height: calc(100dvh - 16px); }
   .modal-title-row { flex-wrap: wrap; gap: 10px; margin-bottom: 12px; }
   .modal-title-actions { width: 100%; justify-content: flex-start; }
   .persona-modal-header { flex-wrap: nowrap; align-items: center; }
