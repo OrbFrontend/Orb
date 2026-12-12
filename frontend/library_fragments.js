@@ -101,14 +101,17 @@ function showMoodFragmentModal(fragId = null) {
   const isEdit = !!f;
   const d = f || { id: "", label: "", description: "", prompt_text: "", negative_prompt: "", cooldown_turns: 0 };
 
-  showModal(`
+  showModal(
+    `
     <h2>${isEdit ? "Edit Mood Fragment" : "New Mood Fragment"}</h2>
     ${_moodFragFormHtml(d, false)}
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="fragments:deleteMood" data-frag-id="${escAttr(d.id)}">Delete</button>` : ""}
       <button class="btn" data-wf-action="modal:close">Cancel</button>
       <button class="btn btn-accent" data-wf-action="fragments:saveMood" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
-    </div>`);
+    </div>`,
+    { focusFirst: !isEdit },
+  );
 }
 
 async function saveMoodFragment(editId) {
@@ -995,7 +998,7 @@ function showInteractiveFragmentModal(fragId = null) {
       <button class="btn" data-wf-action="modal:close">Cancel</button>
       <button class="btn btn-accent" data-wf-action="fragments:saveInteractive" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
     </div>`,
-    { size: "wide" },
+    { size: "wide", focusFirst: !isEdit },
   );
   if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
 }
@@ -1291,7 +1294,7 @@ function _showCardFragModal(type, kind, fragId, blank, formHtml) {
       <button class="btn" id="card-frag-cancel">Cancel</button>
       <button class="btn btn-accent" id="card-frag-save">${isEdit ? "Save" : "Add"}</button>
     </div>`,
-    { size: type === "interactive" ? "wide" : "" },
+    { size: type === "interactive" ? "wide" : "", focusFirst: !isEdit },
   );
   _wireCardFragModal(type, isEdit, fragId);
   if (type === "interactive" && EDITOR_LANE_FIELD_TYPES.has(f?.field_type))

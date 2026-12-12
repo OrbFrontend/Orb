@@ -127,7 +127,7 @@ export function closeTopModal() {
 // for a form, "wide" for a workspace (a card grid, a long editor, a settings page).
 const SIZE_CLASS = { narrow: " modal-narrow", wide: " modal-wide" };
 
-function mountLayer(rootId, html, { onBackdrop = null, modalClass = "modal" } = {}) {
+function mountLayer(rootId, html, { onBackdrop = null, modalClass = "modal", focusFirst = true } = {}) {
   const root = $(rootId);
   if (!root.firstElementChild) modalOrigins.set(root, document.activeElement);
   root.innerHTML = `<div class="modal-overlay"><div class="${modalClass}" role="dialog" tabindex="-1">${html}</div></div>`;
@@ -137,8 +137,11 @@ function mountLayer(rootId, html, { onBackdrop = null, modalClass = "modal" } = 
   if (onBackdrop) overlay.addEventListener("click", (e) => e.target === overlay && onBackdrop());
   syncModalLayers();
   // Callers may focus their own field after mounting or add the first controls.
+  // focusFirst: false focuses the dialog itself, so Tab still starts inside it.
   queueMicrotask(() => {
-    if (topModal() === modal && !modal.contains(document.activeElement)) focusModal(modal);
+    if (topModal() !== modal || modal.contains(document.activeElement)) return;
+    if (focusFirst) focusModal(modal);
+    else modal.focus();
   });
   return root;
 }
@@ -155,10 +158,14 @@ function clearLayer(rootId) {
   else if (modal && !modal.contains(document.activeElement)) focusModal(modal);
 }
 
-export function showModal(html, { size = "" } = {}) {
+export function showModal(html, { size = "", focusFirst = true } = {}) {
   _modalCloseGuard = null;
   _modalDismiss = null;
-  mountLayer("modal-root", html, { onBackdrop: dismissModal, modalClass: `modal${SIZE_CLASS[size] || ""}` });
+  mountLayer("modal-root", html, {
+    onBackdrop: dismissModal,
+    modalClass: `modal${SIZE_CLASS[size] || ""}`,
+    focusFirst,
+  });
 }
 
 export function closeModal() {
@@ -244,9 +251,13 @@ export function confirmDelete(label, message, onOk) {
   showConfirmModal({ title: `Delete ${label}`, message, confirmText: "Delete" }, onOk);
 }
 
-export function showSubModal(html, { size = "" } = {}) {
+export function showSubModal(html, { size = "", focusFirst = true } = {}) {
   if ($("modal-sub-root").innerHTML) console.warn("modal-sub-root already in use; the sub-modal layer does not nest");
-  mountLayer("modal-sub-root", html, { onBackdrop: closeSubModal, modalClass: `modal${SIZE_CLASS[size] || ""}` });
+  mountLayer("modal-sub-root", html, {
+    onBackdrop: closeSubModal,
+    modalClass: `modal${SIZE_CLASS[size] || ""}`,
+    focusFirst,
+  });
 }
 
 export function closeSubModal() {

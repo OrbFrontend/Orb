@@ -3,6 +3,8 @@
 .modal { background: var(--bg-surface); border: 1px solid var(--border); border-radius: 10px; padding: 24px;
   width: var(--modal-width, 600px); max-width: 90vw; max-height: 85vh; overflow-y: auto; display: flex;
   flex-direction: column; }
+/* The dialog takes focus itself when it opens without focusing a field; it is not a control. */
+.modal:focus { outline: none; }
 .modal-narrow { --modal-width: 440px; }
 .modal-wide { --modal-width: 880px; }
 .modal > * { flex-shrink: 0; }
