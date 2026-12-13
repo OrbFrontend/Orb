@@ -43,6 +43,8 @@ body { background:
 
 .ui-panel { background: var(--od-shade) !important; border: none !important; }
 #sidebar, .ui-dock.open { border: none !important; }
+/* A flyout covers the chat beside the sidebar, so like the mobile drawer it is solid water. */
+#sidebar .sidebar-flyout { background: var(--od-solid) !important; }
 #chat-messages, #chat-input-area, .gen-status, #doc-footer, #doc-editor-scroll { background: transparent !important;
   border: none !important; }
 /* A mobile drawer slides over the chat, so it has to hide the text beneath it. */
