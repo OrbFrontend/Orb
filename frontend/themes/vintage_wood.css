@@ -46,6 +46,9 @@ body { background: var(--vw-desk) !important; }
   #sidebar, .ui-dock.open, #main, #document-main { position: relative; overflow: clip; border-radius: 8px;
     border: 1.5px solid var(--vw-frame) !important; outline: 5px solid var(--vw-board); outline-offset: 0; }
   #app.sidebar-collapsed #sidebar { outline: none; }
+  /* The flyout is a board of its own; it stays fixed, so it takes the frame without the relative position. */
+  .sidebar-flyout { overflow: clip; border-radius: 8px; border: 1.5px solid var(--vw-frame) !important;
+    outline: 5px solid var(--vw-board); outline-offset: 0; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */
   body #chat-messages { padding: 4px 10px 18px; }
   #chat-messages { margin-inline: 6px; }

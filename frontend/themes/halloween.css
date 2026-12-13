@@ -56,7 +56,7 @@ body { background: var(--hw-board) !important; }
   #app { padding: 12px; }
   #sidebar { margin-right: 12px; }
   .ui-dock.open { margin-left: 12px; }
-  #sidebar, .ui-dock.open, #main, #document-main { border-radius: 10px; overflow: clip; }
+  #sidebar, .ui-dock.open, .sidebar-flyout, #main, #document-main { border-radius: 10px; overflow: clip; }
   #main, #document-main { position: relative; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */
   body #chat-messages { padding: 6px 20px 18px; }

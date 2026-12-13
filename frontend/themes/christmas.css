@@ -40,10 +40,11 @@ body { background:
 @media (min-width: 901px) {
   #app { padding: 18px 14px 14px; }
   #sidebar { margin-right: 14px; border-radius: 14px; }
+  .sidebar-flyout { border-radius: 14px; }
   .ui-dock.open { margin-left: 14px; border-radius: 14px; }
-  #sidebar, .ui-dock.open { box-shadow: var(--xm-lift) !important; overflow: clip; overflow-clip-margin: 8px; }
+  #sidebar, .ui-dock.open, .sidebar-flyout { box-shadow: var(--xm-lift) !important; overflow: clip; overflow-clip-margin: 8px; }
   .ui-dock.open { position: relative; }
-  #sidebar::after, .ui-dock.open::after { content: ""; position: absolute; left: -4px; right: -4px; top: -6px; height: 18px;
+  #sidebar::after, .ui-dock.open::after, .sidebar-flyout::after { content: ""; position: absolute; left: -4px; right: -4px; top: -6px; height: 18px;
     background: url("/static/themes/assets/christmas-snow.svg") left top / 160px 18px repeat-x;
     border-radius: 10px 10px 0 0; filter: var(--xm-snow-shadow); pointer-events: none; z-index: 2; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */

@@ -52,7 +52,7 @@ body {
   #app { padding: 12px; }
   #sidebar { margin-right: 12px; }
   .ui-dock.open { margin-left: 12px; }
-  #sidebar, .ui-dock.open {
+  #sidebar, .ui-dock.open, .sidebar-flyout {
     border: 2px solid var(--ink) !important; border-radius: 16px !important; box-shadow: var(--shadow-card) !important;
   }
   #chat-header, #doc-header, #chat-input-area, #doc-footer { border: 2px solid var(--ink) !important;

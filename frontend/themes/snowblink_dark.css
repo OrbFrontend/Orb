@@ -45,7 +45,7 @@ body { background: var(--bg-deep) !important; }
   #app { padding: 12px; }
   #sidebar { margin-right: 12px; }
   .ui-dock.open { margin-left: 12px; }
-  #sidebar, .ui-dock.open, #chat-header, #doc-header, #doc-footer {
+  #sidebar, .ui-dock.open, .sidebar-flyout, #chat-header, #doc-header, #doc-footer {
     border: none !important; box-shadow: var(--tile) !important; }
   #chat-header, #doc-header { margin-bottom: 8px; }
   #doc-footer { margin-top: 12px; }

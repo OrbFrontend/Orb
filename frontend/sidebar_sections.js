@@ -52,16 +52,19 @@ const isFlyoutHeader = (header) => header.nextElementSibling?.classList.contains
 // The chat or document area, whichever is laid out: a wide flyout covers it up to the panels docked on its right.
 const MAIN_AREAS = ["main", "document-main"];
 
-/** Line the open flyout up with the sidebar's right edge, top and bottom, which themes may inset from the window. */
+/** Line the open flyout up with the sidebar's top and bottom, which themes may inset from the window, and start it where
+ *  the chat or document starts, past any gap a theme leaves after the sidebar. */
 function placeFlyout() {
   const sidebar = _flyout?.closest("#sidebar");
   if (!sidebar) return;
   const rect = sidebar.getBoundingClientRect();
   const main = MAIN_AREAS.map((id) => document.getElementById(id)).find((el) => el?.offsetWidth > 0);
-  const right = main ? window.innerWidth - main.getBoundingClientRect().right : 0;
+  const mainRect = main?.getBoundingClientRect();
+  const left = mainRect ? Math.max(rect.right, mainRect.left) : rect.right;
+  const right = mainRect ? window.innerWidth - mainRect.right : 0;
   // The panel sits inside the sidebar's zoom, so its offsets are in the sidebar's own pixels.
   const px = (n) => `${localPx(sidebar, n)}px`;
-  _flyout.style.setProperty("--flyout-left", px(rect.right));
+  _flyout.style.setProperty("--flyout-left", px(left));
   _flyout.style.setProperty("--flyout-top", px(rect.top));
   _flyout.style.setProperty("--flyout-bottom", px(window.innerHeight - rect.bottom));
   _flyout.style.setProperty("--flyout-right", px(right));

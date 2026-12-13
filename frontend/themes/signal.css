@@ -54,7 +54,7 @@ body { --band-red:color-mix(in srgb, var(--sig) 24%, var(--bg-deep));
   #app { padding: 10px; }
   #sidebar { margin-right: 10px; }
   .ui-dock.open { margin-left: 10px; }
-  #sidebar, .ui-dock.open, #chat-header, #doc-header, #chat-input-area, #doc-footer {
+  #sidebar, .ui-dock.open, .sidebar-flyout, #chat-header, #doc-header, #chat-input-area, #doc-footer {
     border: 2px solid var(--ink) !important; box-shadow: var(--shadow-hard) !important; }
   #chat-header, #doc-header { margin-bottom: 6px; }
   #doc-footer { margin-top: 10px; }
