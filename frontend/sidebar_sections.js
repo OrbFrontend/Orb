@@ -1,5 +1,5 @@
-// Left sidebar sections: each header's open state, kept in this browser. Settings and Endpoints open instead as a
-// flyout beside the sidebar: one at a time, and never reopened by a reload.
+// Left sidebar sections: each header's open state, kept in this browser. Endpoints opens instead as a
+// flyout beside the sidebar, never reopened by a reload.
 import { isModalOpen } from "./modal.js";
 import { localPx } from "./ui_sizing.js";
 

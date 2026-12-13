@@ -100,10 +100,9 @@
         </div>
       </div>
       <div class="sidebar-section chat-only">
-        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="settings-section" data-wf-action="sidebar:toggleFlyout">Settings <span class="arrow flyout-arrow"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></span></button>
-        <div class="sidebar-flyout ui-panel" id="settings-section" role="region" aria-label="Settings" hidden>
-          <div class="sidebar-flyout-head"><span class="sidebar-flyout-title">Settings</span><button type="button" class="sidebar-flyout-close" data-wf-action="sidebar:closeFlyout" title="Close (Esc)" aria-label="Close Settings"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
-          <div class="sidebar-flyout-body"><div id="settings-form"></div></div>
+        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="settings-section" data-wf-action="sidebar:toggleSection">Settings <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
+        <div class="sidebar-section-body collapsed" id="settings-section">
+          <div id="settings-form"></div>
         </div>
       </div>
     </div>

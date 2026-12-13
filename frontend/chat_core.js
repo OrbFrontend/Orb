@@ -284,6 +284,10 @@ const HOME_DOCUMENT_CARD = `<button type="button" class="stat-card stat-card-cli
     </span>
   </button>`;
 
+// The markup last written into the home stats grid: a repaint that would write the same leaves the grid, and the
+// spotlight's avatar, in place.
+let paintedHomeStats = { grid: null, html: "" };
+
 async function renderHomeStats() {
   const grid = $("home-stats-grid");
   if (!grid) return;
@@ -319,7 +323,10 @@ async function renderHomeStats() {
         }</div><div class="stat-card-label">${esc(label)}</div></div>`,
     )
     .join("");
-  grid.innerHTML = renderSpotlightCard(s.character_spotlight) + numericCards + HOME_DOCUMENT_CARD;
+  const html = renderSpotlightCard(s.character_spotlight) + numericCards + HOME_DOCUMENT_CARD;
+  if (paintedHomeStats.grid === grid && paintedHomeStats.html === html) return;
+  grid.innerHTML = html;
+  paintedHomeStats = { grid, html };
 }
 
 const SPOTLIGHT_EYEBROWS = {
@@ -512,10 +519,14 @@ export function renderMessages(forceBottom = false, { deferSegments = false } = 
         badgeEl = document.getElementById("active-director-badge");
       }
       if (!S.activeConvId) {
-        ct.innerHTML =
-          '<div class="empty-state"><div class="icon" id="home-greeting-icon">📜</div><div id="home-greeting">Select a character to begin</div><div class="stats-grid" id="home-stats-grid">' +
-          HOME_DOCUMENT_CARD +
-          "</div></div>";
+        // Settings the message list paints from repaint it on the home screen too, where none of them shows: keep the
+        // home screen already there, so a toggle does not replay its entrance or reload the spotlight's avatar.
+        if (!ct.querySelector(":scope > .empty-state > #home-stats-grid")) {
+          ct.innerHTML =
+            '<div class="empty-state"><div class="icon" id="home-greeting-icon">📜</div><div id="home-greeting">Select a character to begin</div><div class="stats-grid" id="home-stats-grid">' +
+            HOME_DOCUMENT_CARD +
+            "</div></div>";
+        }
         renderHomeStats();
       } else if (!S.messages.length) {
         ct.innerHTML = S.groupCast
