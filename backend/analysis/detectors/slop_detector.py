@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from ..text.lexical import TOKEN_RE, ngrams, tokenize
 from ..text.roleplay_segmentation import split_segment_sentences
@@ -85,35 +85,58 @@ def _group_instruction(group: PhraseGroup) -> str:
     return ""
 
 
-def _compile_phrase_bank(phrase_bank: list[PhraseGroup]) -> list[tuple]:
-    """Normalize and compile phrase-bank groups into ``(kind, payload, instruction)``."""
-    compiled: list[tuple] = []
+def _group_min_occurrences(group: PhraseGroup) -> int:
+    """How many matches of the group one text holds before they count as slop (1 when unset)."""
+    value = group.get("min_occurrences") if isinstance(group, dict) else None
+    return value if type(value) is int and value > 1 else 1
+
+
+class _Group(NamedTuple):
+    """A compiled phrase-bank group: a regex, or its literal variants."""
+
+    payload: re.Pattern | list[str]
+    instruction: str
+    min_occurrences: int
+
+
+def _compile_phrase_bank(phrase_bank: list[PhraseGroup]) -> list[_Group]:
+    """Normalize and compile phrase-bank groups, dropping empty ones and regexes that do not compile."""
+    compiled: list[_Group] = []
     for group in phrase_bank:
-        instruction = _group_instruction(group)
+        payload: re.Pattern | list[str]
         if _group_kind(group) == "regex":
-            pattern = _group_pattern(group).strip()
-            if not pattern:
-                continue
             try:
-                compiled.append(("regex", re.compile(pattern, re.IGNORECASE), instruction))
+                payload = re.compile(_group_pattern(group).strip(), re.IGNORECASE)
             except re.error:
                 continue
+            if not payload.pattern:
+                continue
         else:
-            variants = _group_variants(group)
-            if variants:
-                compiled.append(("literal", variants, instruction))
+            payload = _group_variants(group)
+            if not payload:
+                continue
+        compiled.append(_Group(payload, _group_instruction(group), _group_min_occurrences(group)))
     return compiled
 
 
-def _match_regex_group(rx: re.Pattern, sentence: str, instruction: str) -> ClicheHit | None:
-    """Return a regex hit in one sentence, if present."""
-    m = rx.search(sentence)
-    if not m:
-        return None
-    matched = m.group(0).strip()
-    if not matched:
-        return None
-    return ClicheHit(phrase=matched, score=1.0, instruction=instruction)
+def _find_all(haystack: str, needle: str) -> list[int]:
+    """Every non-overlapping start of *needle* in *haystack*."""
+    starts: list[int] = []
+    at = haystack.find(needle) if needle else -1
+    while at >= 0:
+        starts.append(at)
+        at = haystack.find(needle, at + len(needle))
+    return starts
+
+
+def _distinct_spans(spans: list[tuple[int, int]]) -> int:
+    """How many of the inclusive token *spans* do not overlap an earlier kept one, so nested variants count once."""
+    kept, end = 0, -1
+    for first, last in sorted(spans):
+        if first > end:
+            kept += 1
+            end = last
+    return kept
 
 
 def _token_text(sentence: str, spans: list[tuple[int, int]] | None, first: int, last: int, fallback: str) -> str:
@@ -123,72 +146,66 @@ def _token_text(sentence: str, spans: list[tuple[int, int]] | None, first: int, 
     return sentence[spans[first][0] : spans[last][1]]
 
 
-def _match_sentence(
-    sent_tokens: list[str], sent_lower: str, sentence: str, compiled_groups: list[tuple], threshold: float
-) -> list[ClicheHit]:
-    hits: list[ClicheHit] = []
-    # Precompute normalised sentence for comma-insensitive short matches
-    sent_normalised = " ".join(sent_tokens)
-    # Where each token sits in the sentence, so a literal hit reports the draft's own words rather than the bank's variant.
-    token_spans = [m.span() for m in TOKEN_RE.finditer(sentence)]
-    spans = token_spans if len(token_spans) == len(sent_tokens) else None
+class _Sentence(NamedTuple):
+    text: str
+    lower: str
+    tokens: list[str]
+    # The tokens joined by single spaces, for comma-insensitive short matches.
+    normalised: str
+    # Where each token sits in the text, so a literal hit reports the draft's own words; None when they cannot be located.
+    spans: list[tuple[int, int]] | None
 
-    for kind, payload, instruction in compiled_groups:
-        if kind == "regex":
-            hit = _match_regex_group(payload, sentence, instruction)
-            if hit:
-                hits.append(hit)
-            continue
 
-        variant_group = payload
-        best: ClicheHit | None = None
-        best_score = 0.0
+# A literal variant's match: its score, its inclusive token span (None for a variant with no words), and the draft's text.
+_Match = tuple[float, tuple[int, int] | None, str]
 
-        for variant in variant_group:
-            var_tokens = tokenize(variant)
 
-            if not var_tokens:
-                needle = variant.strip().lower()
-                at = sent_lower.find(needle)
-                if at >= 0 and 1.0 > best_score:
-                    best_score = 1.0
-                    same_length = len(sent_lower) == len(sentence)
-                    best = ClicheHit(phrase=sentence[at : at + len(needle)] if same_length else variant, score=1.0)
-                continue
+def _variant_matches(variant: str, sent: _Sentence, threshold: float) -> list[_Match]:
+    """Every match of one literal variant in a sentence; a long, fuzzily matched variant yields at most its best window."""
+    var_tokens = tokenize(variant)
 
-            if len(var_tokens) <= _EXACT_MATCH_MAX_LEN:
-                # Whole words in order, punctuation between them ignored: "he said" is not in "she said", nor void in avoid.
-                at = f" {sent_normalised} ".find(f" {' '.join(var_tokens)} ")
-                if at >= 0 and 1.0 > best_score:
-                    best_score = 1.0
-                    first = sent_normalised.count(" ", 0, at)
-                    best = ClicheHit(
-                        phrase=_token_text(sentence, spans, first, first + len(var_tokens) - 1, variant), score=1.0
-                    )
-                continue
+    if not var_tokens:
+        needle = variant.strip().lower()
+        same_length = len(sent.lower) == len(sent.text)
+        return [
+            (1.0, None, sent.text[at : at + len(needle)] if same_length else variant) for at in _find_all(sent.lower, needle)
+        ]
 
-            var_grams = _gram_set(var_tokens, _N)
-            if not var_grams:
-                continue
+    if len(var_tokens) <= _EXACT_MATCH_MAX_LEN:
+        # Whole words in order, punctuation between them ignored: "he said" is not in "she said", nor void in avoid.
+        width = len(var_tokens) - 1
+        firsts = [sent.normalised.count(" ", 0, at) for at in _find_all(f" {sent.normalised} ", f" {' '.join(var_tokens)} ")]
+        return [(1.0, (f, f + width), _token_text(sent.text, sent.spans, f, f + width, variant)) for f in firsts]
 
-            window_len = min(len(var_tokens) + _WINDOW_PADDING, len(sent_tokens))
+    var_grams = _gram_set(var_tokens, _N)
+    window_len = min(len(var_tokens) + _WINDOW_PADDING, len(sent.tokens))
+    best: _Match | None = None
+    for start in range(len(sent.tokens) - window_len + 1):
+        window = sent.tokens[start : start + window_len]
+        score = _containment(var_grams, _gram_set(window, _N))
+        if score >= threshold and (best is None or score > best[0]):
+            # From the first matching n-gram to the end of the last, not the padded window.
+            starts = [i for i in range(len(window) - _N + 1) if tuple(window[i : i + _N]) in var_grams]
+            first, last = start + starts[0], start + starts[-1] + _N - 1
+            best = (score, (first, last), _token_text(sent.text, sent.spans, first, last, variant))
+    return [best] if best else []
 
-            for start in range(len(sent_tokens) - window_len + 1):
-                window = sent_tokens[start : start + window_len]
-                win_grams = _gram_set(window, _N)
-                score = _containment(var_grams, win_grams)
 
-                if score >= threshold and score > best_score:
-                    best_score = score
-                    # From the first matching n-gram to the end of the last, not the padded window.
-                    starts = [i for i in range(len(window) - _N + 1) if tuple(window[i : i + _N]) in var_grams]
-                    first, last = start + starts[0], start + starts[-1] + _N - 1
-                    best = ClicheHit(phrase=_token_text(sentence, spans, first, last, variant), score=round(score, 4))
+def _match_group(group: _Group, sent: _Sentence, threshold: float) -> tuple[int, ClicheHit] | None:
+    """How many times *group* occurs in the sentence, all its variants together, and its best hit; None when absent."""
+    if isinstance(group.payload, re.Pattern):
+        found = [text for m in group.payload.finditer(sent.text) if (text := m.group(0).strip())]
+        return (len(found), ClicheHit(found[0], 1.0, group.instruction)) if found else None
 
-        if best:
-            best.instruction = instruction
-            hits.append(best)
+    matches = [match for variant in group.payload for match in _variant_matches(variant, sent, threshold)]
+    if not matches:
+        return None
+    score, _span, phrase = max(matches, key=lambda match: match[0])
+    count = _distinct_spans([span for _, span, _ in matches if span]) + sum(1 for _, span, _ in matches if span is None)
+    return count, ClicheHit(phrase, round(score, 4), group.instruction)
 
+
+def _rank_hits(hits: list[ClicheHit]) -> list[ClicheHit]:
     # A hit from a group with its own edit instruction outranks any overlapping hit, so every match of the group reports it.
     hits.sort(key=lambda h: (bool(h.instruction), h.score), reverse=True)
     return _deduplicate_hits(hits)
@@ -213,16 +230,36 @@ def _deduplicate_hits(hits: list[ClicheHit]) -> list[ClicheHit]:
     return kept
 
 
-def detect_cliches(text: str, phrase_bank: list[PhraseGroup], threshold: float = _DEFAULT_THRESHOLD) -> DetectionResult:
+def detect_cliches(
+    text: str, phrase_bank: list[PhraseGroup], threshold: float = _DEFAULT_THRESHOLD, *, count_occurrences: bool = True
+) -> DetectionResult:
+    """Flag the sentences of *text* that use phrase-bank groups.
+
+    A group with ``min_occurrences`` N is slop only from its Nth match in the text, all its variants counted together: the
+    sentence that brings the count to N is flagged, and every later one that matches, so the earlier uses stand. Without
+    *count_occurrences* every match is flagged, for callers asking whether the bank covers a phrase at all.
+    """
     sentences = _split_sentences(text)
     compiled_groups = _compile_phrase_bank(phrase_bank)
+    seen = [0] * len(compiled_groups)
     flagged: list[FlaggedSentence] = []
     all_phrases: set[str] = set()
 
     for sentence in sentences:
         tokens = tokenize(sentence)
-        sent_lower = sentence.lower()
-        hits = _match_sentence(tokens, sent_lower, sentence, compiled_groups, threshold)
+        token_spans = [m.span() for m in TOKEN_RE.finditer(sentence)]
+        sent = _Sentence(
+            sentence, sentence.lower(), tokens, " ".join(tokens), token_spans if len(token_spans) == len(tokens) else None
+        )
+        hits: list[ClicheHit] = []
+        for index, group in enumerate(compiled_groups):
+            matched = _match_group(group, sent, threshold)
+            if matched is None:
+                continue
+            seen[index] += matched[0]
+            if not count_occurrences or seen[index] >= group.min_occurrences:
+                hits.append(matched[1])
+        hits = _rank_hits(hits)
         if hits:
             flagged.append(FlaggedSentence(sentence=sentence, cliches=hits))
             all_phrases.update(h.phrase for h in hits)

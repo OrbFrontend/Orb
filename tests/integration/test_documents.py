@@ -478,3 +478,21 @@ async def test_document_revision_conflict_keeps_latest_content(client):
     assert stale["detail"]["document"]["content"] == "new"
     assert (await client.put(path, json={"title": "Renamed"})).json()["content"] == "new"
     assert (await client.get_json(path))["revision"] == 2
+
+
+def test_a_phrase_group_counts_every_variant_toward_its_occurrence_threshold():
+    from backend.analysis.detectors.slop_detector import detect_cliches
+
+    bank = [{"kind": "literal", "variants": ["a beat", "guttural"], "min_occurrences": 3}]
+
+    def flagged(text, **kwargs):
+        return [fs.sentence for fs in detect_cliches(text, bank, **kwargs).flagged_sentences]
+
+    assert flagged("A beat passed. Her voice was guttural.") == []
+    # The third use across the group's variants is flagged, and every later one; the first two stand.
+    text = "A beat passed. Her voice was guttural. Another beat, a beat of silence. Then a beat."
+    assert flagged(text) == ["Another beat, a beat of silence.", "Then a beat."]
+    # Asked whether the bank covers a phrase at all, the count does not apply.
+    assert flagged("A beat passed.", count_occurrences=False) == ["A beat passed."]
+    regex = [{"kind": "regex", "pattern": r"\bsmirk(s|ed)?\b", "min_occurrences": 2}]
+    assert [fs.sentence for fs in detect_cliches("He smirked. She smirks.", regex).flagged_sentences] == ["She smirks."]

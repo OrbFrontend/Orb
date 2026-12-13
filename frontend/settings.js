@@ -661,7 +661,8 @@ export async function showPhraseBankModal() {
         ? `<code class="phrase-regex-pattern">${esc(g.pattern)}</code>`
         : g.variants.map((v) => `<span class="phrase-variant">${esc(v)}</span>`).join("");
       const shape = isRegex ? "regex" : `${g.variants.length} variant${g.variants.length !== 1 ? "s" : ""}`;
-      const count = g.instruction ? `${shape} · custom edit` : shape;
+      const occurrences = g.min_occurrences > 1 ? `${g.min_occurrences}+ per reply` : "";
+      const count = [shape, occurrences, g.instruction ? "custom edit" : ""].filter(Boolean).join(" · ");
       const title = [isRegex ? g.pattern : "", g.instruction ? `Edit instruction: ${g.instruction}` : ""]
         .filter(Boolean)
         .join("\n");
@@ -818,20 +819,47 @@ async function dismissPhraseSuggestion(el) {
   toast("Suggestion dismissed");
 }
 
+const PHRASE_OCCURRENCES_MAX = 99;
+
+/** A group's occurrence count, clamped to 1..max; blank or junk reads as 1. */
+function _clampOccurrences(value) {
+  return Math.min(PHRASE_OCCURRENCES_MAX, Math.max(1, Math.round(Number(value)) || 1));
+}
+
+/** What a group's occurrence count means, in a few words. */
+function _occurrenceHint(n) {
+  if (n <= 1) return "Flagged every time.";
+  return `Allowed ${{ 2: "once", 3: "twice" }[n] || `${n - 1} times`} per reply.`;
+}
+
+function _variantRow(v = "") {
+  return `
+    <div class="variant-row">
+      <input type="text" class="variant-input" value="${escAttr(v)}" placeholder="e.g., a mix of" aria-label="Variant"
+        data-wf-action="settings:variantKey" data-wf-on="keydown">
+      <button type="button" class="btn-icon variant-remove" data-wf-action="settings:removeVariant" title="Remove" aria-label="Remove variant">${CLOSE_ICON}</button>
+    </div>`;
+}
+
+const REGEX_CHEATSHEET = [
+  ["(thick|heavy|charged)", "any one of these words"],
+  ["colou?r", "<code>?</code> makes the character before it optional"],
+  ["(ever so )?slightly", "<code>?</code> after a group makes the whole group optional"],
+  ["\\s+", "flexible spacing"],
+  ["\\bword\\b", "whole word only, not inside another"],
+  ["\\w+", "one word"],
+  [".*?", "any text in between, shortest match"],
+  ["[.,!?]", "any one of the listed characters"],
+  ["\\.\\.\\.", "escape special characters with <code>\\</code>, here a literal “...”"],
+];
+
 function showAddPhraseGroupModal(editId = null, group = null, suggestion = null) {
   const isEdit = editId !== null;
   const kind = group?.kind === "regex" ? "regex" : "literal";
   const variants = group?.variants || [];
   const pattern = group?.pattern || "";
   const instruction = group?.instruction || "";
-
-  const variantRow = (v = "") => `
-    <div class="variant-row">
-      <input type="text" class="variant-input" value="${escAttr(v)}" placeholder="e.g., a mix of">
-      <button class="btn btn-xs btn-danger btn-square" data-wf-action="settings:removeVariant" title="Remove" aria-label="Remove variant">${CLOSE_ICON}</button>
-    </div>`;
-
-  const variantsHtml = variants.map((v) => variantRow(v)).join("");
+  const occurrences = _clampOccurrences(group?.min_occurrences);
 
   const deleteButton = isEdit
     ? `<button class="btn btn-danger" data-wf-action="settings:deletePhraseGroup" data-id="${editId}">Delete</button>`
@@ -840,6 +868,8 @@ function showAddPhraseGroupModal(editId = null, group = null, suggestion = null)
   const subtitle = suggestion
     ? `Suggested from your chats: <span class="phrase-suggest-label">${esc(suggestion.label)}</span>`
     : "A group is either a set of equivalent literal variants <em>or</em> a single regular expression — never both.";
+
+  const cheatsheet = REGEX_CHEATSHEET.map(([code, what]) => `<code>${esc(code)}</code><span>${what}</span>`).join("");
 
   showModal(`
     <h2>${isEdit ? "Edit" : "New"} phrase group</h2>
@@ -850,39 +880,48 @@ function showAddPhraseGroupModal(editId = null, group = null, suggestion = null)
       <button type="button" class="phrase-mode-btn ${kind === "regex" ? "active" : ""}" data-mode="regex" data-wf-action="settings:phraseMode">Regular expression</button>
     </div>
 
-    <div id="phrase-literal-panel" style="display:${kind === "regex" ? "none" : "block"}">
-      <div id="variant-list" style="margin-bottom: 15px;">
-        ${variantsHtml || variantRow("")}
+    <section class="pg-section" id="phrase-literal-panel"${kind === "regex" ? " hidden" : ""}>
+      <label>Variants</label>
+      <div id="variant-list" class="pg-variants">
+        ${variants.map((v) => _variantRow(v)).join("") || _variantRow("")}
       </div>
-      <button class="btn btn-sm" data-wf-action="settings:addVariant" style="margin-bottom: 20px;">+ Add Another Variant</button>
-    </div>
+      <button type="button" class="pg-add-variant" data-wf-action="settings:addVariant">+ Add variant</button>
+    </section>
 
-    <div id="phrase-regex-panel" style="display:${kind === "regex" ? "block" : "none"}">
-      <input type="text" id="phrase-regex-input" class="variant-input phrase-regex-input" spellcheck="false"
+    <section class="pg-section" id="phrase-regex-panel"${kind === "regex" ? "" : " hidden"}>
+      <label for="phrase-regex-input">Pattern</label>
+      <input type="text" id="phrase-regex-input" class="phrase-regex-input" spellcheck="false"
         value="${escAttr(pattern)}" placeholder="e.g., the air (is|was) (thick|heavy|charged)"
         data-wf-action="settings:phraseRegexInput" data-wf-on="input">
       <div id="phrase-regex-error" class="phrase-regex-error"></div>
-      <div class="phrase-regex-hint">
-        <p style="margin:0 0 6px;">Standard JS regex, matched case-insensitively, one sentence at a time. Common patterns:</p>
-        <ul style="list-style:none; margin:0; padding:0;">
-          <li style="margin-bottom:3px;"><code>(thick|heavy|charged)</code> &mdash; match any one of these words</li>
-          <li style="margin-bottom:3px;"><code>colou?r</code> &mdash; <code>?</code> makes the char before it optional (matches "color" or "colour")</li>
-          <li style="margin-bottom:3px;"><code>(ever so )?slightly</code> &mdash; <code>?</code> after a group makes the whole group optional</li>
-          <li style="margin-bottom:3px;"><code>\\s+</code> &mdash; flexible spacing (spaces, tabs, newlines)</li>
-          <li style="margin-bottom:3px;"><code>\\bword\\b</code> &mdash; whole word only, not inside another</li>
-          <li style="margin-bottom:3px;"><code>\\w+</code> &mdash; one word; <code>.*?</code> &mdash; any text in between (shortest match)</li>
-          <li style="margin-bottom:3px;"><code>[.,!?]</code> &mdash; any one of the listed characters</li>
-          <li style="margin-bottom:3px;"><code>\\.\\.\\.</code> &mdash; escape special chars with <code>\\</code> (here, a literal "...")</li>
-        </ul>
-      </div>
-    </div>
+      <details class="pg-cheatsheet">
+        <summary><span class="phrase-suggest-arrow">${CHEVRON_RIGHT_ICON}</span>Regex cheatsheet</summary>
+        <p>Matched case-insensitively, one sentence at a time.</p>
+        <div class="pg-cheatsheet-grid">${cheatsheet}</div>
+      </details>
+    </section>
 
-    <div class="field">
-      <label for="phrase-instruction-input">Edit instruction</label>
-      <textarea id="phrase-instruction-input" class="autosize" style="--rows: 2" maxlength="500"
-        placeholder="Optional, e.g. Replace it with a plain dialogue tag; keep the rest of the sentence.">${esc(instruction)}</textarea>
-      <div class="field-hint">How the Editor should fix this phrase. Leave empty to have it rewrite the sentence.</div>
-    </div>
+    <section class="pg-rules">
+      <div class="pg-occurrence">
+        <div class="pg-occurrence-text">
+          <label for="phrase-occurrence-input">Flag at occurrence</label>
+          <div class="pg-hint" id="phrase-occurrence-hint"></div>
+        </div>
+        <div class="pg-stepper">
+          <button type="button" data-wf-action="settings:phraseOccurrenceStep" data-step="-1" aria-label="Fewer occurrences">−</button>
+          <input type="number" id="phrase-occurrence-input" min="1" max="${PHRASE_OCCURRENCES_MAX}" step="1" inputmode="numeric"
+            value="${occurrences}" data-wf-action="settings:phraseOccurrenceInput" data-wf-on="input change">
+          <button type="button" data-wf-action="settings:phraseOccurrenceStep" data-step="1" aria-label="More occurrences">+</button>
+        </div>
+      </div>
+
+      <div class="field pg-instruction">
+        <label for="phrase-instruction-input">Edit instruction</label>
+        <textarea id="phrase-instruction-input" class="autosize" style="--rows: 2" maxlength="500"
+          placeholder="Optional, e.g. Replace it with a plain dialogue tag; keep the rest of the sentence.">${esc(instruction)}</textarea>
+        <div class="pg-hint">Leave empty to rewrite the whole sentence.</div>
+      </div>
+    </section>
 
     <div class="modal-actions">
       ${deleteButton}
@@ -892,7 +931,28 @@ function showAddPhraseGroupModal(editId = null, group = null, suggestion = null)
   `);
   setModalDismiss(showPhraseBankModal);
 
+  _syncPhraseOccurrences();
   _refreshPhraseSaveState();
+}
+
+function _phraseOccurrences() {
+  return _clampOccurrences(document.getElementById("phrase-occurrence-input")?.value);
+}
+
+/** Match the stepper's buttons and hint to the count; *commit* also writes the clamped count back into the field. */
+function _syncPhraseOccurrences({ commit = false } = {}) {
+  const input = document.getElementById("phrase-occurrence-input");
+  const n = _phraseOccurrences();
+  if (commit) input.value = String(n);
+  const [less, more] = input.parentElement.querySelectorAll("button");
+  less.disabled = n <= 1;
+  more.disabled = n >= PHRASE_OCCURRENCES_MAX;
+  document.getElementById("phrase-occurrence-hint").textContent = _occurrenceHint(n);
+}
+
+function _stepPhraseOccurrences(el) {
+  document.getElementById("phrase-occurrence-input").value = String(_phraseOccurrences() + Number(el.dataset.step));
+  _syncPhraseOccurrences({ commit: true });
 }
 
 function _phraseMode() {
@@ -922,24 +982,41 @@ function _refreshPhraseSaveState() {
 
 function _addVariantRow() {
   const container = document.getElementById("variant-list");
-  const row = document.createElement("div");
-  row.className = "variant-row";
-  row.innerHTML = `
-    <input type="text" class="variant-input" placeholder="e.g., a mix of">
-    <button class="btn btn-xs btn-danger btn-square" data-wf-action="settings:removeVariant" title="Remove" aria-label="Remove variant">${CLOSE_ICON}</button>
-  `;
-  container.appendChild(row);
-  const input = row.querySelector(".variant-input");
-  input.focus();
+  container.insertAdjacentHTML("beforeend", _variantRow());
+  const row = container.lastElementChild;
+  row.querySelector(".variant-input").focus();
   row.scrollIntoView({ behavior: "smooth", block: "nearest" });
 }
 
 function _removeVariantRow(btn) {
-  const rows = document.querySelectorAll(".variant-row");
+  const row = btn.closest(".variant-row");
+  const rows = document.querySelectorAll("#variant-list .variant-row");
   if (rows.length > 1) {
-    btn.closest(".variant-row").remove();
+    const next = row.nextElementSibling || row.previousElementSibling;
+    row.remove();
+    next?.querySelector(".variant-input")?.focus();
   } else {
-    btn.closest(".variant-row").querySelector(".variant-input").value = "";
+    row.querySelector(".variant-input").value = "";
+  }
+}
+
+/** Enter in a variant moves to the next one, adding a row after the last; Backspace in an empty one removes it. */
+function _variantKey(input, event) {
+  const row = input.closest(".variant-row");
+  if (event.key === "Enter") {
+    event.preventDefault();
+    const next = row.nextElementSibling?.querySelector(".variant-input");
+    if (next) next.focus();
+    else if (input.value.trim()) _addVariantRow();
+  } else if (
+    event.key === "Backspace" &&
+    !input.value &&
+    document.querySelectorAll("#variant-list .variant-row").length > 1
+  ) {
+    event.preventDefault();
+    const prev = row.previousElementSibling?.querySelector(".variant-input");
+    _removeVariantRow(row.querySelector(".variant-remove"));
+    prev?.focus();
   }
 }
 
@@ -947,10 +1024,8 @@ function _setPhraseGroupMode(mode) {
   document.querySelectorAll(".phrase-mode-btn").forEach((b) => {
     b.classList.toggle("active", b.dataset.mode === mode);
   });
-  const literalPanel = document.getElementById("phrase-literal-panel");
-  const regexPanel = document.getElementById("phrase-regex-panel");
-  if (literalPanel) literalPanel.style.display = mode === "literal" ? "block" : "none";
-  if (regexPanel) regexPanel.style.display = mode === "regex" ? "block" : "none";
+  document.getElementById("phrase-literal-panel")?.toggleAttribute("hidden", mode !== "literal");
+  document.getElementById("phrase-regex-panel")?.toggleAttribute("hidden", mode !== "regex");
   _refreshPhraseSaveState();
   if (mode === "regex") {
     const input = document.getElementById("phrase-regex-input");
@@ -983,6 +1058,7 @@ async function _savePhraseGroup(editId) {
   // Set when the editor was opened from a suggestion: saving accepts it.
   const suggestionId = document.getElementById("phrase-save-btn")?.dataset.suggestionId;
   const instruction = document.getElementById("phrase-instruction-input")?.value.trim() ?? "";
+  const min_occurrences = _phraseOccurrences();
   let payload;
 
   if (mode === "regex") {
@@ -993,9 +1069,9 @@ async function _savePhraseGroup(editId) {
       toast(result.error, true);
       return;
     }
-    payload = { kind: "regex", pattern, variants: [], instruction };
+    payload = { kind: "regex", pattern, variants: [], instruction, min_occurrences };
   } else {
-    const variantInputs = document.querySelectorAll(".variant-input:not(.phrase-regex-input)");
+    const variantInputs = document.querySelectorAll("#variant-list .variant-input");
     const variants = Array.from(variantInputs)
       .map((input) => input.value.trim())
       .filter((v) => v.length > 0);
@@ -1004,12 +1080,16 @@ async function _savePhraseGroup(editId) {
       toast("At least one variant is required", true);
       return;
     }
-    payload = { kind: "literal", variants, pattern: "", instruction };
+    payload = { kind: "literal", variants, pattern: "", instruction, min_occurrences };
   }
 
   try {
     if (suggestionId) {
-      await api.post(`/phrase-bank/suggestions/${suggestionId}/accept`, { pattern: payload.pattern, instruction });
+      await api.post(`/phrase-bank/suggestions/${suggestionId}/accept`, {
+        pattern: payload.pattern,
+        instruction,
+        min_occurrences,
+      });
       toast("Phrase group added");
     } else if (editId) {
       await api.put(`/phrase-bank/${editId}`, payload);
@@ -1176,6 +1256,9 @@ registerActions("settings", {
   phraseRegexInput: () => _refreshPhraseSaveState(),
   addVariant: () => _addVariantRow(),
   removeVariant: (el) => _removeVariantRow(el),
+  variantKey: (el, event) => _variantKey(el, event),
+  phraseOccurrenceStep: (el) => _stepPhraseOccurrences(el),
+  phraseOccurrenceInput: (_el, event) => _syncPhraseOccurrences({ commit: event.type === "change" }),
 });
 
 registerActions("phrase-suggestion", {

@@ -867,6 +867,9 @@ class AutocompleteInput(BaseModel):
 # The Auditor's edit instruction for a phrase group's matches; empty keeps the default banned-phrase rule.
 PHRASE_INSTRUCTION_CHARS = 500
 PhraseInstruction = Annotated[str, StringConstraints(strip_whitespace=True, max_length=PHRASE_INSTRUCTION_CHARS)]
+# The group's matches in one reply, all variants together, from which they count as slop; 1 flags every match.
+MAX_PHRASE_OCCURRENCES = 99
+PhraseOccurrences = Annotated[int, Field(ge=1, le=MAX_PHRASE_OCCURRENCES)]
 
 
 class PhraseGroupCreate(BaseModel):
@@ -874,6 +877,7 @@ class PhraseGroupCreate(BaseModel):
     kind: str = "literal"
     pattern: str = ""
     instruction: PhraseInstruction = ""
+    min_occurrences: PhraseOccurrences = 1
 
 
 class PhraseGroupUpdate(BaseModel):
@@ -881,11 +885,13 @@ class PhraseGroupUpdate(BaseModel):
     kind: str = "literal"
     pattern: str = ""
     instruction: PhraseInstruction = ""
+    min_occurrences: PhraseOccurrences = 1
 
 
 class SlopSuggestionAccept(BaseModel):
     pattern: str
     instruction: PhraseInstruction = ""
+    min_occurrences: PhraseOccurrences = 1
 
 
 # Keep avatar blobs bounded before they reach SQLite.

@@ -38,10 +38,10 @@ async def api_refresh_slop_suggestions():
 async def api_accept_slop_suggestion(suggestion_id: int, data: SlopSuggestionAccept):
     """Save a suggestion's pattern, as edited in the regex editor, as a regex phrase group."""
     _variants, pattern = validate_phrase_group("regex", [], data.pattern)
-    group_id = await accept_slop_suggestion(suggestion_id, pattern, data.instruction)
+    group_id = await accept_slop_suggestion(suggestion_id, pattern, data.instruction, min_occurrences=data.min_occurrences)
     if group_id is None:
         raise HTTPException(status_code=404, detail="Suggestion not found")
-    return {"id": group_id, "kind": "regex", "variants": [], "pattern": pattern, "instruction": data.instruction}
+    return {"id": group_id, "kind": "regex", "variants": [], **data.model_dump(), "pattern": pattern}
 
 
 @router.post("/api/phrase-bank/suggestions/{suggestion_id}/dismiss")

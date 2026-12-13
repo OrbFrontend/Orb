@@ -67,7 +67,7 @@ def coverage(examples: Sequence[str], bank: list[PhraseGroup], toggles: Mapping[
     """
     checks: list[Callable[[str], bool]] = []
     if _on(toggles, "banned_phrases") and bank:
-        checks.append(lambda s: detect_cliches(s, bank).flagged_count > 0)
+        checks.append(lambda s: detect_cliches(s, bank, count_occurrences=False).flagged_count > 0)
     if _on(toggles, "contrastive_negation"):
         checks.append(lambda s: bool(detect_contrastive_negation(s)))
     if _on(toggles, "negated_narration"):

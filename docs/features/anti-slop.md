@@ -15,6 +15,12 @@ rewrites the sentence to remove the phrase. Fill it in, for example `Replace it
 with a plain dialogue tag`, and the audit report gives the Editor that
 instruction for every match of the group instead.
 
+Each group also has a **Flag at occurrence** count, 1 by default. At 1, every
+use is flagged. At a higher count, the group can appear that many times minus
+one in a reply. Uses of all its variants count together, so `3` lets a reply
+keep two uses between them. The Editor rewrites the third use and any later
+ones. To count one wording on its own, put it in a group of its own.
+
 ## Suggested phrases
 
 Open **Slop Phrase Bank → Suggested** to find phrases and sentence patterns

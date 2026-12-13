@@ -21,25 +21,20 @@ async def api_get_phrase_bank():
 async def api_create_phrase_group(data: PhraseGroupCreate):
     """Create a new phrase group (literal variants or a single regex)."""
     variants, pattern = validate_phrase_group(data.kind, data.variants, data.pattern)
-    group_id = await add_phrase_group(variants, data.kind, pattern, data.instruction)
-    return {"id": group_id, "kind": data.kind, "variants": variants, "pattern": pattern, "instruction": data.instruction}
+    group_id = await add_phrase_group(variants, data.kind, pattern, data.instruction, min_occurrences=data.min_occurrences)
+    return {"id": group_id, **data.model_dump(), "variants": variants, "pattern": pattern}
 
 
 @router.put("/api/phrase-bank/{group_id}")
 async def api_update_phrase_group(group_id: int, data: PhraseGroupUpdate):
     """Update an existing phrase group (literal variants or a single regex)."""
     variants, pattern = validate_phrase_group(data.kind, data.variants, data.pattern)
-    success = await update_phrase_group(group_id, variants, data.kind, pattern, data.instruction)
+    success = await update_phrase_group(
+        group_id, variants, data.kind, pattern, data.instruction, min_occurrences=data.min_occurrences
+    )
     if not success:
         raise HTTPException(status_code=404, detail="Phrase group not found")
-    return {
-        "ok": True,
-        "id": group_id,
-        "kind": data.kind,
-        "variants": variants,
-        "pattern": pattern,
-        "instruction": data.instruction,
-    }
+    return {"ok": True, "id": group_id, **data.model_dump(), "variants": variants, "pattern": pattern}
 
 
 @router.delete("/api/phrase-bank/{group_id}")

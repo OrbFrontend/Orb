@@ -17,6 +17,7 @@ class LiteralPhraseGroup(TypedDict):
     kind: Literal["literal"]
     variants: list[str]
     instruction: NotRequired[str]
+    min_occurrences: NotRequired[int]
 
 
 class RegexPhraseGroup(TypedDict):
@@ -25,6 +26,8 @@ class RegexPhraseGroup(TypedDict):
     kind: Literal["regex"]
     pattern: str
     instruction: NotRequired[str]
+    # The group's matches in one text, all variants counted together, before they count as slop; 1 when unset.
+    min_occurrences: NotRequired[int]
 
 
 PhraseGroup = list[str] | LiteralPhraseGroup | RegexPhraseGroup
@@ -34,6 +37,7 @@ class PhraseBankRow(TypedDict):
     """A ``phrase_bank`` row as get_phrase_bank_rows() exposes it for UI management -- distinct from :data:`PhraseGroup` (the
     detector-facing shape). ``variants`` is the JSON-*decoded* list; ``kind`` is normalised to ``"literal"`` when the column
     is NULL, and ``pattern`` to ``""``. ``instruction`` is the group's own edit instruction, ``""`` for the default rule.
+    ``min_occurrences`` is the match count in one reply from which the group is slop.
     """
 
     id: int
@@ -41,6 +45,7 @@ class PhraseBankRow(TypedDict):
     variants: list[str]
     pattern: str
     instruction: str
+    min_occurrences: int
 
 
 class SlopSuggestionDraft(TypedDict):

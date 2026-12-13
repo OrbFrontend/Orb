@@ -289,7 +289,9 @@ CREATE TABLE IF NOT EXISTS phrase_bank (
     kind TEXT NOT NULL DEFAULT 'literal',
     pattern TEXT,
     -- The edit the Auditor asks for in place of its default banned-phrase rule; '' keeps the default.
-    instruction TEXT NOT NULL DEFAULT ''
+    instruction TEXT NOT NULL DEFAULT '',
+    -- Matches of the group, all variants together, one reply holds before they count as slop; 1 flags every match.
+    min_occurrences INTEGER NOT NULL DEFAULT 1
 );
 
 CREATE INDEX IF NOT EXISTS idx_phrase_bank_profile ON phrase_bank(profile_id);

@@ -354,28 +354,78 @@
 .preset-kind-auto { color: var(--text-muted); }
 .preset-kind-manual { color: var(--accent); border-color: var(--accent-dim, var(--border)); }
 .preset-kind-imported { color: var(--text-secondary); }
-.variant-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
-.variant-input { flex: 1; padding: 6px 8px; font-size: var(--fs-sm); border: 1px solid var(--border); border-radius: 4px;
-  color: var(--text-primary); }
-.variant-input:focus { outline: none; border-color: var(--accent); }
-.phrase-mode-toggle { display: flex; gap: 4px; margin-bottom: 15px; background: var(--bg-deep);
+/* Phrase group editor: a segmented mode switch, the group's wordings in one framed list, then the rules that apply to
+   every match of the group. Flat fills, no lit edges: the themes repaint surfaces through the variables. */
+.phrase-mode-toggle { display: flex; gap: 2px; margin-bottom: 18px; background: var(--bg-deep);
   border: 1px solid var(--border); border-radius: var(--radius); padding: 3px; }
 .phrase-mode-btn { flex: 1; padding: 6px 10px; font-size: var(--fs-sm); background: transparent; border: none;
-  border-radius: 4px; color: var(--text-muted); transition: all .15s ease; }
+  border-radius: var(--radius); color: var(--text-muted); transition: background .15s, color .15s; }
 .phrase-mode-btn:hover { color: var(--text-primary); }
-.phrase-mode-btn.active { background: var(--bg-elevated); color: var(--text-primary);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); }
-.phrase-regex-input { width: 100%; font-family: var(--font-mono, monospace); }
+.phrase-mode-btn.active { background: var(--bg-elevated); color: var(--text-primary); }
+.pg-section[hidden] { display: none; }
+.pg-section > label { margin-bottom: 6px; }
+.pg-hint { font-size: var(--fs-xs); color: var(--text-muted); line-height: 1.45; margin-top: 4px; }
+
+/* Variants: rows of borderless inputs inside one well, a hairline between them, the remove mark quiet until the row is in use. */
+.pg-variants { max-height: min(300px, 36vh); overflow-y: auto; scrollbar-width: thin; background: var(--bg-deep);
+  border: 1px solid var(--border); border-radius: var(--radius); }
+.variant-row { display: flex; align-items: center; gap: 4px; padding-right: 6px; border-bottom: 1px solid var(--border);
+  transition: background .1s; }
+.variant-row:last-child { border-bottom: none; }
+.variant-row:hover, .variant-row:focus-within { background: var(--bg-hover); }
+.pg-variants .variant-input { flex: 1; min-width: 0; padding: 8px 12px; font-size: var(--fs-sm); background: transparent;
+  border: none; border-radius: 0; color: var(--text-primary); }
+/* Same shape as the global input hover/focus rule, so the row's fill marks focus instead of its glow. */
+.pg-variants .variant-input:not([type="checkbox"]):not([type="radio"]):is(:hover, :focus) { border: none; box-shadow: none; }
+.variant-remove { --ui-icon-size: 12px; --ui-icon-stroke: 2.6; width: 24px; height: 24px; flex-shrink: 0;
+  border-radius: var(--radius); color: var(--text-muted); opacity: .35; transition: opacity .1s, color .1s, background .1s; }
+.variant-row:hover .variant-remove, .variant-row:focus-within .variant-remove, .variant-remove:focus-visible { opacity: 1; }
+.variant-remove:hover { color: var(--red); background: var(--bg-elevated); }
+@media (hover: none) { .variant-remove { opacity: .8; } }
+.pg-add-variant { display: block; width: 100%; margin-top: 6px; padding: 7px 12px; font-size: var(--fs-sm); text-align: left;
+  color: var(--text-muted); border: 1px dashed var(--border); border-radius: var(--radius); transition: color .1s, border-color .1s; }
+.pg-add-variant:hover, .pg-add-variant:focus-visible { color: var(--text-primary); border-color: var(--border-light); }
+
+/* Regex: the pattern, its error line, and a folded cheatsheet. */
+.phrase-regex-input { width: 100%; font-family: var(--font-mono, monospace); font-size: var(--fs-sm); }
 .phrase-regex-input.invalid { border-color: var(--red, #c45d5d); }
 .phrase-regex-error { min-height: 16px; margin-top: 6px; font-size: var(--fs-xs); font-family: var(--font-mono, monospace);
   color: var(--red, #c45d5d); white-space: pre-wrap; }
-.phrase-regex-hint { margin-top: 8px; margin-bottom: 20px; font-size: var(--fs-xs); color: var(--text-muted); }
-.phrase-regex-hint code, .phrase-regex-pattern {
+.pg-cheatsheet { font-size: var(--fs-xs); color: var(--text-muted); }
+.pg-cheatsheet > summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; list-style: none;
+  color: var(--text-secondary); }
+.pg-cheatsheet > summary::-webkit-details-marker { display: none; }
+.pg-cheatsheet > summary:hover { color: var(--text-primary); }
+.pg-cheatsheet[open] .phrase-suggest-arrow { transform: rotate(90deg); }
+.modal .pg-cheatsheet > p { margin: 8px 0 6px; }
+.pg-cheatsheet-grid { display: grid; grid-template-columns: max-content 1fr; gap: 5px 12px; align-items: baseline;
+  padding: 10px 12px; background: var(--bg-deep); border: 1px solid var(--border); border-radius: var(--radius); }
+.pg-cheatsheet-grid > code { justify-self: start; }
+.pg-cheatsheet code, .phrase-regex-pattern {
   font-family: var(--font-mono, monospace); background: var(--bg-elevated); border: 1px solid var(--border);
-  border-radius: 4px; padding: 1px 4px; font-size: var(--fs-xs);
+  border-radius: var(--radius); padding: 1px 4px; font-size: var(--fs-xs);
 }
 .phrase-regex-pattern { display: inline-block; color: var(--accent); white-space: nowrap; overflow: hidden;
   text-overflow: ellipsis; max-width: 100%; }
+
+/* Rules for every match of the group: when it counts as slop, and how the Editor fixes it. */
+.pg-rules { display: grid; gap: 16px; margin-top: 20px; padding-top: 18px; border-top: 1px solid var(--border); }
+.pg-occurrence { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.pg-occurrence-text { min-width: 0; }
+.pg-occurrence-text > label { margin: 0; }
+.pg-stepper { display: flex; flex-shrink: 0; align-items: stretch; height: 32px; background: var(--bg-deep);
+  border: 1px solid var(--border); border-radius: var(--radius); }
+.pg-stepper > button { width: 30px; font-size: var(--fs-lg); line-height: 1; color: var(--text-secondary);
+  border-radius: var(--radius); transition: background .1s, color .1s; }
+.pg-stepper > button:hover:not(:disabled) { background: var(--bg-hover); color: var(--text-primary); }
+.pg-stepper > button:disabled { opacity: .3; cursor: default; }
+.pg-stepper > input { width: 42px; padding: 0; text-align: center; font-size: var(--fs-md); font-variant-numeric: tabular-nums;
+  background: transparent; border: none; border-radius: 0; -moz-appearance: textfield; appearance: textfield; }
+.pg-stepper > input::-webkit-inner-spin-button, .pg-stepper > input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.pg-stepper > input:not([type="checkbox"]):not([type="radio"]):is(:hover, :focus) { border: none; box-shadow: none; }
+.pg-stepper:focus-within { border-color: var(--accent-dim); }
+.pg-instruction { margin: 0; }
+.pg-instruction > .pg-hint { margin-top: 6px; }
 
 /* Compress History: the summary's takes, paged like a reply's swipes, with a one-line revision under the editor. */
 .compress-draft-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }

@@ -182,7 +182,7 @@ async def replace_slop_suggestions(
 
 
 async def accept_slop_suggestion(
-    suggestion_id: int, pattern: str, instruction: str = "", profile_id: str | None = None
+    suggestion_id: int, pattern: str, instruction: str = "", profile_id: str | None = None, min_occurrences: int = 1
 ) -> int | None:
     """Create a regex phrase group from a suggestion and drop the suggestion.
 
@@ -195,8 +195,9 @@ async def accept_slop_suggestion(
         if cursor.rowcount == 0:
             return None
         cursor = await db.execute(
-            "INSERT INTO phrase_bank (profile_id, variants, kind, pattern, instruction) VALUES (?, '[]', 'regex', ?, ?)",
-            (profile_id, pattern, instruction),
+            "INSERT INTO phrase_bank (profile_id, variants, kind, pattern, instruction, min_occurrences) "
+            "VALUES (?, '[]', 'regex', ?, ?, ?)",
+            (profile_id, pattern, instruction, min_occurrences),
         )
         assert cursor.lastrowid is not None
         return cursor.lastrowid
