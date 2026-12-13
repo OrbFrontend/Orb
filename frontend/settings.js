@@ -43,16 +43,6 @@ export async function loadSettings() {
   await loadSettingsRow();
   await loadAgentModelConfigs();
 
-  const endpointsSection = $("endpoints-section");
-  if (endpointsSection && (!S.settings.endpoint_url || S.settings.endpoint_url.trim() === "")) {
-    const header = endpointsSection.previousElementSibling;
-    if (header) {
-      const arrow = header.querySelector(".arrow");
-      if (arrow) arrow.classList.remove("collapsed");
-    }
-    endpointsSection.classList.remove("collapsed");
-  }
-
   renderSettings();
   await loadEndpoints();
   renderEndpoints();

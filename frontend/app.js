@@ -34,7 +34,14 @@ import "./backups.js";
 import { loadProfiles } from "./profiles.js";
 import { loadPromptLayout } from "./prompt_layout.js";
 import { initTheme, initThemeList, loadSettings, renderToolsPanel } from "./settings.js";
-import { restoreSections, toggleSection } from "./sidebar_sections.js";
+import {
+  closeFlyout,
+  initFlyouts,
+  openFlyout,
+  restoreSections,
+  toggleFlyout,
+  toggleSection,
+} from "./sidebar_sections.js";
 // Imported for the actions it registers.
 import "./slop_score.js";
 import { S } from "./state.js";
@@ -67,6 +74,8 @@ function initSidebarSections() {
       }
       markStuck();
     },
+    toggleFlyout: (header) => toggleFlyout(header),
+    closeFlyout: () => closeFlyout(),
     toggleCollapsed: () => {
       const app = $("app");
       app.classList.add("sidebar-toggled");
@@ -74,10 +83,12 @@ function initSidebarSections() {
     },
   });
   restoreSections(scroller);
+  initFlyouts();
   setSidebarCollapsed(localStorage.getItem(LS_SIDEBAR_COLLAPSED) === "1");
 }
 
 function setSidebarCollapsed(collapsed) {
+  if (collapsed) closeFlyout();
   $("app").classList.toggle("sidebar-collapsed", collapsed);
   localStorage.setItem(LS_SIDEBAR_COLLAPSED, collapsed ? "1" : "0");
 }
@@ -196,6 +207,8 @@ async function initAll() {
       ]),
     ),
   ]);
+  // A first run has nowhere to send a turn: start where that is set up.
+  if (!S.settings?.endpoint_url?.trim()) openFlyout("endpoints-section");
 }
 
 initAll();
