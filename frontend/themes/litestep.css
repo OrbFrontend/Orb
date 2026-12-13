@@ -132,3 +132,18 @@ textarea::-webkit-resizer { background: transparent; }
 .sidebar-section-header, .sidebar-section-header.stuck {
   box-shadow: inset 1px 1px 0 #f4f2ee, inset -1px -1px 0 #808080 !important; }
 .message .msg-body hr { border-top: 1px solid #808080 !important; border-bottom: 1px solid #f4f2ee !important; }
+/* Win2000 property-sheet tabs: the row's rule is the page's top highlight; the selected tab rises 2px, widens 2px
+   each side and drops 1px over that rule so it joins the page. Padding grows by the same amounts, keeping labels still. */
+.tabs, .tab-row, .lb-tabs { gap: 0 !important; align-items: flex-end;
+  border-bottom: 1px solid #f4f2ee !important; }
+.tab, .tab-button, .lb-tab { position: relative; flex: 0 0 auto !important; margin: 0 !important;
+  padding: 4px 10px 3px !important; background: var(--bg-primary) !important; border: 1px solid !important;
+  border-color: #f4f2ee #404040 transparent #f4f2ee !important; border-bottom: none !important;
+  box-shadow: inset -1px 0 0 #808080 !important; color: #1a1a1a !important; font-size: var(--fs-sm) !important;
+  font-weight: normal !important; text-transform: none !important; letter-spacing: 0 !important;
+  transition: none !important; }
+:is(.tab, .tab-button, .lb-tab):hover { background: var(--bg-primary) !important; color: #1a1a1a !important; }
+.tabs, .tab-row { padding-left: 2px !important; }
+.tab.active, .tab-button.tab-button-active, .lb-tab.active { z-index: 1; margin: 0 -2px -1px !important;
+  padding: 6px 12px 4px !important; }
+:is(.tab, .tab-button, .lb-tab):focus-visible { outline: 1px dotted #1a1a1a !important; outline-offset: -4px; }
