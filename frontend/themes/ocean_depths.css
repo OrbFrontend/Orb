@@ -70,6 +70,8 @@ body { background:
 .sidebar-section-header:not(.stuck) { background: transparent !important; }
 .sidebar-section-header.stuck { background: #0c2c35 !important; box-shadow: none !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--text-primary) !important; }
+/* Headers are see-through above, so the open flyout's header is lit glass. */
+.sidebar-section-header.flyout-open { background: var(--od-glass-on) !important; }
 .sidebar-section .ep-group, .sidebar-portrait-head, .sidebar-portrait-title { border: none !important; }
 
 .char-item, .group-chat-item, .doc-item, .world-item, .lb-entry-item { border: none !important;
@@ -190,7 +192,7 @@ input[type="checkbox"], input[type="radio"] { accent-color: var(--accent-dim); c
 .tools-divider { margin: 18px 4px 8px !important; }
 .tools-divider::before, .tools-divider::after { display: none; }
 .tools-divider span { color: var(--text-muted) !important; }
-.tool-card, .tool-card.tool-on, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important;
+.tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important;
   border-radius: var(--od-round) !important; background: var(--od-glass) !important; }
 .audit-types, #tools-pane-main > div:last-child, .ml-variants { border: none !important; }
 .stat-card-value { color: var(--text-primary) !important; }

@@ -188,7 +188,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 /* Off cards sit flat in the pane; switching one on raises it to a lighter tile. */
 .tool-card, .stat-card, .wc-card { border: none !important; }
 .tool-card { background: #131820 !important; }
-.tool-card.tool-on { background: var(--bg-elevated) !important; box-shadow: var(--tile-sm) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: var(--bg-elevated) !important; box-shadow: var(--tile-sm) !important; }
 .stat-card { background: var(--card) !important; box-shadow: var(--tile) !important; }
 .stat-card-favorite { background: var(--bg-elevated) !important; }
 .stat-card-favorite .stat-fav-eyebrow { color: var(--text-muted) !important; }

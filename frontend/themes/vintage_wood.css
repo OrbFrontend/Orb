@@ -73,6 +73,8 @@ body { background: var(--vw-desk) !important; }
   font-size: var(--fs-sm) !important; font-weight: 700 !important; letter-spacing: .18em !important;
   color: var(--text-secondary) !important; padding-block: 9px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--vw-stamp) !important; }
+/* The board above would hide the open flyout's header: it takes the hover tone instead. */
+.sidebar-section-header.flyout-open { background: var(--bg-hover) !important; }
 /* The display face's old-style figures draw a 1 like a small capital I. */
 .sidebar-badge { font-family: var(--font-ui); }
 .sidebar-section .ep-group, .sidebar-portrait-head, .sidebar-portrait-title { border: none !important; }
@@ -190,7 +192,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   letter-spacing: .2em !important; color: var(--vw-stamp) !important; }
 .tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important; border-radius: 10px !important;
   background: var(--vw-card) !important; }
-.tool-card.tool-on { background: #2b231e !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: #2b231e !important; }
 .audit-types, #tools-pane-main > div:last-child, .ml-variants { border: none !important; }
 .stat-card-favorite { background: var(--vw-oak) !important; }
 .stat-card-clickable:hover { background: var(--bg-elevated) !important; transform: none !important; }

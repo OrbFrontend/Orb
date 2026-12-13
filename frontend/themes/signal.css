@@ -228,7 +228,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .turn-error { background: var(--sig-tint) !important; border: 1px solid var(--ink) !important;
   border-left: 6px solid var(--red) !important; }
 .field-warning { color: var(--accent) !important; }
-.tool-card.tool-on { background: var(--sig-tint) !important; border-color: var(--ink) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: var(--sig-tint) !important; border-color: var(--ink) !important; }
 .stat-card { background: var(--bg-elevated) !important; border: 1px solid var(--ink) !important; }
 .stat-card-favorite { background: var(--ink) !important; border-color: var(--ink) !important; }
 .stat-card-favorite, .stat-card-favorite * { color: var(--paper-on-ink) !important; }

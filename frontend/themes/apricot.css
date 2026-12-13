@@ -193,7 +193,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
   border-left: 6px solid var(--red) !important; border-radius: 16px !important;
   box-shadow: var(--shadow-card) !important; }
 .field-warning { color: var(--apricot-deep) !important; }
-.tool-card.tool-on { background: #e7f1d7 !important; border-color: var(--mint-deep) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: #e7f1d7 !important; border-color: var(--mint-deep) !important; }
 .stat-card { background: var(--bg-elevated) !important; border: 2px solid var(--ink) !important;
   border-radius: 14px !important; box-shadow: var(--shadow-card) !important; }
 .stat-card-favorite { background: linear-gradient(135deg, #eff5e4 0%, #dcecc6 100%) !important;

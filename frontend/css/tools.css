@@ -15,7 +15,10 @@ input[type="range"]::-moz-range-track { height: 6px; background: var(--bg-elevat
 .phrase-bank-foot { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border); }
 .tool-card { padding: 10px 12px; border-radius: var(--radius); border: 1px solid var(--border); margin-bottom: 8px;
   background: var(--bg-surface); transition: border-color .15s; }
-.tool-card.tool-on { border-color: var(--accent-dim); background: var(--accent-glow); }
+/* A card is on when the switch in its header is, or, for a card of plain checkboxes such as Small Models, when any of
+   them is: the look follows the input itself, so no template has to keep a class in step with it. A checkbox in the
+   card body is a sub-option and does not light the card. Themes restyle this same selector. */
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { border-color: var(--accent-dim); background: var(--accent-glow); }
 #tools-list.workflows-off .tool-card { opacity: 0.5; pointer-events: none; }
 .tool-card-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
 .tool-card-header:last-child { margin-bottom: 0; }

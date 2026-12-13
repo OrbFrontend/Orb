@@ -51,9 +51,13 @@ const isFlyoutHeader = (header) => header.nextElementSibling?.classList.contains
 
 // The chat or document area, whichever is laid out: a wide flyout covers it up to the panels docked on its right.
 const MAIN_AREAS = ["main", "document-main"];
+// Their top and bottom bars: the flyout fits between whichever are showing, so the title bar and the composer stay in
+// view while it is open.
+const MAIN_HEADERS = ["chat-header", "doc-header"];
+const MAIN_FOOTERS = ["generation-status", "chat-input-area", "doc-footer"];
 
-/** Line the open flyout up with the sidebar's top and bottom, which themes may inset from the window, and start it where
- *  the chat or document starts, past any gap a theme leaves after the sidebar. */
+/** Fit the open flyout between the chat or document's top bar and its composer, or the sidebar's top and bottom where
+ *  those are hidden, and start it where the chat or document starts, past any gap a theme leaves after the sidebar. */
 function placeFlyout() {
   const sidebar = _flyout?.closest("#sidebar");
   if (!sidebar) return;
@@ -62,11 +66,20 @@ function placeFlyout() {
   const mainRect = main?.getBoundingClientRect();
   const left = mainRect ? Math.max(rect.right, mainRect.left) : rect.right;
   const right = mainRect ? window.innerWidth - mainRect.right : 0;
+  const shown = (ids) =>
+    ids
+      .map((id) => document.getElementById(id))
+      .filter((el) => el && main?.contains(el) && el.offsetHeight > 0)
+      .map((el) => el.getBoundingClientRect());
+  // A theme that sets its panels apart as tiles keeps the same gutter between the flyout and the bars.
+  const gutter = mainRect ? Math.max(0, mainRect.left - rect.right) : 0;
+  const top = Math.max(rect.top, ...shown(MAIN_HEADERS).map((bar) => bar.bottom + gutter));
+  const bottom = Math.min(rect.bottom, ...shown(MAIN_FOOTERS).map((bar) => bar.top - gutter));
   // The panel sits inside the sidebar's zoom, so its offsets are in the sidebar's own pixels.
   const px = (n) => `${localPx(sidebar, n)}px`;
   _flyout.style.setProperty("--flyout-left", px(left));
-  _flyout.style.setProperty("--flyout-top", px(rect.top));
-  _flyout.style.setProperty("--flyout-bottom", px(window.innerHeight - rect.bottom));
+  _flyout.style.setProperty("--flyout-top", px(top));
+  _flyout.style.setProperty("--flyout-bottom", px(window.innerHeight - bottom));
   _flyout.style.setProperty("--flyout-right", px(right));
 }
 
@@ -107,7 +120,11 @@ export function initFlyouts() {
   const sidebar = document.getElementById("sidebar");
   if (!sidebar) return;
   const resized = new ResizeObserver(placeFlyout);
-  for (const el of [sidebar, ...MAIN_AREAS.map((id) => document.getElementById(id))]) if (el) resized.observe(el);
+  for (const id of [...MAIN_AREAS, ...MAIN_HEADERS, ...MAIN_FOOTERS]) {
+    const el = document.getElementById(id);
+    if (el) resized.observe(el);
+  }
+  resized.observe(sidebar);
   window.addEventListener("resize", placeFlyout);
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !_flyout || isModalOpen()) return;

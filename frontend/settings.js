@@ -57,7 +57,7 @@ export async function loadSettings() {
 const divider = (label) => `<div class="tools-divider"><span>${label}</span></div>`;
 
 function toggleCard(on, name, inputAttrs, body, cardAttrs = "", labelAttrs = "") {
-  return `<div class="tool-card ${on ? "tool-on" : ""}"${cardAttrs}>
+  return `<div class="tool-card"${cardAttrs}>
     <div class="tool-card-header">
       <span class="tool-card-name">${name}</span>
       <label class="tog"${labelAttrs}>
@@ -312,7 +312,7 @@ function localMlCard(f, info) {
       ${descHtml}
     </div>`;
   }
-  return `<div class="tool-card ${info.enabled ? "tool-on" : ""}">
+  return `<div class="tool-card">
     <div class="tool-card-header"><span class="tool-card-name">${name}</span>
       <label class="tog" data-ml-act="stop">
         <input type="checkbox" ${info.enabled ? "checked" : ""} data-ml-act="enabled" data-ml-feature="${escAttr(f)}">
@@ -338,7 +338,6 @@ function localMlGroupCard(entries) {
   if (busy) button = `<button class="btn btn-sm" disabled>Downloading… ${busy} left</button>`;
   else if (missing.length)
     button = `<button class="btn btn-sm" data-ml-act="download-group">${missing.length < entries.length ? `Download ${missing.length} more` : "Download all"}${sizeLabel}</button>`;
-  const on = entries.some(([, info]) => !mlNeedsDownload(info) && info.enabled);
   const rows = entries
     .map(([f, info]) => {
       const name = esc(LOCAL_ML_LABELS[f] || f);
@@ -355,7 +354,7 @@ function localMlGroupCard(entries) {
         </label>`;
     })
     .join("");
-  return `<div class="tool-card${on ? " tool-on" : ""}${busy ? " ml-busy" : ""}"${busy ? ' aria-busy="true"' : ""}>
+  return `<div class="tool-card${busy ? " ml-busy" : ""}"${busy ? ' aria-busy="true"' : ""}>
     <div class="tool-card-header"><span class="tool-card-name">Small Models</span>${button}</div>
     <div class="tool-card-desc">Lightweight models that run on this machine.</div>
     <div class="ml-group-list">${rows}</div>
@@ -571,7 +570,6 @@ function individualFragmentsBox(what, checked, action) {
 
 export function renderToolsPanel() {
   $("agent-enable-chk").checked = S.agentEnabled;
-  $("agent-master-card").classList.toggle("tool-on", S.agentEnabled);
   $("tools-panel-btn").style.opacity = S.agentEnabled ? "1" : "0.5";
 
   const alOn = S.agenticLorebookEnabled;

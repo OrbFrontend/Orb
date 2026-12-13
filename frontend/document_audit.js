@@ -73,7 +73,7 @@ export function renderDocAuditPane() {
 
   pane.innerHTML = `
     ${rewriterCard()}
-    <div class="tool-card ${on ? "tool-on" : ""}">
+    <div class="tool-card">
       <div class="tool-card-header">
         <span class="tool-card-name">Output Auditor</span>
         <label class="tog">
@@ -121,7 +121,7 @@ function rewriterCard() {
       console.error("prose rewriter card threw:", e);
     }
   }
-  return `<div class="tool-card ${on ? "tool-on" : ""}">
+  return `<div class="tool-card">
       <div class="tool-card-header">
         <span class="tool-card-name">Prose Rewriter</span>
         <label class="tog">

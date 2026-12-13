@@ -55,6 +55,8 @@
   box-shadow: 6px 0 18px rgba(0, 0, 0, .22); }
 .sidebar-flyout-head { display: flex; align-items: center; gap: 8px; padding: 10px 8px 10px 16px;
   border-bottom: 1px solid var(--border); }
+/* Beside the sidebar the flyout needs no title: its lit sidebar row names it, and Escape or a click outside closes it. */
+@media (min-width: 901px) { .sidebar-flyout-head { display: none; } }
 .sidebar-flyout-title { flex: 1; min-width: 0; font-size: var(--fs-lg); font-weight: 600; color: var(--text-primary); }
 .sidebar-flyout-close { --ui-icon-size: 14px; display: inline-flex; flex-shrink: 0; padding: 4px; background: none;
   border: none; border-radius: var(--radius); color: var(--text-muted); cursor: pointer; transition: color .15s; }

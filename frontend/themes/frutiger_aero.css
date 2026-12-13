@@ -33,6 +33,7 @@
   --aero-milk:linear-gradient(180deg, rgba(255,255,255,0.62), rgba(255,255,255,0.76));
   --aero-wall-w:max(100vw, calc(var(--app-height, 100dvh) * 1.7778)); --aero-z:1;
   --aero-wall-x:calc((100vw - var(--aero-wall-w)) / 2);
+  --aero-wall-y:calc((var(--app-height, 100dvh) - var(--aero-wall-w) / 1.7778) / 2);
 
   --mobile-overlay-color:rgba(24,92,138,0.4) !important;
   --mobile-panel-shadow-left:8px 0 24px rgba(12,62,100,0.38) !important;
@@ -59,7 +60,19 @@ body { background: #62c1ec var(--aero-wall) center / cover no-repeat !important;
   .ui-dock { --aero-z: var(--panel-scale, 1); }
   .ui-dock.open {
     box-shadow: -1px 0 0 var(--aero-edge), -2px 0 7px rgba(12,62,100,0.2); }
+  /* A flyout starts at --flyout-left and --flyout-top, in the sidebar's zoomed pixels, and ends above the composer, so
+     its frost shifts back by its offset on both axes rather than centring in a box shorter than the window. */
+  .sidebar-flyout { border-right: 1px solid rgba(255,255,255,0.8) !important;
+    background-position: 0 0, calc(var(--aero-wall-x) / var(--aero-z) - var(--flyout-left, 0px))
+      calc(var(--aero-wall-y) / var(--aero-z) - var(--flyout-top, 0px)) !important;
+    box-shadow: inset 1px 0 0 var(--aero-edge-soft), 1px 0 0 var(--aero-edge), 3px 0 10px rgba(12,62,100,0.22) !important; }
 }
+/* The flyout's title bar, shown in the narrow layout only, is glass like the sidebar header. */
+.sidebar-flyout-head { background: linear-gradient(180deg, rgba(255,255,255,0.6) 0, rgba(255,255,255,0.22) 27px,
+    rgba(150,214,250,0.18) 29px, rgba(255,255,255,0.34) 100%) !important;
+  border-bottom: 1px solid var(--aero-edge-soft) !important;
+  box-shadow: var(--aero-lip), 0 1px 0 rgba(255,255,255,0.7) !important; }
+.sidebar-flyout-title { color: #0b4f78 !important; text-shadow: 0 1px 0 rgba(255,255,255,0.9) !important; }
 /* Both top bars break their gloss 28px down, on the line their titles share, so it reads as one sheet of glass. */
 .sidebar-header { background: linear-gradient(180deg, rgba(255,255,255,0.6) 0, rgba(255,255,255,0.22) 27px,
     rgba(150,214,250,0.18) 29px, rgba(255,255,255,0.34) 100%) !important;
@@ -77,6 +90,11 @@ body { background: #62c1ec var(--aero-wall) center / cover no-repeat !important;
 .sidebar-section-header:hover { color: #0b4f78 !important;
   background: linear-gradient(90deg, rgba(255,255,255,0.75), rgba(255,255,255,0.2)) !important; }
 .sidebar-section-header.stuck:hover { background: linear-gradient(180deg, #ffffff 0%, #e6f5fd 100%) !important; }
+/* The header of the open flyout is lit in the theme's active blue gel, like the active persona, edged above and below
+   only: the band runs the sidebar's width and on into the flyout. */
+.sidebar-section-header.flyout-open, .sidebar-section-header.flyout-open:hover { color: #0b5f9c !important;
+  background: var(--aero-gel-hover) !important; box-shadow: inset 0 1px 0 #4aa9de, inset 0 -1px 0 #4aa9de,
+  var(--aero-lip) !important; }
 .lb-entry-list { background: transparent !important; }
 .lb-header { background: linear-gradient(180deg, rgba(255,255,255,0.6), rgba(255,255,255,0.2)) !important;
   border-bottom-color: var(--aero-edge-soft) !important; box-shadow: var(--aero-lip),
@@ -187,7 +205,7 @@ input[type="range"] { background: linear-gradient(180deg, #c9dfee, #e8f4fb) !imp
 .tool-card, .workflow-card, .lib-tool { background: rgba(255,255,255,0.74) !important;
   border-color: rgba(86,160,206,0.62) !important;
   box-shadow: var(--aero-lip), 0 1px 2px rgba(12,62,100,0.1) !important; }
-.tool-card.tool-on { background: linear-gradient(180deg, #ffffff, #e4f5fe) !important; border-color: #56ade0 !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: linear-gradient(180deg, #ffffff, #e4f5fe) !important; border-color: #56ade0 !important; }
 .ml-gate { background: rgba(255,255,255,0.6) !important; }
 .asst-suggestion { background: rgba(255,255,255,0.74) !important; border-color: rgba(86,160,206,0.62) !important; }
 .persona-item-active { background: var(--aero-gel-hover) !important; border-color: #4aa9de !important; }

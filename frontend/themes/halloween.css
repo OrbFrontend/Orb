@@ -230,7 +230,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
   letter-spacing: .18em !important; color: var(--hw-pumpkin) !important; }
 .tool-card, .workflow-card, .stat-card, .wc-card, .lib-tool { border: none !important; border-radius: 8px !important;
   background: var(--hw-card) !important; }
-.tool-card.tool-on { background: var(--hw-raise) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: var(--hw-raise) !important; }
 .audit-types, #tools-pane-main > div:last-child, .ml-variants { border: none !important; }
 .stat-card-favorite { background: var(--hw-print), var(--hw-pumpkin) !important; }
 .stat-card-favorite, .stat-card-favorite * { color: var(--hw-ink) !important; }
