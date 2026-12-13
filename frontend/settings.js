@@ -196,6 +196,9 @@ const LOCAL_ML_MANAGED_ELSEWHERE = new Set([
   "emotion_classifier",
 ]);
 
+// Shown as its own card: at 930 MB it outweighs the grouped small models three times over, so it is not in their one Download.
+const LOCAL_ML_STANDALONE = new Set(["autocomplete"]);
+
 const settingsFeatures = (features) =>
   Object.fromEntries(Object.entries(features).filter(([f]) => !LOCAL_ML_MANAGED_ELSEWHERE.has(f)));
 
@@ -266,9 +269,10 @@ function renderLocalMlSection(el, st) {
     </div>`;
     return;
   }
-  el.innerHTML = Object.entries(shown)
-    .map(([f, info]) => localMlCard(f, info))
-    .join("");
+  const standalone = Object.entries(shown).filter(([f]) => LOCAL_ML_STANDALONE.has(f));
+  const grouped = Object.entries(shown).filter(([f]) => !LOCAL_ML_STANDALONE.has(f));
+  el.innerHTML =
+    standalone.map(([f, info]) => localMlCard(f, info)).join("") + (grouped.length ? localMlGroupCard(grouped) : "");
   wireLocalMLSection(el);
 }
 
@@ -304,7 +308,7 @@ function localMlCard(f, info) {
     const busy = mlDownloads.has(f);
     return `<div class="tool-card${busy ? " ml-busy" : ""}"${busy ? ' aria-busy="true"' : ""}>
       <div class="tool-card-header"><span class="tool-card-name">${name}</span>
-        <button class="btn btn-sm" data-ml-act="${act}" data-ml-feature="${escAttr(f)}"${busy ? " disabled" : ""}>${busy ? "Downloading…" : "Download"}</button></div>
+        <button class="btn btn-sm" data-ml-act="${act}" data-ml-feature="${escAttr(f)}"${busy ? " disabled" : ""}>${busy ? "Downloading…" : act === "download" && info.size_mb ? `Download · ${formatBytes(info.size_mb * 1024 * 1024)}` : "Download"}</button></div>
       ${descHtml}
     </div>`;
   }
@@ -315,6 +319,46 @@ function localMlCard(f, info) {
         <span class="tog-slider"></span>
       </label></div>
     ${descHtml}
+  </div>`;
+}
+
+// A feature still to fetch: its model, or the shared runtime it runs on.
+const mlNeedsDownload = (info) => !info.present || info.runtime_ok === false;
+
+/**
+ * The small models share one card: one Download for whatever is missing, then a checkbox each. Rows still to fetch show
+ * their description and size, so a first look says what the button buys; fetched rows are plain checkboxes.
+ */
+function localMlGroupCard(entries) {
+  const missing = entries.filter(([, info]) => mlNeedsDownload(info));
+  const busy = missing.filter(([f]) => mlDownloads.has(f)).length;
+  const missingMb = missing.reduce((mb, [, info]) => mb + (info.present ? 0 : info.size_mb || 0), 0);
+  const sizeLabel = missingMb ? ` · ${formatBytes(missingMb * 1024 * 1024)}` : "";
+  let button = "";
+  if (busy) button = `<button class="btn btn-sm" disabled>Downloading… ${busy} left</button>`;
+  else if (missing.length)
+    button = `<button class="btn btn-sm" data-ml-act="download-group">${missing.length < entries.length ? `Download ${missing.length} more` : "Download all"}${sizeLabel}</button>`;
+  const on = entries.some(([, info]) => !mlNeedsDownload(info) && info.enabled);
+  const rows = entries
+    .map(([f, info]) => {
+      const name = esc(LOCAL_ML_LABELS[f] || f);
+      const desc = LOCAL_ML_DESCS[f] || "";
+      if (mlNeedsDownload(info))
+        return `<div class="ml-group-item">
+          <span class="ml-group-name">${name}</span>
+          ${info.present ? "" : `<span class="ml-group-size">${formatBytes((info.size_mb || 0) * 1024 * 1024)}</span>`}
+          ${desc ? `<span class="ml-group-desc">${esc(desc)}</span>` : ""}
+        </div>`;
+      return `<label class="lg-enforce-label" title="${escAttr(desc)}">
+          <input type="checkbox" ${info.enabled ? "checked" : ""} data-ml-act="enabled" data-ml-feature="${escAttr(f)}">
+          ${name}
+        </label>`;
+    })
+    .join("");
+  return `<div class="tool-card${on ? " tool-on" : ""}${busy ? " ml-busy" : ""}"${busy ? ' aria-busy="true"' : ""}>
+    <div class="tool-card-header"><span class="tool-card-name">Small Models</span>${button}</div>
+    <div class="tool-card-desc">Lightweight models that run on this machine.</div>
+    <div class="ml-group-list">${rows}</div>
   </div>`;
 }
 
@@ -332,6 +376,7 @@ function onLocalMLClick(ev) {
   if (act === "stop") return ev.stopPropagation();
   if (act === "download") return downloadLocalMlModel(feature);
   if (act === "runtime") return downloadLocalMlModel(feature, { runtimeOnly: true });
+  if (act === "download-group") return downloadLocalMlGroup();
 }
 
 function onLocalMLChange(ev) {
@@ -365,6 +410,35 @@ async function downloadLocalMlModel(feature, { runtimeOnly = false } = {}) {
   }
   mlDownloads.delete(feature);
   await loadLocalMLSection(); // flips the card to a toggle
+}
+
+/** Fetch every small model still missing, one after another; the server takes one download at a time anyway. */
+async function downloadLocalMlGroup() {
+  const todo = Object.entries(settingsFeatures(S.localMlFeatures))
+    .filter(([f, info]) => !LOCAL_ML_STANDALONE.has(f) && mlNeedsDownload(info) && !mlDownloads.has(f))
+    .map(([f]) => f);
+  if (!todo.length) return;
+  for (const f of todo) mlDownloads.add(f);
+  const el = $("local-ml-section");
+  if (el && sectionStatus) renderLocalMlSection(el, sectionStatus);
+  const failed = [];
+  try {
+    if (todo.some((f) => S.localMlFeatures[f]?.runtime_ok === false)) await fetchLocalMlRuntime();
+  } catch (e) {
+    toast(e.message || "Runtime download failed", true);
+    for (const f of todo) mlDownloads.delete(f);
+    return loadLocalMLSection();
+  }
+  for (const f of todo) {
+    try {
+      if (!S.localMlFeatures[f]?.present) applyLocalMlResponse(await api.post(`/local-ml/${f}/download`, {}));
+    } catch (_e) {
+      failed.push(LOCAL_ML_LABELS[f] || f);
+    }
+    mlDownloads.delete(f);
+    await loadLocalMLSection().catch(() => {}); // each row turns into a checkbox as its model lands
+  }
+  if (failed.length) toast(`Download failed: ${failed.join(", ")}`, true);
 }
 
 async function toggleLocalMlEnabled(feature, on) {

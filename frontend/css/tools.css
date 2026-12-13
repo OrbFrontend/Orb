@@ -50,6 +50,13 @@ label.ml-variant-name { cursor: pointer; }
 
 @media (prefers-reduced-motion: reduce) { .ml-busy::after { width: 100%; opacity: .55; animation: none; } }
 
+/* The grouped small models: a size beside each name still to fetch, its description beneath. */
+.ml-group-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ml-group-item { display: grid; grid-template-columns: 1fr auto; gap: 1px 8px; font-size: var(--fs-xs); }
+.ml-group-name { color: var(--text-secondary); font-weight: 500; }
+.ml-group-size { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.ml-group-desc { grid-column: 1 / -1; line-height: 1.4; color: var(--text-muted); }
+
 .tool-card .btn:disabled { opacity: .5; cursor: default; }
 .tool-card .btn:disabled:hover { background: var(--bg-elevated); border-color: var(--border); }
 .ml-gate { display: grid; gap: 4px; margin-top: 8px; padding: 8px 10px 10px; border: 1px solid var(--accent-dim);
