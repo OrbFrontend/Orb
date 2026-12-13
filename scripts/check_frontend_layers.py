@@ -269,7 +269,7 @@ SHARED_STATE = {
     "reasoningEditor": {"chat_conversations.js", "chat_stream.js"},
     "reasoningPassActive": {"chat_conversations.js", "chat_inspector.js", "chat_stream.js"},
     "reasoningPassSelected": {"chat_conversations.js", "chat_inspector.js", "chat_stream.js"},
-    "reasoningUserOverride": {"chat_inspector.js", "chat_stream.js"},
+    "reasoningUserOverride": {"chat_conversations.js", "chat_inspector.js", "chat_stream.js"},
     "reasoningWriter": {"chat_conversations.js", "chat_stream.js"},
     "rejectedWorkflowAtts": {"chat_core.js", "chat_workflow.js"},
     "renderWindowStart": {"chat_core.js", "chat_messages.js"},

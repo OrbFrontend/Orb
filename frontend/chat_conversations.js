@@ -428,6 +428,7 @@ export async function selectConversation(id) {
       S.reasoningByPass = {};
       S.reasoningPassActive = 0;
       S.reasoningPassSelected = 0;
+      S.reasoningUserOverride = false;
     }
     $("chat-input").value = conversationState(id).draft || localStorage.getItem(`orb-chat-draft:${id}`) || "";
     syncStreamControls();

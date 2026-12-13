@@ -19,6 +19,29 @@ export const REASONING_PASSES = [
 
 export const REASONING_BOTTOM_THRESHOLD = 20;
 
+const passOn = (i) => S.reasoningEnabled[REASONING_PASSES[i].key] !== false;
+
+/**
+ * The pass a Reasoning view follows on its own: the newest pass with reasoning, preferring passes whose reasoning is on
+ * (when `preferOn`); with none yet, the first pass from `from` whose reasoning is on, else the first that is on.
+ */
+export function autoReasoningPass(textOf, { from = 0, preferOn = true } = {}) {
+  const all = REASONING_PASSES.map((_, i) => i);
+  const withText = all.filter((i) => textOf(REASONING_PASSES[i].key));
+  const newest = (preferOn ? withText.findLast(passOn) : undefined) ?? withText.at(-1);
+  return newest ?? all.find((i) => i >= from && passOn(i)) ?? all.find(passOn) ?? from;
+}
+
+/** The live turn's reasoning for one built-in pass. */
+export const liveReasoningText = (key) => S[`reasoning${key.charAt(0).toUpperCase()}${key.slice(1)}`] || "";
+
+/** The pass the live turn's Reasoning views follow unless the reader picked one. */
+export const autoLiveReasoningPass = () =>
+  autoReasoningPass(liveReasoningText, { from: turnActive() ? S.reasoningPassActive : 0 });
+
+/** The pass the live turn's Reasoning views show. */
+export const liveReasoningPass = () => (S.reasoningUserOverride ? S.reasoningPassSelected : autoLiveReasoningPass());
+
 // -- Open states --
 
 // `data-inspect-section` key (also the saved `inspector_open_states` key) -> its `S` flag.
@@ -314,7 +337,7 @@ function reasoningBlockHtml(view) {
       : [],
   );
   if (!shown.length) return "";
-  const wanted = view.live ? S.reasoningPassSelected : selectedPassByMsg.get(view.msgId);
+  const wanted = view.live ? liveReasoningPass() : selectedPassByMsg.get(view.msgId);
   const selected = shown.includes(wanted) ? wanted : shown[shown.length - 1];
   const tabs = shown.map((i) => {
     const label = esc(REASONING_PASSES[i].label);
