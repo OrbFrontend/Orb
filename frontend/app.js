@@ -4,6 +4,7 @@ import { initAssistant } from "./assistant_chat.js";
 import { initAudioPlayer } from "./audio_transport.js";
 import {
   closeSidebarPortrait,
+  goHome,
   initAutoscroll,
   initChatKeyNav,
   initChatSwipeNav,
@@ -15,7 +16,7 @@ import {
   toggleInspector,
 } from "./chat.js";
 import { initComposer, renderComposerControls } from "./chat_composer.js";
-import { initDocumentMode, loadDocuments } from "./document.js";
+import { initDocumentMode, leaveDocumentMode, loadDocuments } from "./document.js";
 import { renderDocAuditPane } from "./document_audit.js";
 import { handleExpressionPlaybackKey } from "./expression_playback.js";
 import { initGroupSetup } from "./group_setup.js";
@@ -26,7 +27,7 @@ import "./library_browser.js";
 import { loadCharacters } from "./library_sidebar.js";
 import { initWorldProposalActions, loadWorlds, setWorldProposalRefresh } from "./lorebooks.js";
 import { initMessageHtmlActions } from "./message_html.js";
-import { initMobileUi } from "./mobile.js";
+import { closeSidebarDrawer, initMobileUi } from "./mobile.js";
 import { isUtilityPanelOpen, restoreUtilityPanel } from "./panels.js";
 // Imported for the actions it registers.
 import "./backups.js";
@@ -87,6 +88,15 @@ function toggleBurger() {
 function closeBurger() {
   $("burger-dropdown").classList.remove("open");
 }
+
+// The app title leads home: the chat view with no chat open, from Document mode too.
+registerActions("app", {
+  home: () => {
+    if (!leaveDocumentMode()) return;
+    goHome();
+    closeSidebarDrawer();
+  },
+});
 
 registerActions("menu", { toggleBurger: () => toggleBurger() });
 

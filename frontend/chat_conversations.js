@@ -116,6 +116,21 @@ export async function refreshSceneCardFragments() {
   if (ownsView(token, conv?.id)) stashSceneCards(cards);
 }
 
+/** Close the open chat, keeping its draft, and show the home screen. A running turn carries on in the background. */
+export function goHome() {
+  const previousId = S.activeConvId;
+  if (previousId) {
+    cancelStreamingPaint();
+    const draft = $("chat-input").value;
+    conversationState(previousId).draft = draft;
+    localStorage.setItem(`orb-chat-draft:${previousId}`, draft);
+    S.conversationViewToken++;
+  }
+  resetChatUI();
+  $("chat-input").value = "";
+  if (previousId) releaseConversationState(previousId);
+}
+
 export function resetChatUI() {
   stopAllAudio();
   markRevalidating(false);

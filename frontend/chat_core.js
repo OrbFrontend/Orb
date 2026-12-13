@@ -275,6 +275,15 @@ function fetchHomeStats() {
   return homeStatsFetch.promise;
 }
 
+// The way into Document mode, last on the home screen so it shows whether or not the stats load.
+const HOME_DOCUMENT_CARD = `<button type="button" class="stat-card stat-card-clickable home-doc-card" data-wf-action="document:enter">
+    <span class="home-doc-icon" aria-hidden="true">📄</span>
+    <span class="stat-fav-text">
+      <span class="stat-fav-name">Document mode</span>
+      <span class="stat-fav-count">Raw text continuation rather than turn-based chat</span>
+    </span>
+  </button>`;
+
 async function renderHomeStats() {
   const grid = $("home-stats-grid");
   if (!grid) return;
@@ -310,7 +319,7 @@ async function renderHomeStats() {
         }</div><div class="stat-card-label">${esc(label)}</div></div>`,
     )
     .join("");
-  grid.innerHTML = renderSpotlightCard(s.character_spotlight) + numericCards;
+  grid.innerHTML = renderSpotlightCard(s.character_spotlight) + numericCards + HOME_DOCUMENT_CARD;
 }
 
 const SPOTLIGHT_EYEBROWS = {
@@ -504,7 +513,9 @@ export function renderMessages(forceBottom = false, { deferSegments = false } = 
       }
       if (!S.activeConvId) {
         ct.innerHTML =
-          '<div class="empty-state"><div class="icon" id="home-greeting-icon">📜</div><div id="home-greeting">Select a character to begin</div><div class="stats-grid" id="home-stats-grid"></div></div>';
+          '<div class="empty-state"><div class="icon" id="home-greeting-icon">📜</div><div id="home-greeting">Select a character to begin</div><div class="stats-grid" id="home-stats-grid">' +
+          HOME_DOCUMENT_CARD +
+          "</div></div>";
         renderHomeStats();
       } else if (!S.messages.length) {
         ct.innerHTML = S.groupCast

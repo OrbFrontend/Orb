@@ -95,7 +95,7 @@ body { background: var(--nc-ink) !important; }
   padding-left: 103px; background: var(--nc-strap) left center / 188px 16px no-repeat; color: var(--nc-ink);
   font-size: var(--fs-xs); font-weight: 700; line-height: 16px; letter-spacing: .18em; white-space: nowrap; }
 .sidebar-header .theme-label { color: var(--text-muted) !important; letter-spacing: .14em !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--nc-ink) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--nc-ink) !important;
   background: var(--nc-yellow) !important; }
 
 .sidebar-section { border-bottom: 1px solid var(--border) !important; }

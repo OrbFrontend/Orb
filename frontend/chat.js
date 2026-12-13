@@ -1,4 +1,5 @@
 export {
+  goHome,
   loadConversations,
   refreshSceneCardFragments,
   resetChatUI,

@@ -62,7 +62,7 @@ body { background: var(--vw-desk) !important; }
   line-height: 1 !important; text-transform: uppercase; letter-spacing: .16em !important; color: var(--vw-stamp) !important; }
 .sidebar-header-top { margin-bottom: 16px !important; }
 .sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--vw-oak) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--vw-oak) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }

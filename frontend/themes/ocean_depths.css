@@ -60,7 +60,7 @@ body { background:
 .sidebar-header { background: transparent !important; border-bottom: none !important; padding-top: 16px !important; }
 .sidebar-header h1 { font-size: var(--fs-4xl) !important; font-weight: 500 !important; letter-spacing: 0 !important;
   color: var(--text-primary) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { background: var(--od-glass-hover) !important;
+.sidebar-header #sidebar-collapse-btn:hover { background: var(--od-glass-hover) !important;
   color: var(--text-primary) !important; }
 
 .sidebar-section { border-bottom: none !important; }

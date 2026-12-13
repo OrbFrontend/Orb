@@ -72,7 +72,7 @@ body { background: var(--hw-board) !important; }
   background: var(--hw-rule) left bottom / 160px 16px no-repeat; }
 .sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important;
   color: var(--text-muted) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--hw-pumpkin) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--hw-pumpkin) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }

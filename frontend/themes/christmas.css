@@ -62,7 +62,7 @@ body { background:
 .sidebar-header-top { margin-bottom: 14px !important; padding-bottom: 18px;
   background: url("/static/themes/assets/christmas-lights.svg") left bottom / 120px 16px repeat-x; }
 .sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--xm-teal) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--xm-teal) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }
