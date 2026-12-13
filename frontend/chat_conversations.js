@@ -133,10 +133,12 @@ export function goHome() {
 
 export function resetChatUI() {
   stopAllAudio();
+  clearTextEffect();
   markRevalidating(false);
   S.activeCharId = null;
   S.activeConvId = null;
   notify("conversations");
+  renderCharacters();
   S.groupCast = null;
   S.pinnedSpeakerId = null;
   S.consumedSpeakerId = null;
@@ -150,9 +152,10 @@ export function resetChatUI() {
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
   paintHomeHeader();
+  // A turn left running in the background keeps its Stop button and streaming look off the home screen.
+  syncStreamControls();
   $("chat-input").disabled = true;
   $("send-btn").disabled = true;
-  renderGroupCast();
   renderMessages();
   renderInspector();
   renderWorldsSidebar();
