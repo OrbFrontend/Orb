@@ -15,7 +15,7 @@
 <div id="app">
   <div id="sidebar" class="ui-panel">
     <div class="sidebar-header">
-      <div class="sidebar-header-top"><div class="title-row"><h1>Orb</h1><button id="mode-switch-btn" data-wf-action="document:toggleMode" title="Switch to Document mode">💬</button><button id="sidebar-collapse-btn" data-wf-action="sidebar:toggleCollapsed" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="sidebar"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div></div>
+      <div class="sidebar-header-top"><div class="title-row"><h1><button type="button" id="app-home-btn" data-wf-action="app:home" title="Home">Orb</button></h1><button id="sidebar-collapse-btn" data-wf-action="sidebar:toggleCollapsed" title="Collapse sidebar" aria-label="Collapse sidebar" aria-controls="sidebar"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m11 17-5-5 5-5M18 17l-5-5 5-5"/></svg></button></div></div>
       <div class="header-pickers">
         <div class="theme-row">
           <label for="theme-select" class="theme-label">Theme</label>
@@ -93,8 +93,11 @@
         </div>
       </div>
       <div class="sidebar-section">
-        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="endpoints-section" data-wf-action="sidebar:toggleSection"><span id="endpoints-label">Endpoints</span> <span id="endpoints-agent-badge" class="sidebar-badge ep-chat-only" hidden></span> <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>
-        <div class="sidebar-section-body collapsed" id="endpoints-section"><div id="endpoints-form"></div></div>
+        <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="endpoints-section" data-wf-action="sidebar:toggleFlyout"><span id="endpoints-label">Endpoints</span> <span id="endpoints-agent-badge" class="sidebar-badge ep-chat-only" hidden></span> <span class="arrow flyout-arrow"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m9 18 6-6-6-6"/></svg></span></button>
+        <div class="sidebar-flyout sidebar-flyout-wide ui-panel" id="endpoints-section" role="region" aria-label="Endpoints" hidden>
+          <div class="sidebar-flyout-head"><span class="sidebar-flyout-title">Endpoints</span><button type="button" class="sidebar-flyout-close" data-wf-action="sidebar:closeFlyout" title="Close (Esc)" aria-label="Close Endpoints"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 6 12 12M18 6 6 18"/></svg></button></div>
+          <div class="sidebar-flyout-body"><div id="endpoints-form"></div></div>
+        </div>
       </div>
       <div class="sidebar-section chat-only">
         <button type="button" class="sidebar-section-header" aria-expanded="false" aria-controls="settings-section" data-wf-action="sidebar:toggleSection">Settings <span class="arrow collapsed"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span></button>

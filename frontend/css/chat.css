@@ -361,6 +361,11 @@
 .stat-fav-avatar img { width: 100%; height: 100%; object-fit: cover; }
 .stat-fav-name { font-size: var(--fs-3xl); font-weight: 700; color: var(--text-primary); line-height: 1.2; }
 .stat-fav-count { font-size: var(--fs-md); color: var(--text-muted); margin-top: 2px; }
+.home-doc-card { grid-column: 1 / -1; display: flex; align-items: center; gap: 14px; text-align: left; font: inherit;
+  color: inherit; width: 100%; }
+.home-doc-card .stat-fav-text { display: flex; flex-direction: column; min-width: 0; }
+.home-doc-card .stat-fav-name { font-size: var(--fs-xl); }
+.home-doc-icon { flex: 0 0 auto; font-size: var(--fs-3xl); line-height: 1; }
 
 /* Extend avatars into side padding; mirror the remaining gutter on the right
    to keep bubbles centred. */

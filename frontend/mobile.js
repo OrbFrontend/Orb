@@ -2,6 +2,7 @@ import { registerActions } from "./actions.js";
 import { ARROW_LEFT_ICON } from "./icons.js";
 import { closeTopModal, isModalOpen } from "./modal.js";
 import { closeUtilityPanel } from "./panels.js";
+import { closeFlyout } from "./sidebar_sections.js";
 import { $ } from "./utils.js";
 
 const MOBILE_SIDEBAR_BREAKPOINT = 900;
@@ -102,6 +103,7 @@ function createEventMatcher(event) {
 }
 
 function closeMobileSidebar() {
+  closeFlyout();
   setAppState(APP_STATE.sidebarOpen, false);
 }
 
@@ -168,7 +170,8 @@ function closeTopMobileOverlay() {
     return true;
   }
   if (hasAppState(APP_STATE.sidebarOpen)) {
-    closeMobileSidebar();
+    // A flyout covers the drawer: back returns to the drawer first.
+    if (!closeFlyout()) closeMobileSidebar();
     return true;
   }
 

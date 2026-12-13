@@ -116,12 +116,29 @@ export async function refreshSceneCardFragments() {
   if (ownsView(token, conv?.id)) stashSceneCards(cards);
 }
 
+/** Close the open chat, keeping its draft, and show the home screen. A running turn carries on in the background. */
+export function goHome() {
+  const previousId = S.activeConvId;
+  if (previousId) {
+    cancelStreamingPaint();
+    const draft = $("chat-input").value;
+    conversationState(previousId).draft = draft;
+    localStorage.setItem(`orb-chat-draft:${previousId}`, draft);
+    S.conversationViewToken++;
+  }
+  resetChatUI();
+  $("chat-input").value = "";
+  if (previousId) releaseConversationState(previousId);
+}
+
 export function resetChatUI() {
   stopAllAudio();
+  clearTextEffect();
   markRevalidating(false);
   S.activeCharId = null;
   S.activeConvId = null;
   notify("conversations");
+  renderCharacters();
   S.groupCast = null;
   S.pinnedSpeakerId = null;
   S.consumedSpeakerId = null;
@@ -135,9 +152,10 @@ export function resetChatUI() {
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
   paintHomeHeader();
+  // A turn left running in the background keeps its Stop button and streaming look off the home screen.
+  syncStreamControls();
   $("chat-input").disabled = true;
   $("send-btn").disabled = true;
-  renderGroupCast();
   renderMessages();
   renderInspector();
   renderWorldsSidebar();
@@ -410,6 +428,7 @@ export async function selectConversation(id) {
       S.reasoningByPass = {};
       S.reasoningPassActive = 0;
       S.reasoningPassSelected = 0;
+      S.reasoningUserOverride = false;
     }
     $("chat-input").value = conversationState(id).draft || localStorage.getItem(`orb-chat-draft:${id}`) || "";
     syncStreamControls();

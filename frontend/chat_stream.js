@@ -777,6 +777,7 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
         const payload = JSON.parse(data);
         const step = payload.step;
         const label = generationStepLabel(step);
+        if (step === "writer" && isViewing(state)) advanceReasoningPass(1); // also when no Director ran
         // The Writer shows from its first token; the other steps show as they start.
         if (label) {
           const moved =
@@ -798,7 +799,7 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
       } catch (_) {}
       break;
     case "writer_rewrite":
-      if (isViewing(state)) advanceReasoningPass(2); // writer done, editor starting -> move to Editor dot
+      if (isViewing(state)) advanceReasoningPass(2); // the Editor rewrote the draft, so it is running
       try {
         swapStreamingDraft(JSON.parse(data).refined_text, onRewrite, undefined, state);
       } catch (_) {}
@@ -811,14 +812,14 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
         const builtinIdx = REASONING_PASSES.findIndex((p) => p.key === passKey);
         if (builtinIdx >= 0) {
           const stateKey = `reasoning${passKey.charAt(0).toUpperCase()}${passKey.slice(1)}`;
+          const firstDelta = !state[stateKey];
           state[stateKey] = (state[stateKey] || "") + delta;
-          state.reasoningPassActive = Math.max(state.reasoningPassActive, builtinIdx);
-          const rebuilt = isViewing(state) && state.inspectedMsgId == null && advanceReasoningPass(builtinIdx);
-          const viewingThisPass = state.reasoningPassSelected === builtinIdx;
-          const box = document.getElementById("reasoning-box");
-          if (isViewing(state) && state.inspectedMsgId == null && box && viewingThisPass) {
-            if (!rebuilt) appendReasoningDelta(box, delta);
-          }
+          if (isViewing(state) && state.inspectedMsgId == null) {
+            // A pass's first reasoning lights its dot and may move the followed pass to it.
+            const rebuilt = advanceReasoningPass(builtinIdx, firstDelta);
+            const box = document.getElementById("reasoning-box");
+            if (!rebuilt && box?.dataset.reasoningPass === String(builtinIdx)) appendReasoningDelta(box, delta);
+          } else state.reasoningPassActive = Math.max(state.reasoningPassActive, builtinIdx);
           break;
         }
         const pipeline = state.workflowPipelines.find((p) => p.passes.some((pp) => pp.id === passKey));

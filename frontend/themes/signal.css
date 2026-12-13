@@ -54,7 +54,7 @@ body { --band-red:color-mix(in srgb, var(--sig) 24%, var(--bg-deep));
   #app { padding: 10px; }
   #sidebar { margin-right: 10px; }
   .ui-dock.open { margin-left: 10px; }
-  #sidebar, .ui-dock.open, #chat-header, #doc-header, #chat-input-area, #doc-footer {
+  #sidebar, .ui-dock.open, .sidebar-flyout, #chat-header, #doc-header, #chat-input-area, #doc-footer {
     border: 2px solid var(--ink) !important; box-shadow: var(--shadow-hard) !important; }
   #chat-header, #doc-header { margin-bottom: 6px; }
   #doc-footer { margin-top: 10px; }
@@ -71,8 +71,8 @@ body { --band-red:color-mix(in srgb, var(--sig) 24%, var(--bg-deep));
 .sidebar-header .theme-select { background: var(--ink-2) !important; border: 1px solid var(--ink-rule) !important;
   color: var(--paper-on-ink) !important; }
 .sidebar-header .theme-select:focus { border-color: var(--sig) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn) { color: var(--muted-on-ink) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--sig) !important; }
+.sidebar-header #sidebar-collapse-btn { color: var(--muted-on-ink) !important; }
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--sig) !important; }
 
 .sidebar-section { border-bottom: 1px solid var(--border) !important; }
 .sidebar-section-header { letter-spacing: .22em !important; color: var(--ink) !important; font-weight: 600 !important; }
@@ -228,7 +228,7 @@ input:not([type="checkbox"]):not([type="radio"]):focus, textarea:focus, select:f
 .turn-error { background: var(--sig-tint) !important; border: 1px solid var(--ink) !important;
   border-left: 6px solid var(--red) !important; }
 .field-warning { color: var(--accent) !important; }
-.tool-card.tool-on { background: var(--sig-tint) !important; border-color: var(--ink) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: var(--sig-tint) !important; border-color: var(--ink) !important; }
 .stat-card { background: var(--bg-elevated) !important; border: 1px solid var(--ink) !important; }
 .stat-card-favorite { background: var(--ink) !important; border-color: var(--ink) !important; }
 .stat-card-favorite, .stat-card-favorite * { color: var(--paper-on-ink) !important; }

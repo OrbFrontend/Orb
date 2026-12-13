@@ -226,7 +226,11 @@ export function renderEndpoints() {
   const agentHidden = S.agentSameAsWriter ? ' style="display:none"' : "";
   const claudeCodeWriterSelected = S.settings.endpoint_url === CLAUDE_CODE_ENDPOINT;
 
+  // Writer, Agent and Judge each take a column; Document mode shows the Writer's alone.
   $("endpoints-form").innerHTML = `
+    <div class="ep-columns">
+    <section class="ep-col">
+    <div class="tools-divider"><span>Writer</span></div>
     ${renderForm(SETTING_FIELDS, false)}
     ${
       claudeCodeWriterSelected
@@ -242,7 +246,8 @@ export function renderEndpoints() {
     </div>`
         : ""
     }
-    <div class="ep-chat-only">
+    </section>
+    <section class="ep-col ep-chat-only">
       <div class="tools-divider"><span>Agent</span></div>
       <div class="tool-card" style="margin-bottom:12px">
         <div class="tool-card-header">
@@ -257,8 +262,9 @@ export function renderEndpoints() {
       <div id="agent-fields"${agentHidden}>
         ${renderForm(AGENT_SETTING_FIELDS, true)}
       </div>
-    </div>
+    </section>
     ${_judgeLaneHtml()}
+    </div>
     <div class="endpoint-test">
       <button type="button" class="btn btn-sm" id="endpoint-test-btn" data-wf-action="models:test">Test</button>
       <div id="endpoint-test-results" class="endpoint-test-results" role="status" aria-live="polite"></div>
@@ -334,7 +340,7 @@ function _judgeLaneHtml() {
   const config = decisionConfig();
   const endpoint = _judgeEndpoint();
   return `
-    <div class="ep-chat-only" id="judge-lane">
+    <section class="ep-col ep-chat-only" id="judge-lane">
       <div class="tools-divider"><span>Judge</span></div>
       <div class="judge-note">
         Handles decision fragments.
@@ -361,7 +367,7 @@ function _judgeLaneHtml() {
         <input type="text" value="${escAttr(endpoint?.proxy || "")}" data-key="judge_proxy" placeholder="socks5://127.0.0.1:1080" autocomplete="off">
       </div>
       ${_judgeStatusHtml()}
-    </div>`;
+    </section>`;
 }
 
 /** Keep the unconfigured warning without exposing a derived route label. */

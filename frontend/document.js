@@ -169,25 +169,26 @@ function setDocumentMode(on) {
   document.getElementById("app")?.classList.toggle("document-mode", on);
   localStorage.setItem(LS_MODE, on ? "1" : "0");
   if (!on) document.dispatchEvent(new window.Event("chat-view-resumed"));
-  const btn = $("mode-switch-btn");
-  if (btn) {
-    btn.textContent = on ? "📄" : "💬";
-    btn.title = on ? "Switch to Chat mode" : "Switch to Document mode";
-  }
   if (isUtilityPanelOpen("tools-panel")) {
     if (on) renderDocAuditPane();
     else renderToolsPanel();
   }
 }
 
-function toggleDocumentMode() {
+function enterDocumentMode() {
+  if (!S.documentMode) setDocumentMode(true);
+}
+
+/** Back to the chat view, saving the open page first. False while a generation still writes to the page. */
+export function leaveDocumentMode() {
+  if (!S.documentMode) return true;
   if (S.docStreaming) {
     toast("Stop generation first", true);
-    return;
+    return false;
   }
-  const entering = !S.documentMode;
-  if (!entering && S.docDirty) flushSave();
-  setDocumentMode(entering);
+  if (S.docDirty) flushSave();
+  setDocumentMode(false);
+  return true;
 }
 
 function reflectAssistedToggle() {
@@ -1067,7 +1068,7 @@ export function initDocumentMode() {
 }
 
 registerActions("document", {
-  toggleMode: () => toggleDocumentMode(),
+  enter: () => enterDocumentMode(),
   create: () => createDocument(),
   search: (el) => onDocSearch(el.value),
   expandList: () => expandDocs(),

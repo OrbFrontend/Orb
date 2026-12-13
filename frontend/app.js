@@ -4,6 +4,7 @@ import { initAssistant } from "./assistant_chat.js";
 import { initAudioPlayer } from "./audio_transport.js";
 import {
   closeSidebarPortrait,
+  goHome,
   initAutoscroll,
   initChatKeyNav,
   initChatSwipeNav,
@@ -15,7 +16,7 @@ import {
   toggleInspector,
 } from "./chat.js";
 import { initComposer, renderComposerControls } from "./chat_composer.js";
-import { initDocumentMode, loadDocuments } from "./document.js";
+import { initDocumentMode, leaveDocumentMode, loadDocuments } from "./document.js";
 import { renderDocAuditPane } from "./document_audit.js";
 import { handleExpressionPlaybackKey } from "./expression_playback.js";
 import { initGroupSetup } from "./group_setup.js";
@@ -26,14 +27,21 @@ import "./library_browser.js";
 import { loadCharacters } from "./library_sidebar.js";
 import { initWorldProposalActions, loadWorlds, setWorldProposalRefresh } from "./lorebooks.js";
 import { initMessageHtmlActions } from "./message_html.js";
-import { initMobileUi } from "./mobile.js";
+import { closeSidebarDrawer, initMobileUi } from "./mobile.js";
 import { isUtilityPanelOpen, restoreUtilityPanel } from "./panels.js";
 // Imported for the actions it registers.
 import "./backups.js";
 import { loadProfiles } from "./profiles.js";
 import { loadPromptLayout } from "./prompt_layout.js";
 import { initTheme, initThemeList, loadSettings, renderToolsPanel } from "./settings.js";
-import { restoreSections, toggleSection } from "./sidebar_sections.js";
+import {
+  closeFlyout,
+  initFlyouts,
+  openFlyout,
+  restoreSections,
+  toggleFlyout,
+  toggleSection,
+} from "./sidebar_sections.js";
 // Imported for the actions it registers.
 import "./slop_score.js";
 import { S } from "./state.js";
@@ -66,6 +74,8 @@ function initSidebarSections() {
       }
       markStuck();
     },
+    toggleFlyout: (header) => toggleFlyout(header),
+    closeFlyout: () => closeFlyout(),
     toggleCollapsed: () => {
       const app = $("app");
       app.classList.add("sidebar-toggled");
@@ -73,10 +83,12 @@ function initSidebarSections() {
     },
   });
   restoreSections(scroller);
+  initFlyouts();
   setSidebarCollapsed(localStorage.getItem(LS_SIDEBAR_COLLAPSED) === "1");
 }
 
 function setSidebarCollapsed(collapsed) {
+  if (collapsed) closeFlyout();
   $("app").classList.toggle("sidebar-collapsed", collapsed);
   localStorage.setItem(LS_SIDEBAR_COLLAPSED, collapsed ? "1" : "0");
 }
@@ -87,6 +99,15 @@ function toggleBurger() {
 function closeBurger() {
   $("burger-dropdown").classList.remove("open");
 }
+
+// The app title leads home: the chat view with no chat open, from Document mode too.
+registerActions("app", {
+  home: () => {
+    if (!leaveDocumentMode()) return;
+    goHome();
+    closeSidebarDrawer();
+  },
+});
 
 registerActions("menu", { toggleBurger: () => toggleBurger() });
 
@@ -186,6 +207,8 @@ async function initAll() {
       ]),
     ),
   ]);
+  // A first run has nowhere to send a turn: start where that is set up.
+  if (!S.settings?.endpoint_url?.trim()) openFlyout("endpoints-section");
 }
 
 initAll();

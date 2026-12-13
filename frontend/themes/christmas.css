@@ -40,10 +40,11 @@ body { background:
 @media (min-width: 901px) {
   #app { padding: 18px 14px 14px; }
   #sidebar { margin-right: 14px; border-radius: 14px; }
+  .sidebar-flyout { border-radius: 14px; }
   .ui-dock.open { margin-left: 14px; border-radius: 14px; }
-  #sidebar, .ui-dock.open { box-shadow: var(--xm-lift) !important; overflow: clip; overflow-clip-margin: 8px; }
+  #sidebar, .ui-dock.open, .sidebar-flyout { box-shadow: var(--xm-lift) !important; overflow: clip; overflow-clip-margin: 8px; }
   .ui-dock.open { position: relative; }
-  #sidebar::after, .ui-dock.open::after { content: ""; position: absolute; left: -4px; right: -4px; top: -6px; height: 18px;
+  #sidebar::after, .ui-dock.open::after, .sidebar-flyout::after { content: ""; position: absolute; left: -4px; right: -4px; top: -6px; height: 18px;
     background: url("/static/themes/assets/christmas-snow.svg") left top / 160px 18px repeat-x;
     border-radius: 10px 10px 0 0; filter: var(--xm-snow-shadow); pointer-events: none; z-index: 2; }
   /* No !important: the audio player reserves its room with an inline padding-bottom. */
@@ -62,7 +63,7 @@ body { background:
 .sidebar-header-top { margin-bottom: 14px !important; padding-bottom: 18px;
   background: url("/static/themes/assets/christmas-lights.svg") left bottom / 120px 16px repeat-x; }
 .sidebar-header .theme-label { font-size: var(--fs-2xs) !important; letter-spacing: .16em !important; color: var(--text-muted) !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--xm-teal) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--xm-teal) !important;
   background: var(--bg-hover) !important; border-radius: 999px; }
 
 .sidebar-section { border-bottom: none !important; }
@@ -71,6 +72,8 @@ body { background:
   letter-spacing: .14em !important; color: var(--xm-pine) !important; padding-block: 12px !important; }
 .sidebar-section-header:hover, .sidebar-section-header[aria-expanded="true"] { color: var(--xm-teal) !important; }
 .sidebar-section-header.stuck { box-shadow: 0 8px 12px -8px rgba(92,74,60,0.25) !important; }
+/* The tile above would hide the open flyout's header: it takes the hover tone instead. */
+.sidebar-section-header.flyout-open { background: var(--bg-hover) !important; }
 
 .char-item, .group-chat-item, .doc-item, .world-item, .lb-entry-item { border: none !important; border-radius: 12px !important; }
 .char-item:hover, .group-chat-item:hover, .doc-item:hover, .world-item:hover, .lb-entry-item:hover {
@@ -200,7 +203,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .field-warning { color: var(--warning) !important; }
 .tool-card, .stat-card, .wc-card { border: none !important; background: var(--xm-tile) !important; border-radius: 14px !important;
   box-shadow: var(--xm-lift) !important; }
-.tool-card.tool-on { background: color-mix(in srgb, var(--xm-pine) 10%, var(--xm-tile)) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { background: color-mix(in srgb, var(--xm-pine) 10%, var(--xm-tile)) !important; }
 .stat-card-favorite { background: var(--xm-teal) !important; }
 .stat-card-clickable:hover { box-shadow: var(--xm-lift-high) !important; }
 

@@ -95,7 +95,7 @@ body { background: var(--nc-ink) !important; }
   padding-left: 103px; background: var(--nc-strap) left center / 188px 16px no-repeat; color: var(--nc-ink);
   font-size: var(--fs-xs); font-weight: 700; line-height: 16px; letter-spacing: .18em; white-space: nowrap; }
 .sidebar-header .theme-label { color: var(--text-muted) !important; letter-spacing: .14em !important; }
-.sidebar-header :is(#sidebar-collapse-btn, #mode-switch-btn):hover { color: var(--nc-ink) !important;
+.sidebar-header #sidebar-collapse-btn:hover { color: var(--nc-ink) !important;
   background: var(--nc-yellow) !important; }
 
 .sidebar-section { border-bottom: 1px solid var(--border) !important; }
@@ -305,7 +305,7 @@ input[type="range"]::-moz-range-thumb { width: 12px; height: 16px; background: v
   background: repeating-linear-gradient(-60deg, var(--nc-line) 0 2px, transparent 2px 7px); }
 .tool-card { background: none !important; border: 1px solid transparent !important;
   border-image: var(--nc-panel) 24 fill / 16px !important; }
-.tool-card.tool-on { border-image-source: var(--nc-panel-lit) !important; }
+.tool-card:has(> .tool-card-header input:checked, > .ml-group-list input:checked) { border-image-source: var(--nc-panel-lit) !important; }
 .tool-card-name { font-weight: 700 !important; letter-spacing: .03em; }
 .tools-divider::before, .tools-divider::after { background: var(--nc-line) !important; }
 .tools-divider span { color: var(--nc-amber) !important; font-weight: 700; }

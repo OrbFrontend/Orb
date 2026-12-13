@@ -203,7 +203,7 @@ const CONTINUE_MOVED = "Not started: the chat has a newer message than the one t
 
 // What the transcript says about a chat the assistant was asked to open, by why it did not ("" when it did).
 const OPEN_NOTES = {
-  document: "Not opened: Document mode is on. Switch to Chat mode and pick {what} in the chat list.",
+  document: "Not opened: Document mode is on. Click the Orb title to go home, then pick {what} in the chat list.",
   moved: "Not opened: the view changed while the assistant worked. Pick {what} in the chat list.",
   stopped: "Not opened: the assistant was stopped first. Pick {what} in the chat list.",
 };

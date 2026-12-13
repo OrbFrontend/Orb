@@ -9,11 +9,15 @@ import { cardDefTokens } from "./group_cast.js";
 import { sectionHtml } from "./inspector_section.js";
 import { worldName } from "./lorebooks.js";
 import {
+  autoLiveReasoningPass,
+  autoReasoningPass,
   buildFeedbackHtml,
   buildStateHtml,
   holdReplyText,
   injectionHtml,
   latencyHtml,
+  liveReasoningPass,
+  liveReasoningText,
   moodsHtml,
   moodsOf,
   REASONING_BOTTOM_THRESHOLD,
@@ -76,7 +80,7 @@ function showInspection(data) {
     writer: data.reasoning_writer || "",
     editor: data.reasoning_editor || "",
   };
-  S.inspectedReasoningSelected = S.inspectedReasoning.editor ? 2 : S.inspectedReasoning.writer ? 1 : 0;
+  S.inspectedReasoningSelected = autoReasoningPass((key) => S.inspectedReasoning[key], { preferOn: false });
   renderInspector();
 }
 
@@ -100,43 +104,60 @@ export function appendReasoningDelta(box, delta) {
   );
 }
 
-export function advanceReasoningPass(targetIdx) {
-  if (targetIdx <= S.reasoningPassActive) return false;
-  S.reasoningPassActive = targetIdx;
-  if (!S.reasoningUserOverride) {
-    const targetKey = REASONING_PASSES[targetIdx]?.key;
-    const targetEnabled = targetKey && S.reasoningEnabled[targetKey] !== false;
-    if (targetEnabled) S.reasoningPassSelected = targetIdx;
-  }
+/**
+ * The live turn moved on to *targetIdx*, or its first reasoning arrived (*force*): rebuild the views so the dots and the
+ * followed pass catch up. Returns whether any reasoning box now holds the full text.
+ */
+export function advanceReasoningPass(targetIdx, force = false) {
+  if (targetIdx <= S.reasoningPassActive && !force) return false;
+  if (force) _holdReadPass();
+  S.reasoningPassActive = Math.max(S.reasoningPassActive, targetIdx);
   return _refreshReasoningSection();
+}
+
+/** A reader scrolled up in one pass's reasoning keeps it when another pass starts reasoning. */
+function _holdReadPass() {
+  const box = document.getElementById("reasoning-box");
+  const shown = Number(box?.dataset.reasoningPass);
+  if (S.reasoningUserOverride || !box?.clientHeight || Number.isNaN(shown)) return;
+  if (box.scrollHeight - box.scrollTop - box.clientHeight > REASONING_BOTTOM_THRESHOLD) pinReasoningPass(shown);
 }
 
 function _buildReasoningHtml() {
   const saved = S.inspectedMsgId != null && S.inspectedDirectorData;
-  const streamIdx = saved ? S.inspectedReasoningSelected : S.reasoningPassActive;
-  const selectedIdx = saved ? S.inspectedReasoningSelected : S.reasoningPassSelected;
-  // A saved reply's reasoning is kept apart from the live turn's.
-  const textOf = (key) =>
-    (saved ? S.inspectedReasoning[key] : S[`reasoning${key.charAt(0).toUpperCase()}${key.slice(1)}`]) || "";
+  // Only the live turn has a running pass; a saved reply's reasoning is kept apart from it.
+  const runningIdx = !saved && turnActive() ? S.reasoningPassActive : -1;
+  const selectedIdx = saved ? S.inspectedReasoningSelected : liveReasoningPass();
+  const textOf = (key) => (saved ? S.inspectedReasoning[key] || "" : liveReasoningText(key));
+  const lit = (i) =>
+    !!textOf(REASONING_PASSES[i].key) || (i === runningIdx && S.reasoningEnabled[REASONING_PASSES[i].key] !== false);
+  const anyText = REASONING_PASSES.some((p) => textOf(p.key));
+  const emptyNote = anyText
+    ? ""
+    : saved
+      ? "No reasoning was recorded for this reply."
+      : REASONING_PASSES.every((p) => S.reasoningEnabled[p.key] === false)
+        ? "Reasoning is off for every pass."
+        : "";
   const dotsHtml = REASONING_PASSES.map((p, i) => {
-    const hasText = !!textOf(p.key);
-    const isStreaming = i === streamIdx;
-    const isSelected = i === selectedIdx;
-    const lit = hasText || isStreaming;
+    const isSelected = i === selectedIdx && !emptyNote;
     const enabled = S.reasoningEnabled[p.key] !== false;
+    // A pass that is off and has nothing to show is not worth a click.
+    const idle = !enabled && !textOf(p.key);
+    const title = `${p.label}${i === runningIdx && enabled ? ", running" : ""}${enabled ? "" : ", reasoning off"}`;
     const dotStyle = [
-      `background:${lit ? p.color : "var(--bg-elevated)"}`,
-      `color:${lit ? "#fff" : "var(--text-muted)"}`,
-      `border:2px solid ${isSelected ? "var(--accent)" : lit ? p.color : "var(--border)"}`,
-      isSelected ? "box-shadow:0 0 0 2px var(--accent)" : "",
-      !enabled ? "opacity:0.4" : "",
+      `background:${lit(i) ? p.color : "var(--bg-elevated)"}`,
+      `color:${lit(i) ? "#fff" : "var(--text-muted)"}`,
+      `border:2px solid ${isSelected && !idle ? "var(--accent)" : lit(i) ? p.color : "var(--border)"}`,
+      isSelected && !idle ? "box-shadow:0 0 0 2px var(--accent)" : "",
+      idle ? "opacity:0.4;cursor:default" : "",
     ]
       .filter(Boolean)
       .join(";");
-    const lineColor = i < streamIdx ? REASONING_PASSES[i + 1].color : "var(--border)";
+    const lineColor = i < 2 && lit(i + 1) ? REASONING_PASSES[i + 1].color : "var(--border)";
     const checkId = `reasoning-enabled-${p.key}`;
     return `<div class="reasoning-dot-col">
-        <button class="reasoning-dot" data-wf-action="inspector:pass" data-pass-index="${i}" style="${dotStyle}">${i + 1}</button>
+        <button class="reasoning-dot" data-wf-action="inspector:pass" data-pass-index="${i}" style="${dotStyle}" title="${title}" aria-pressed="${isSelected}"${idle ? " disabled" : ""}>${i + 1}</button>
         <label class="reasoning-enabled-label" for="${checkId}">
           <input type="checkbox" id="${checkId}" ${enabled ? "checked" : ""} data-wf-action="inspector:togglePass" data-wf-on="change" data-pass-key="${p.key}">
           <span>on</span>
@@ -156,7 +177,11 @@ function _buildReasoningHtml() {
       : "";
 
   // With the Inspector in the chat, the text lives on each reply.
-  const boxHtml = S.inspectorInline ? "" : `<div class="inspect-raw" id="reasoning-box">${esc(currentText)}</div>`;
+  const boxHtml = emptyNote
+    ? `<div class="inspect-empty">${emptyNote}</div>`
+    : S.inspectorInline
+      ? ""
+      : `<div class="inspect-raw" id="reasoning-box" data-reasoning-pass="${selectedIdx}">${esc(currentText)}</div>`;
   return sectionHtml({
     key: "reasoning",
     open: S.reasoningOpen,
@@ -165,7 +190,7 @@ function _buildReasoningHtml() {
     title: "Reasoning",
     body: `<div class="reasoning-stepper">
         ${dotsHtml}
-        <span class="reasoning-pass-label">${esc(selectedPass.label)}</span>
+        <span class="reasoning-pass-label">${emptyNote ? "" : esc(selectedPass.label)}</span>
       </div>
       ${boxHtml}
       ${prefillHtml}`,
@@ -181,7 +206,8 @@ function _passTextMode(key) {
 document.addEventListener("input", (e) => {
   if (e.target.id !== "reasoning-prefill") return;
   applySettings({ reasoning_prefill_passes: { ...S.reasoningPrefill, [e.target.dataset.pass]: e.target.value } });
-  S.reasoningUserOverride = true;
+  // Hold the box being typed in, so a rebuild does not move it to another pass.
+  if (S.inspectedMsgId == null) pinReasoningPass(REASONING_PASSES.findIndex((p) => p.key === e.target.dataset.pass));
 });
 document.addEventListener("change", (e) => {
   if (e.target.id === "reasoning-prefill") void persistSettings({ reasoning_prefill_passes: S.reasoningPrefill });
@@ -201,11 +227,17 @@ document.addEventListener("click", (e) => {
 
 function selectReasoningPass(idx) {
   if (S.inspectedMsgId != null) S.inspectedReasoningSelected = idx;
-  else {
-    S.reasoningPassSelected = idx;
-    S.reasoningUserOverride = true;
-  }
+  else pinReasoningPass(idx);
   _refreshReasoningSection();
+}
+
+/**
+ * Show *idx* for the rest of the live turn; picking the pass the view follows anyway goes back to following, unless
+ * *hold* keeps the pick regardless.
+ */
+function pinReasoningPass(idx, hold = false) {
+  S.reasoningPassSelected = idx;
+  S.reasoningUserOverride = hold || idx !== autoLiveReasoningPass();
 }
 
 const _workflowPipelineSelected = new Map();
@@ -415,9 +447,28 @@ export async function loadWorkflowManifest() {
 }
 
 async function toggleReasoningPass(passKey) {
-  await persistSettings({
-    reasoning_enabled_passes: { ...S.reasoningEnabled, [passKey]: !S.reasoningEnabled[passKey] },
+  const idx = REASONING_PASSES.findIndex((p) => p.key === passKey);
+  const turningOn = !S.reasoningEnabled[passKey];
+  const live = idx >= 0 && S.inspectedMsgId == null;
+  // The toggle is for later turns: hold the shown pass through the rebuild the new setting paints.
+  const shown = liveReasoningPass();
+  if (live) pinReasoningPass(shown, true);
+  const saving = persistSettings({
+    reasoning_enabled_passes: { ...S.reasoningEnabled, [passKey]: turningOn },
   });
+  if (live) {
+    const showSwitched =
+      // Between turns, a pass switched on comes into view when it has a prefill box to fill.
+      (turningOn && !turnActive() && _passTextMode(passKey)) ||
+      // A shown pass switched off with nothing to show lets the view follow again.
+      (!turningOn && shown === idx && !liveReasoningText(passKey));
+    if (showSwitched) {
+      if (turningOn) pinReasoningPass(idx, true);
+      else S.reasoningUserOverride = false;
+      _refreshReasoningSection();
+    } else pinReasoningPass(shown);
+  }
+  await saving;
 }
 
 function clearRefineDiff() {
