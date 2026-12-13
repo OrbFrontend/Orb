@@ -9,7 +9,7 @@ import pytest
 from backend.database import DEFAULT_SETTINGS, add_message, insert_workflow_attachment_row, reset_to_defaults, set_active_leaf
 from backend.workflows.attachment_cache import record_access
 
-from ._fixtures import registered_artifact_workflow
+from ._fixtures import must_get_workflow_attachment, registered_artifact_workflow
 
 
 @pytest.fixture(autouse=True)
@@ -62,7 +62,7 @@ async def test_reset_keeps_counter_above_retained_recent_accesses(client, db):
     counter = list(await db.execute_fetchall("SELECT attachment_access_counter FROM settings WHERE id = 1"))[0][
         "attachment_access_counter"
     ]
-    ra_row = list(await db.execute_fetchall("SELECT recent_accesses FROM workflow_attachments WHERE id = ?", (att_id,)))[0]
+    ra_row = await must_get_workflow_attachment(att_id)
     assert ra_row["recent_accesses"] is not None
     assert counter >= max(json.loads(ra_row["recent_accesses"]))
 

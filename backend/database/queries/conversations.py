@@ -18,11 +18,11 @@ async def list_conversations() -> list[ConversationListRow]:
             WITH RECURSIVE active_path(conv_id, id, parent_id) AS (
                 SELECT c.id, m.id, m.parent_id
                 FROM conversations c
-                JOIN messages m ON m.id = c.active_leaf_id
+                JOIN messages m INDEXED BY idx_messages_lineage ON m.id = c.active_leaf_id
                 UNION ALL
                 SELECT ap.conv_id, m.id, m.parent_id
                 FROM active_path ap
-                JOIN messages m ON m.id = ap.parent_id
+                JOIN messages m INDEXED BY idx_messages_lineage ON m.id = ap.parent_id
             ),
             active_counts(conv_id, cnt) AS (
                 SELECT conv_id, COUNT(*) FROM active_path GROUP BY conv_id

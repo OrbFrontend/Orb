@@ -19,7 +19,7 @@ from ...database import SEEDED_PARTS, capture_uploaded_profile, seed_library_sta
 from ...database import preset_schema as ps
 from ...database.connection import checkpoint_wal, current_db_path
 from ...database.migrations import MIGRATIONS, run_pending
-from ...database.schema import CREATE_TABLES_SQL
+from ...database.schema import CREATE_TABLES_SQL, READ_INDEXES_SQL
 
 META_TABLE = "orb_preset_meta"
 
@@ -613,17 +613,6 @@ def _drop_local_rows(conn: sqlite3.Connection) -> None:
     for tbl in ps.LOCAL_TABLES:
         conn.execute(f"DELETE FROM {tbl}")  # nosec B608 -- constant identifier
     conn.execute("PRAGMA secure_delete = OFF")
-
-
-def _carry_local_rows(prepared: str, live: str) -> None:
-    conn = _scratch_connect(prepared)
-    try:
-        conn.execute("ATTACH DATABASE ? AS live", (live,))
-        for tbl in ps.LOCAL_TABLES:
-            conn.execute(f"DELETE FROM main.{tbl}")  # nosec B608 -- constant identifier
-            conn.execute(f"INSERT INTO main.{tbl} SELECT * FROM live.{tbl}")  # nosec B608 -- constant identifier
-    finally:
-        conn.close()
 
 
 def _blank_json_leaf(node: object, path: tuple[str, ...]) -> bool:
@@ -1377,23 +1366,28 @@ def snapshot_profile(profile_id: str, label: str = "") -> str:
     return name
 
 
-def _align_page_size(prepared: str, live: str) -> None:
-    """Match the prepared database's page size to the live destination.
+def _prepare_restore(prepared: str, live: str, *, migrated: bool) -> None:
+    """Carry over local rows, then rebuild the private copy at most once before validation."""
+    conn = _scratch_connect(prepared)
+    try:
+        conn.execute("ATTACH DATABASE ? AS live", (live,))
+        want = int(conn.execute("PRAGMA live.page_size").fetchone()[0])
+        for tbl in ps.LOCAL_TABLES:
+            conn.execute(f"DELETE FROM main.{tbl}")  # nosec B608 -- constant identifier
+            conn.execute(f"INSERT INTO main.{tbl} SELECT * FROM live.{tbl}")  # nosec B608 -- constant identifier
+        conn.execute("DETACH DATABASE live")
 
-    SQLite online backup cannot change page size while the destination is in WAL
-    mode; mismatches otherwise fail with a misleading SQLITE_READONLY error.
-    """
-    probe = sqlite3.connect(live)
-    try:
-        want = int(probe.execute("PRAGMA page_size").fetchone()[0])
-    finally:
-        probe.close()
-    conn = sqlite3.connect(prepared, isolation_level=None)
-    try:
-        if int(conn.execute("PRAGMA page_size").fetchone()[0]) == want:
-            return
-        conn.execute(f"PRAGMA page_size={want}")  # PRAGMA values cannot be bound; want is an int read from the live DB
-        conn.execute("VACUUM")  # a page-size change only takes effect on rebuild
+        # Unlike startup, a restore copies all free pages into the destination WAL.
+        # Reclaim a substantial rebuild even for a small snapshot (e.g. 11 MiB of 35 MiB).
+        free = conn.execute("PRAGMA freelist_count").fetchone()[0] if migrated else 0
+        compact = free > 0 and free * 5 >= conn.execute("PRAGMA page_count").fetchone()[0]
+        # Online backup cannot change the page size of a live WAL database.
+        if int(conn.execute("PRAGMA page_size").fetchone()[0]) != want:
+            conn.execute(f"PRAGMA page_size={want}")
+            compact = True
+        if compact:
+            conn.execute("VACUUM")
+        conn.executescript(READ_INDEXES_SQL)
     finally:
         conn.close()
 
@@ -1438,20 +1432,7 @@ def restore_full(name: str) -> None:
             conn.execute(f"DROP TABLE IF EXISTS {META_TABLE}")
         finally:
             conn.close()
-        if run_pending(tmp):
-            # A rebuild-style migration (0027's drop/rename, 0028's column drops) leaves the old table's pages on the freelist,
-            # so restoring a pre-rebuild snapshot bloated the live DB by the rebuilt tables' size (~24 -> ~35 MiB). Reclaim it
-            # here, on the still-private copy, *before* the integrity check so the check validates the exact bytes that get
-            # swapped in. Skipped when no migration ran: library files are VACUUM INTO products, already compact.
-            vac = sqlite3.connect(tmp, isolation_level=None)
-            try:
-                vac.execute("VACUUM")
-            finally:
-                vac.close()
-        _carry_local_rows(tmp, live)
-        # The page size has to match before the copy, and rewriting it rebuilds the file -- so do it ahead of the checks below,
-        # which must validate the exact bytes that land in the live DB.
-        _align_page_size(tmp, live)
+        _prepare_restore(tmp, live, migrated=bool(run_pending(tmp)))
         # The temp copy's contents are about to become the live DB; refuse a
         # structurally broken or FK-inconsistent file rather than copying it in.
         chk = sqlite3.connect(tmp)

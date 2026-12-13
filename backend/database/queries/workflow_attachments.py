@@ -7,11 +7,12 @@ import base64
 import json
 import logging
 import os
+import sqlite3
 import tempfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 
 import aiosqlite
 
@@ -25,6 +26,100 @@ logger = logging.getLogger(__name__)
 # rehydrate can recover the bytes from stored parameters). Defined here -- in the database boundary -- because it describes the
 # persisted shape of the column, not cache policy. ``backend.workflows.attachment_cache`` re-exports it for the eviction layer.
 EVICTED_MARKER = "[evicted]"
+
+assert "'" not in EVICTED_MARKER  # interpolated as a SQL literal below
+# A plain ``data_b64 = marker`` still loads every clip's bytes to compare them. octet_length (SQLite 3.43+) reads only the
+# stored size, so the CASE compares just the rows whose size matches the marker: 10 ms -> 2 ms on a 160-clip chat.
+EVICTED_SQL = (
+    f"CASE WHEN octet_length(data_b64) = {len(EVICTED_MARKER.encode())} THEN data_b64 = '{EVICTED_MARKER}' ELSE 0 END"
+    if sqlite3.sqlite_version_info >= (3, 43, 0)
+    else f"data_b64 = '{EVICTED_MARKER}'"
+)
+
+# Unaliased workflow_attachments in each reader. Correlate by the unique FK
+# so newer access history wins over the value stored at birth or before 0113.
+RECENT_ACCESSES = (
+    "COALESCE((SELECT recent_accesses FROM workflow_attachment_access "
+    "WHERE attachment_id = workflow_attachments.id), workflow_attachments.recent_accesses) AS recent_accesses"
+)
+
+# Match idx_artifact_size exactly. An evicted attachment contributes no bytes,
+# and the padding adjustment keeps one- and two-byte artifacts exact.
+_SIZE = (
+    f"CASE WHEN data_b64 = '{EVICTED_MARKER}' THEN NULL "
+    "ELSE (length(data_b64) / 4) * 3 - (length(data_b64) - length(rtrim(data_b64, '='))) END"
+)
+
+
+async def occupied_bytes(db: aiosqlite.Connection) -> int:
+    rows = await db.execute_fetchall(f"SELECT COALESCE(SUM({_SIZE}), 0) FROM workflow_attachments INDEXED BY idx_artifact_size")  # nosec B608
+    return int(list(rows)[0][0])
+
+
+async def cached_artifacts(db: aiosqlite.Connection, *, cutoff: str | None = None, recency: bool = False):
+    """Load candidate metadata only when eviction or cleanup needs it."""
+    columns = f", {RECENT_ACCESSES}" if recency else ""
+    sql = (
+        f"SELECT id, {_SIZE} AS size, seed, generation_metadata{columns} "  # nosec B608 -- fixed SQL fragments
+        f"FROM workflow_attachments INDEXED BY idx_artifact_size WHERE {_SIZE} IS NOT NULL"
+    )
+    if cutoff is not None:
+        sql += " AND created_at < ?"
+    # Equal access counts are evicted oldest id first, regardless of index order.
+    if recency:
+        sql += " ORDER BY id"
+    return await db.execute_fetchall(sql, (cutoff,) if cutoff is not None else ())
+
+
+async def eviction_metadata(db: aiosqlite.Connection, attachment_id: int) -> sqlite3.Row | None:
+    rows = list(
+        await db.execute_fetchall(
+            f"SELECT {EVICTED_SQL} AS evicted, seed, generation_metadata FROM workflow_attachments WHERE id = ?",
+            (attachment_id,),
+        )
+    )
+    return rows[0] if rows else None
+
+
+async def mark_evicted(db: aiosqlite.Connection, attachment_ids: Iterable[int]) -> None:
+    """Replace bytes only for victims checked for recovery within this same write transaction."""
+    updates = [(EVICTED_MARKER, aid) for aid in attachment_ids]
+    if updates:
+        await db.executemany("UPDATE workflow_attachments SET data_b64 = ? WHERE id = ?", updates)
+
+
+async def store_accesses(db: aiosqlite.Connection, attachment_ids: list[int], first: int) -> None:
+    """Assign counters in input order, including repeated ids, and write once per existing row."""
+    counters: dict[int, list[int]] = {}
+    for counter, aid in enumerate(attachment_ids, first):
+        counters.setdefault(aid, []).append(counter)
+    ids = list(counters)
+    for start in range(0, len(ids), 900):
+        chunk = ids[start : start + 900]
+        marks = ",".join("?" * len(chunk))
+        rows = await db.execute_fetchall(
+            f"SELECT id, {RECENT_ACCESSES} FROM workflow_attachments WHERE id IN ({marks})",
+            chunk,  # nosec B608
+        )
+        updates = []
+        for row in rows:
+            aid = row["id"]
+            recent = decode_recent_accesses(row["recent_accesses"]) or []
+            updates.append((aid, json.dumps((counters[aid][::-1] + recent)[:3])))
+        await db.executemany(
+            "INSERT INTO workflow_attachment_access(attachment_id, recent_accesses) VALUES (?, ?) "
+            "ON CONFLICT(attachment_id) DO UPDATE SET recent_accesses = excluded.recent_accesses",
+            updates,
+        )
+
+
+def decode_recent_accesses(raw: Any) -> list[int] | None:
+    """Ignore malformed legacy counters."""
+    try:
+        parsed = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    return parsed if isinstance(parsed, list) and all(isinstance(v, int) for v in parsed) else None
 
 
 def staging_root() -> str:
@@ -60,7 +155,7 @@ async def get_workflow_attachment_by_id(att_id: int) -> WorkflowAttachmentRow | 
     rows = await select_rows(
         "SELECT id, message_id, mime_type, data_b64, filename, created_at, "
         "workflow_id, parent_attachment_id, annotation, seed, generation_metadata, "
-        "consumption_metadata, active_sibling_id, recent_accesses "
+        f"consumption_metadata, active_sibling_id, {RECENT_ACCESSES} "
         "FROM workflow_attachments WHERE id = ?",
         (att_id,),
     )
@@ -93,7 +188,7 @@ async def get_workflow_attachment_meta(att_id: int) -> WorkflowAttachmentMeta | 
     rows = await select_rows(
         "SELECT id, message_id, mime_type, filename, created_at, "
         "workflow_id, parent_attachment_id, annotation, seed, generation_metadata, "
-        "consumption_metadata, active_sibling_id, recent_accesses "
+        f"consumption_metadata, active_sibling_id, {RECENT_ACCESSES} "
         "FROM workflow_attachments WHERE id = ?",
         (att_id,),
     )
@@ -109,7 +204,12 @@ async def get_workflow_attachment_bytes(att_id: int) -> bytes | None:
 
 
 async def insert_workflow_attachment_row(
-    message_id: int, attachment: dict, *, db: aiosqlite.Connection | None = None, insert_as_evicted: bool = False
+    message_id: int,
+    attachment: dict,
+    *,
+    db: aiosqlite.Connection | None = None,
+    insert_as_evicted: bool = False,
+    first_access: int | None = None,
 ) -> int:
     """Insert one workflow attachment row."""
     workflow_id = attachment.get("workflow_id")
@@ -180,8 +280,8 @@ async def insert_workflow_attachment_row(
             """INSERT INTO workflow_attachments
                (message_id, mime_type, data_b64, filename, created_at,
                 workflow_id, parent_attachment_id, annotation, seed,
-                generation_metadata, consumption_metadata)
-               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                generation_metadata, consumption_metadata, recent_accesses)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
             (
                 message_id,
                 mime,
@@ -194,6 +294,7 @@ async def insert_workflow_attachment_row(
                 seed,
                 generation_metadata_json,
                 consumption_metadata_json,
+                json.dumps([first_access]) if first_access is not None else None,
             ),
         )
         att_id = cur.lastrowid

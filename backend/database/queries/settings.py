@@ -5,7 +5,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from ...core.settings import ConnectionSettings, Settings
-from ..connection import build_set_clause, get_db, select_rows
+from ..connection import build_set_clause, get_db, read_db, select_rows
 from ..models import CardSourceAuth
 from ..seeds import DEFAULT_CONNECTION, DEFAULT_SETTINGS
 
@@ -18,7 +18,7 @@ _RETIRED_COLUMNS = ("length_guard_max_words", "length_guard_max_paragraphs", "le
 
 
 async def get_settings() -> Settings:
-    async with get_db() as db:
+    async with read_db() as db:
         rows = list(await db.execute_fetchall("SELECT * FROM settings WHERE id = 1"))
         if not rows:
             return DEFAULT_SETTINGS

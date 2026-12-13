@@ -12,13 +12,21 @@ from typing import Any
 
 import aiosqlite
 
-from ..database.connection import get_db
+from ..database.connection import get_db, read_db
 from ..database.queries.messages import register_workflow_attachment_persister
 from ..database.queries.workflow_attachments import (
-    EVICTED_MARKER,
+    EVICTED_MARKER as EVICTED_MARKER,
+)
+from ..database.queries.workflow_attachments import (
+    cached_artifacts,
+    decode_recent_accesses,
     encode_metadata_field,
+    eviction_metadata,
     insert_workflow_attachment_row,
+    mark_evicted,
+    occupied_bytes,
     staging_root,
+    store_accesses,
 )
 from .registry import get_workflow
 
@@ -99,48 +107,18 @@ def _plan_eviction(candidates: list[dict], shortfall: int) -> list[dict]:
     return victims
 
 
-def _decode_recent_accesses(raw: Any) -> list[int] | None:
-    """Decode a stored ``recent_accesses`` JSON column value.
-
-    Returns the list of int counters, or ``None`` when the value is missing, malformed JSON, not a list, or contains any non-int
-    entry. The birth-counts-as-access invariant should keep every byte-bearing row well-formed; ``None`` is defensive against
-    malformed data or migration leftovers.
-    """
-    if not raw:
-        return None
-    try:
-        parsed = json.loads(raw)
-    except (TypeError, ValueError):
-        return None
-    if not isinstance(parsed, list) or not all(isinstance(v, int) for v in parsed):
-        return None
-    return parsed
-
-
 async def _get_budget_bytes_on(db: aiosqlite.Connection) -> int:
     rows = list(await db.execute_fetchall("SELECT attachment_cache_budget_bytes FROM settings WHERE id = 1"))
     return int(rows[0]["attachment_cache_budget_bytes"]) if rows else 0
 
 
-# Single source of truth: bytes live in data_b64. The byte count is derived from the column's length rather than stored
-# separately, so no second column can drift from the bytes it claims to describe. Base64 math: every 4 input chars encode 3
-# bytes, minus 1 for each trailing '=' padding char.
-_SIZE_EXPR = "((length(data_b64) / 4) * 3) - (length(data_b64) - length(rtrim(data_b64, '='))) AS size"
-
-
 async def _byte_bearing_candidates_on(db: aiosqlite.Connection) -> list[dict]:
-    rows = list(
-        await db.execute_fetchall(
-            f"SELECT id, {_SIZE_EXPR}, recent_accesses, seed, generation_metadata "  # nosec B608
-            "FROM workflow_attachments WHERE data_b64 != ? ORDER BY id ASC",
-            (EVICTED_MARKER,),
-        )
-    )
+    rows = await cached_artifacts(db, recency=True)
     return [
         {
             "id": r["id"],
             "size": int(r["size"] or 0),
-            "recent_accesses": _decode_recent_accesses(r["recent_accesses"]),
+            "recent_accesses": decode_recent_accesses(r["recent_accesses"]),
             "rehydratable": _stored_rehydratable(r["seed"], r["generation_metadata"]),
         }
         for r in rows
@@ -164,10 +142,10 @@ async def rehydrate_attachment(attachment_id: int, data: bytes, *, consumption_m
 
     async with get_db() as db:
         await db.execute("BEGIN IMMEDIATE")
-        rows = list(await db.execute_fetchall("SELECT data_b64 FROM workflow_attachments WHERE id = ?", (attachment_id,)))
-        if not rows:
+        row = await eviction_metadata(db, attachment_id)
+        if row is None:
             raise LookupError(f"workflow_attachment {attachment_id!r} does not exist")
-        if rows[0]["data_b64"] != EVICTED_MARKER:
+        if not row["evicted"]:
             raise RehydrateAlreadyDoneError(f"workflow_attachment {attachment_id!r} bytes are present; rehydrate refused")
 
         budget = await _get_budget_bytes_on(db)
@@ -176,44 +154,27 @@ async def rehydrate_attachment(attachment_id: int, data: bytes, *, consumption_m
                 f"workflow_attachment {attachment_id!r} size {new_size} exceeds cache budget {budget}; refusing to rehydrate"
             )
 
-        candidates = await _byte_bearing_candidates_on(db)
-        candidates = [c for c in candidates if c["id"] != attachment_id]
-        occupied = sum(c["size"] for c in candidates)
-        shortfall = (occupied + new_size) - budget
-        victims = _plan_eviction(candidates, shortfall)
+        shortfall = await occupied_bytes(db) + new_size - budget
+        victims = _plan_eviction(await _byte_bearing_candidates_on(db), shortfall) if shortfall > 0 else []
         if not _covered(victims, shortfall):
             raise ValueError(f"workflow_attachment {attachment_id!r} cannot fit without evicting unrecoverable artifacts")
-        for victim in victims:
-            await _evict_on(db, victim["id"])
+        await mark_evicted(db, (victim["id"] for victim in victims))
 
-        # Reset recent_accesses alongside the bytes write so the post-rehydrate row matches the birth-as-access invariant: a
-        # single freshly-assigned counter, equivalent to a brand-new insert. Without the reset, the pre-eviction counters
-        # survive (eviction only touches data_b64) and _lru3_key reads a stale oldest entry, making the just-rehydrated row the
-        # next eviction leader -- defeating the user's "give me this back" intent on the very next insert.
-        if cm_json is not None:
-            await db.execute(
-                "UPDATE workflow_attachments SET data_b64 = ?, recent_accesses = NULL, consumption_metadata = ? WHERE id = ?",
-                (data_b64, cm_json, attachment_id),
-            )
-        else:
-            await db.execute(
-                "UPDATE workflow_attachments SET data_b64 = ?, recent_accesses = NULL WHERE id = ?", (data_b64, attachment_id)
-            )
-        await _record_access_inner(db, [attachment_id])
-        await db.commit()
-
-
-async def _evict_on(db: aiosqlite.Connection, attachment_id: int) -> None:
-    rows = list(
-        await db.execute_fetchall(
-            "SELECT data_b64, seed, generation_metadata FROM workflow_attachments WHERE id = ?", (attachment_id,)
+        # A rehydrated row starts a new access history, just like a fresh insert.
+        first = await _reserve_accesses(db, 1)
+        await db.execute("DELETE FROM workflow_attachment_access WHERE attachment_id = ?", (attachment_id,))
+        await db.execute(
+            "UPDATE workflow_attachments SET data_b64 = ?, recent_accesses = ?, "
+            "consumption_metadata = CASE WHEN ? THEN ? ELSE consumption_metadata END WHERE id = ?",
+            (
+                data_b64,
+                json.dumps([first]) if first is not None else None,
+                consumption_metadata is not None,
+                cm_json,
+                attachment_id,
+            ),
         )
-    )
-    if not rows or rows[0]["data_b64"] == EVICTED_MARKER:
-        return
-    if not _stored_rehydratable(rows[0]["seed"], rows[0]["generation_metadata"]):
-        raise ValueError(f"workflow_attachment {attachment_id!r} has no usable recovery metadata; eviction refused")
-    await db.execute("UPDATE workflow_attachments SET data_b64 = ? WHERE id = ?", (EVICTED_MARKER, attachment_id))
+        await db.commit()
 
 
 async def evict(attachment_id: int) -> None:
@@ -226,7 +187,11 @@ async def evict(attachment_id: int) -> None:
     """
     async with get_db() as db:
         await db.execute("BEGIN IMMEDIATE")
-        await _evict_on(db, attachment_id)
+        row = await eviction_metadata(db, attachment_id)
+        if row is not None and not row["evicted"]:
+            if not _stored_rehydratable(row["seed"], row["generation_metadata"]):
+                raise ValueError(f"workflow_attachment {attachment_id!r} has no usable recovery metadata; eviction refused")
+            await mark_evicted(db, [attachment_id])
         await db.commit()
 
 
@@ -239,12 +204,7 @@ async def _aged_candidates_on(db: aiosqlite.Connection, cutoff: str | None) -> l
     ``_stored_rehydratable`` is applied here in Python rather than as SQL: it JSON-decodes ``generation_metadata`` and
     shape-checks it, which a ``seed IS NOT NULL`` test cannot approximate.
     """
-    sql = f"SELECT id, {_SIZE_EXPR}, seed, generation_metadata FROM workflow_attachments WHERE data_b64 != ?"  # nosec B608
-    params: tuple[Any, ...] = (EVICTED_MARKER,)
-    if cutoff is not None:
-        sql += " AND created_at < ?"
-        params = (EVICTED_MARKER, cutoff)
-    rows = list(await db.execute_fetchall(sql, params))
+    rows = await cached_artifacts(db, cutoff=cutoff)
     return [(int(r["id"]), int(r["size"] or 0)) for r in rows if _stored_rehydratable(r["seed"], r["generation_metadata"])]
 
 
@@ -254,7 +214,7 @@ async def aged_artifact_size(cutoff: str | None) -> tuple[int, int]:
     Read-only preview for the cleanup UI, so the age choice is made against real numbers. Same candidate set as the evictor, so
     the preview cannot disagree with what the cleanup then does.
     """
-    async with get_db() as db:
+    async with read_db() as db:
         candidates = await _aged_candidates_on(db, cutoff)
     return len(candidates), sum(size for _, size in candidates)
 
@@ -271,38 +231,18 @@ async def evict_older_than(cutoff: str | None) -> tuple[int, int]:
     async with get_db() as db:
         await db.execute("BEGIN IMMEDIATE")
         candidates = await _aged_candidates_on(db, cutoff)
-        for attachment_id, _ in candidates:
-            await _evict_on(db, attachment_id)
+        await mark_evicted(db, (attachment_id for attachment_id, _ in candidates))
         await db.commit()
     return len(candidates), sum(size for _, size in candidates)
 
 
-async def _record_access_inner(db: aiosqlite.Connection, attachment_ids: list[int]) -> None:
-    """Counter bump + recent_accesses prepend over an existing connection.
-
-    Caller owns the transaction lifecycle -- this helper does not commit.
-
-    Empty id list is a no-op. The settings row is expected to exist (seeded at init); if it doesn't, the function returns
-    silently and the caller's commit covers whatever prior writes occurred.
-    """
-    if not attachment_ids:
-        return
-    n = len(attachment_ids)
-
+async def _reserve_accesses(db: aiosqlite.Connection, n: int) -> int | None:
+    """Reserve n consecutive counters in this transaction and return the first."""
+    if not n:
+        return None
     await db.execute("UPDATE settings SET attachment_access_counter = attachment_access_counter + ? WHERE id = 1", (n,))
     rows = list(await db.execute_fetchall("SELECT attachment_access_counter FROM settings WHERE id = 1"))
-    if not rows:
-        return
-    end = int(rows[0]["attachment_access_counter"])
-
-    for i, att_id in enumerate(attachment_ids):
-        assigned = end - n + 1 + i
-        cur_rows = list(await db.execute_fetchall("SELECT recent_accesses FROM workflow_attachments WHERE id = ?", (att_id,)))
-        if not cur_rows:
-            continue
-        cur = _decode_recent_accesses(cur_rows[0]["recent_accesses"]) or []
-        new_list = ([assigned] + cur)[:3]
-        await db.execute("UPDATE workflow_attachments SET recent_accesses = ? WHERE id = ?", (json.dumps(new_list), att_id))
+    return int(rows[0][0]) - n + 1 if rows else None
 
 
 async def record_access(attachment_ids: list[int]) -> None:
@@ -311,7 +251,9 @@ async def record_access(attachment_ids: list[int]) -> None:
         return
     async with get_db() as db:
         await db.execute("BEGIN IMMEDIATE")
-        await _record_access_inner(db, attachment_ids)
+        first = await _reserve_accesses(db, len(attachment_ids))
+        if first is not None:
+            await store_accesses(db, attachment_ids, first)
         await db.commit()
 
 
@@ -575,9 +517,9 @@ async def _insert_one_on(db: aiosqlite.Connection, message_id: int, attachment: 
     if insert_as_marker and not _is_rehydratable(attachment):
         return (None, {**attachment, "reason": OVERSIZE_NO_METADATA_REASON})
 
-    candidates = await _byte_bearing_candidates_on(db)
-    occupied = sum(c["size"] for c in candidates)
-    shortfall = 0 if insert_as_marker else (occupied + new_size) - budget
+    occupied = 0 if insert_as_marker else await occupied_bytes(db)
+    shortfall = 0 if insert_as_marker else occupied + new_size - budget
+    candidates = await _byte_bearing_candidates_on(db) if shortfall > 0 else []
     victims = _plan_eviction(candidates, shortfall)
 
     # Pinned legacy rows may leave too little safe capacity for this artifact. Preserve the new row as a marker when it is
@@ -588,13 +530,12 @@ async def _insert_one_on(db: aiosqlite.Connection, message_id: int, attachment: 
         insert_as_marker = True
         victims = _plan_eviction(candidates, occupied - budget)
 
-    for victim in victims:
-        await _evict_on(db, victim["id"])
+    await mark_evicted(db, (victim["id"] for victim in victims))
 
-    new_id = await insert_workflow_attachment_row(message_id, attachment, db=db, insert_as_evicted=insert_as_marker)
-    # Birth-counts-as-access: every new row starts with one counter entry
-    # so it is never eviction-eligible by virtue of an empty access log.
-    await _record_access_inner(db, [new_id])
+    # Record birth in the INSERT. Updating even one byte later can rewrite the whole artifact.
+    new_id = await insert_workflow_attachment_row(
+        message_id, attachment, db=db, insert_as_evicted=insert_as_marker, first_access=await _reserve_accesses(db, 1)
+    )
     return (new_id, None)
 
 
@@ -655,8 +596,8 @@ async def insert_workflow_attachments(
 
         initial_selection = {pid: await _variant_on_show_on(conn, pid) for pid in seen_parents} if shown is not None else {}
         budget = await _get_budget_bytes_on(conn)
-        existing = await _byte_bearing_candidates_on(conn)
-        occupied = sum(c["size"] for c in existing)
+        occupied = await occupied_bytes(conn)
+        existing = await _byte_bearing_candidates_on(conn) if occupied + new_total > budget else []
         pinned_occupied = sum(c["size"] for c in existing if not c["rehydratable"])
         new_byte_capacity = max(0, budget - pinned_occupied)
 
@@ -679,9 +620,10 @@ async def insert_workflow_attachments(
 
         # Step B: evict existing oldest-first for any residual shortfall (occupied + new_byte_total > budget). Runtime
         # over-budget state (occupied alone > budget after a settings shrink) also converges here on the next write.
-        for victim in _plan_eviction(existing, (occupied + new_byte_total) - budget):
-            await _evict_on(conn, victim["id"])
+        victims = _plan_eviction(existing, (occupied + new_byte_total) - budget)
+        await mark_evicted(conn, (victim["id"] for victim in victims))
 
+        first = await _reserve_accesses(conn, len(effective_indices) - len(rejected_idx_oversize))
         new_ids_by_input_idx: dict[int, int] = {}
         rejected_atts: list[dict] = []
         for i, att in enumerate(attachments):
@@ -691,11 +633,16 @@ async def insert_workflow_attachments(
             if i in rejected_idx_oversize:
                 rejected_atts.append({**att, "reason": OVERSIZE_NO_METADATA_REASON})
                 continue
-            new_id = await insert_workflow_attachment_row(message_id, att, db=conn, insert_as_evicted=(i in plan_mark_new))
+            new_id = await insert_workflow_attachment_row(
+                message_id,
+                att,
+                db=conn,
+                insert_as_evicted=(i in plan_mark_new),
+                first_access=first + len(new_ids_by_input_idx) if first is not None else None,
+            )
             new_ids_by_input_idx[i] = new_id
 
         new_ids = [new_ids_by_input_idx[i] for i in sorted(new_ids_by_input_idx.keys())]
-        await _record_access_inner(conn, new_ids)
 
         if mark_active:
             for i, att in enumerate(attachments):

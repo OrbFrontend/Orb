@@ -344,7 +344,7 @@ class MessageWithAttachments(MessageRow, total=False):
     """
 
     user_attachments: list[UserAttachmentRow]
-    workflow_attachments: list[WorkflowAttachmentRow]
+    workflow_attachments: list[WorkflowAttachmentRow | WorkflowAttachmentMeta]
 
 
 class MessageListing(MessageRow, total=False):

@@ -15,6 +15,7 @@ from .config import (
 )
 
 WORKFLOW = Workflow(
+    needs_history_bytes=False,
     id=WORKFLOW_ID,
     display_name="Format Consistency",
     tools=[VOICE_REWRITE_TOOL],

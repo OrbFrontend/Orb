@@ -1188,7 +1188,7 @@ async function showCleanupModal() {
         days: Number(daysEl.value),
       });
       closeModal();
-      const tail = r.compacted ? "" : " — disk space is returned on next restart";
+      const tail = r.compacted ? "" : " in the database. Run cleanup again to shrink the file.";
       toast(`Freed ${formatBytes(r.bytes_reclaimed)}${tail}`);
       notify("attachments");
     } catch (e) {

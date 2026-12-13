@@ -26,6 +26,20 @@ export function createDocumentSaveQueue(row, { put, acknowledged = () => {}, fai
     row,
     draft: null, // local changes not yet acknowledged
     save(snapshot) {
+      // A blur, timer or stream completion may request the same save while its PUT is outstanding.
+      // Compare with the latest draft so reverting a queued edit still reaches the server.
+      if (
+        draining &&
+        !conflict &&
+        queue.draft &&
+        Object.keys(snapshot).every((key) =>
+          key === "generated_spans"
+            ? JSON.stringify(snapshot[key]) === JSON.stringify(queue.draft[key])
+            : snapshot[key] === queue.draft[key],
+        )
+      ) {
+        return draining;
+      }
       queue.draft = { ...queue.draft, ...snapshot };
       pending = queue.draft;
       if (conflict) {

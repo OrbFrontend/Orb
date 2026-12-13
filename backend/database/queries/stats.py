@@ -4,7 +4,9 @@ import random
 import sqlite3
 from datetime import UTC, datetime, timedelta
 
-from ..connection import get_db
+import aiosqlite
+
+from ..connection import get_db, read_db, select_rows
 
 # Seeds settings.generated_chars from the rows that already exist the first time the counter is touched (NULL = never seeded).
 # Assistant rows across ALL branches (swipes/regens are sibling rows) approximate what the LLM has generated historically; after
@@ -23,10 +25,10 @@ async def get_generated_chars() -> int:
 
     Seeds the counter from existing assistant messages on first use.
     """
+    rows = await select_rows("SELECT generated_chars FROM settings WHERE id = 1")
+    if rows and rows[0][0] is not None:
+        return int(rows[0][0])
     async with get_db() as db:
-        rows = list(await db.execute_fetchall("SELECT generated_chars FROM settings WHERE id = 1"))
-        if rows and rows[0][0] is not None:
-            return int(rows[0][0])
         # Only the unseeded read writes; every later homepage load is a plain read rather than a write transaction. The seed's
         # own IS NULL guard keeps a racing add_generated_chars from being seeded twice.
         await db.execute(_SEED_GENERATED_CHARS_SQL)
@@ -35,7 +37,7 @@ async def get_generated_chars() -> int:
         return int(rows[0][0]) if rows and rows[0][0] is not None else 0
 
 
-async def add_generated_chars(chars: int) -> None:
+async def add_generated_chars(chars: int, *, db: aiosqlite.Connection | None = None) -> None:
     """Credit *chars* of freshly generated text to the lifetime counter.
 
     Call AFTER the assistant message is persisted: if the counter was never seeded, the seed scan already counts that new row,
@@ -43,11 +45,14 @@ async def add_generated_chars(chars: int) -> None:
     """
     if chars <= 0:
         return
-    async with get_db() as db:
-        cur = await db.execute(_SEED_GENERATED_CHARS_SQL)
-        if cur.rowcount == 0:
-            await db.execute("UPDATE settings SET generated_chars = generated_chars + ? WHERE id = 1", (chars,))
-        await db.commit()
+    if db is None:
+        async with get_db() as conn:
+            await add_generated_chars(chars, db=conn)
+            await conn.commit()
+        return
+    cur = await db.execute(_SEED_GENERATED_CHARS_SQL)
+    if cur.rowcount == 0:
+        await db.execute("UPDATE settings SET generated_chars = generated_chars + ? WHERE id = 1", (chars,))
 
 
 # Recursive CTE yielding one row per message on a conversation's *active* branch (root->active_leaf). Swiped/regenerated siblings
@@ -58,11 +63,11 @@ _ACTIVE_PATH_CTE = """
     WITH RECURSIVE active_path(conv_id, id, parent_id, created_at, role, speaker_member_id) AS (
         SELECT c.id, m.id, m.parent_id, m.created_at, m.role, m.speaker_member_id
         FROM conversations c
-        JOIN messages m ON m.id = c.active_leaf_id
+        JOIN messages m INDEXED BY idx_messages_lineage ON m.id = c.active_leaf_id
         UNION ALL
         SELECT ap.conv_id, m.id, m.parent_id, m.created_at, m.role, m.speaker_member_id
         FROM active_path ap
-        JOIN messages m ON m.id = ap.parent_id
+        JOIN messages m INDEXED BY idx_messages_lineage ON m.id = ap.parent_id
     )
 """
 
@@ -93,14 +98,17 @@ async def get_global_stats() -> dict:
     Token totals are NOT derived here -- they come from the persistent
     ``generated_chars`` counter via :func:`get_generated_chars`.
     """
-    async with get_db() as db:
+    async with read_db() as db:
         conv_row = list(await db.execute_fetchall("SELECT COUNT(*) FROM conversations"))
         total_conversations = conv_row[0][0] if conv_row else 0
 
         # "words written" sums role='user' content across ALL branches: every user message was genuinely typed, even on
         # swiped-away forks, so it reflects total effort rather than what's currently visible.
         chars_row = list(
-            await db.execute_fetchall("SELECT COALESCE(SUM(LENGTH(content)), 0) FROM messages WHERE role = 'user'")
+            await db.execute_fetchall(
+                "SELECT COALESCE(SUM(CASE WHEN role = 'user' THEN length(content) ELSE 0 END), 0) "
+                "FROM messages INDEXED BY idx_messages_lineage"
+            )
         )
         user_chars = chars_row[0][0] if chars_row else 0
 

@@ -15,7 +15,6 @@ from ..database import (
     card_chat_titles,
     create_conversation,
     insert_alternate_greeting_swipes,
-    set_active_leaf,
     set_workflow_message_state,
 )
 from ..database.models import ConversationRow
@@ -98,8 +97,7 @@ async def start_solo_chat(
     # until the first user message freezes it (see reroll_unfrozen_greetings).
     if first_mes.strip():
         raw_greeting = first_mes.strip()
-        msg_id, _ = await add_message(cid, "assistant", resolve_inline(raw_greeting), 0, attachments=None)
-        await set_active_leaf(cid, msg_id)
+        msg_id, _ = await add_message(cid, "assistant", resolve_inline(raw_greeting), 0, advance_leaf=True)
         if has_inline_macros(raw_greeting):
             await set_workflow_message_state(msg_id, "macros", {"template": raw_greeting})
         if card is not None:

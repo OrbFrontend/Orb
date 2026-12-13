@@ -281,6 +281,7 @@ CREATE TABLE IF NOT EXISTS conversation_logs (
 );
 
 CREATE INDEX IF NOT EXISTS idx_conversation_logs_message ON conversation_logs(message_id);
+CREATE INDEX IF NOT EXISTS idx_logs_turn ON conversation_logs(conversation_id, turn_index, agent_latency_ms);
 
 CREATE TABLE IF NOT EXISTS phrase_bank (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -343,6 +344,14 @@ CREATE INDEX IF NOT EXISTS idx_user_attachments_message ON user_attachments(mess
 CREATE INDEX IF NOT EXISTS idx_workflow_attachments_message ON workflow_attachments(message_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_attachments_parent ON workflow_attachments(parent_attachment_id);
 CREATE INDEX IF NOT EXISTS idx_workflow_attachments_active_sibling ON workflow_attachments(active_sibling_id);
+
+-- The attachment holds its initial / legacy access history. After playback this
+-- small row supersedes it, so an access never rewrites the clip's overflow pages.
+CREATE TABLE IF NOT EXISTS workflow_attachment_access (
+    id INTEGER PRIMARY KEY,
+    attachment_id INTEGER NOT NULL UNIQUE REFERENCES workflow_attachments(id) ON DELETE CASCADE,
+    recent_accesses TEXT NOT NULL
+);
 
 CREATE TABLE IF NOT EXISTS endpoints (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -658,6 +667,23 @@ CREATE TABLE IF NOT EXISTS assistant_chats (
 );
 
 """
+
+
+# Queries use INDEXED BY for these two walks. Full restore must ensure the
+# indexes on its private copy even when a snapshot is already stamped current.
+READ_INDEXES_SQL = """
+-- Both home-page walks follow ids across every chat. Keep those reads and the
+-- all-branches user character total together, without touching message bodies.
+CREATE INDEX IF NOT EXISTS idx_messages_lineage ON messages(
+    id, parent_id, role, created_at, speaker_member_id, CASE WHEN role = 'user' THEN length(content) ELSE 0 END
+);
+-- SQLite maintains the exact decoded length on byte changes, even on preset import.
+CREATE INDEX IF NOT EXISTS idx_artifact_size ON workflow_attachments(
+    CASE WHEN data_b64 = '[evicted]' THEN NULL
+         ELSE (length(data_b64) / 4) * 3 - (length(data_b64) - length(rtrim(data_b64, '='))) END
+);
+"""
+CREATE_TABLES_SQL += READ_INDEXES_SQL
 
 
 def table_create_sql(table: str) -> str:

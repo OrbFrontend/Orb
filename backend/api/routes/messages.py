@@ -15,8 +15,8 @@ from ...database import (
     get_group_members,
     get_message_by_id,
     get_message_delete_preview,
-    get_messages,
     get_messages_with_branch_info,
+    get_recent_messages,
     get_settings,
     get_speaker_names,
     get_user_attachment_by_id,
@@ -374,7 +374,7 @@ async def api_continue_from_user(
     _conv: ConversationRow = Depends(require_conversation),  # noqa: B008
 ):
     """Generate an assistant response for the current user turn without creating a new message."""
-    messages = await get_messages(cid)
+    messages = await get_recent_messages(cid, 1)
     if not messages or messages[-1]["role"] != "user":
         raise HTTPException(status_code=400, detail="Last message is not a user message")
     user_content = messages[-1]["content"]
@@ -436,7 +436,7 @@ async def api_autocomplete(
     macros = Macros(user=user_name, char=char_name, seed=conversation_macro_seed(conv), cast=cast_names).with_card_fields(
         card_description(card), card_personality(card)
     )
-    messages = await get_messages(cid)
+    messages = await get_recent_messages(cid, 4)
     recent = [
         {
             "role": m["role"],
@@ -447,7 +447,7 @@ async def api_autocomplete(
                 else (user_name if m.get("persona_id") == persona_id else m.get("persona_name") or "")
             ),
         }
-        for m in messages[-4:]
+        for m in messages
     ]
     summary = macros.resolve_prompt(summary_source)
     prompt = autocomplete.build_prompt(char_name, user_name, summary, recent, macros.resolve_prompt(data.draft))

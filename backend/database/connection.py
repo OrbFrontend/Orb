@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import sqlite3
@@ -27,6 +28,10 @@ def current_db_path() -> str:
 # The anchor holds no cursor or transaction, allowing VACUUM and online backup.
 _wal_anchor: aiosqlite.Connection | None = None
 _wal_anchor_path: str | None = None
+# Only standalone, fully consumed reads can return here. Never share a worker
+# between active requests, and never make a burst of readers wait for a slot.
+_idle_readers: list[aiosqlite.Connection] = []
+_MAX_IDLE_READERS = 3
 
 
 async def open_wal_anchor() -> None:
@@ -73,8 +78,14 @@ async def _close_anchor() -> None:
     """
     global _wal_anchor, _wal_anchor_path
     db, _wal_anchor, _wal_anchor_path = _wal_anchor, None, None
-    if db is not None:
-        await db.close()
+    readers = _idle_readers.copy()
+    _idle_readers.clear()
+    try:
+        if readers:
+            await asyncio.gather(*(reader.close() for reader in readers))
+    finally:
+        if db is not None:
+            await db.close()
 
 
 def checkpoint_wal(db_path: str | None = None, timeout_ms: int = 5000) -> bool:
@@ -109,9 +120,39 @@ async def get_db():
         await db.close()
 
 
+@asynccontextmanager
+async def read_db():
+    """Lease a query-only connection during the server lifespan. Finish all cursors inside the block."""
+    anchor, path = _wal_anchor, DB_PATH
+    if anchor is None or path != _wal_anchor_path:
+        async with get_db() as db:
+            yield db
+        return
+
+    db = _idle_readers.pop() if _idle_readers else None
+    fresh = db is None
+    if db is None:
+        db = await aiosqlite.connect(path)
+    reuse = False
+    try:
+        if fresh:
+            db.row_factory = aiosqlite.Row
+            await db.execute("PRAGMA query_only=ON")
+            await db.execute("PRAGMA cache_size=-8192")
+        yield db
+        # A cancelled query can still be running on its worker. Discard failures
+        # and leases that outlived a shutdown or a switch to another database.
+        reuse = anchor is _wal_anchor and not db.in_transaction and len(_idle_readers) < _MAX_IDLE_READERS
+    finally:
+        if reuse:
+            _idle_readers.append(db)
+        else:
+            await db.close()
+
+
 async def select_rows(sql: str, parameters: Iterable[Any] | None = None) -> list[sqlite3.Row]:
-    """Collect a standalone read before closing its connection; decode rows in the owning query."""
-    async with get_db() as db:
+    """Collect a standalone read before returning its connection; decode rows in the owning query."""
+    async with read_db() as db:
         return list(await db.execute_fetchall(sql, parameters))
 
 

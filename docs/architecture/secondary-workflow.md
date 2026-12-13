@@ -401,6 +401,16 @@ The active sibling is user-selectable. The cache stores bytes in
 needed, older accessed rows are evicted by replacing their bytes with the
 `[evicted]` marker.
 
+The cache sums decoded lengths from a SQLite expression index. Access history
+starts on the attachment row. After playback, the newest three counters in
+`workflow_attachment_access` take precedence so playback updates leave media
+bytes untouched. Rehydration resets that history in the same transaction.
+
+Workflows receive past attachment bytes by default. Set `needs_history_bytes=False`
+on a workflow that only needs metadata and annotations. Turn history skips
+workflow bytes when every enabled turn subscriber can do without them.
+User uploads remain available in either case.
+
 The message listing (`GET /api/conversations/{cid}/messages`) carries each
 attachment without its bytes: every other column except the server-only
 `generation_metadata` and `recent_accesses`, plus `evicted` (1 when the bytes

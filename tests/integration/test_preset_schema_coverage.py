@@ -362,6 +362,7 @@ SIGNATURE_TABLES = frozenset(
         "group_members",
         "messages",
         "rolling_compressions",
+        "workflow_attachment_access",
         "director_state",
         "fragment_state_events",
         "worlds",
@@ -442,6 +443,10 @@ def _signature(path: str) -> dict:
                 "FROM member_sheet_proposals p JOIN group_members gm ON p.member_id = gm.id"
             ),
             "messages": q("SELECT conversation_id, turn_index, role, content FROM messages"),
+            "workflow_attachment_access": q(
+                "SELECT m.conversation_id, m.content, w.filename, a.recent_accesses FROM workflow_attachment_access a "
+                "JOIN workflow_attachments w ON w.id = a.attachment_id JOIN messages m ON m.id = w.message_id"
+            ),
             "rolling_compressions": q(
                 "SELECT s.conversation_id, m.content, s.covered, s.source_hash, s.summary "
                 "FROM rolling_compressions s JOIN messages m ON s.message_id = m.id"
@@ -547,6 +552,12 @@ async def test_full_round_trip_is_identity_modulo_surrogate_ids(client, db_path)
         target = dyn.execute("SELECT id FROM lorebook_entries WHERE name = 'Lore A'").fetchone()[0]
         asst = dyn.execute("SELECT id FROM messages WHERE conversation_id = 'conv-keep' AND role = 'assistant'").fetchone()[0]
         user = dyn.execute("SELECT id FROM messages WHERE conversation_id = 'conv-keep' AND role = 'user'").fetchone()[0]
+        clip = dyn.execute(
+            "INSERT INTO workflow_attachments (message_id, workflow_id, filename, mime_type, data_b64, created_at) "
+            "VALUES (?, 'tts', 'clip.wav', 'audio/wav', 'QUJD', ?)",
+            (asst, ts),
+        ).lastrowid
+        dyn.execute("INSERT INTO workflow_attachment_access (attachment_id, recent_accesses) VALUES (?, '[3,2,1]')", (clip,))
         dyn.execute(
             "INSERT INTO rolling_compressions (conversation_id, message_id, covered, source_hash, summary) "
             "VALUES ('conv-keep', ?, 2, 'digest', 'The story so far.')",

@@ -18,9 +18,9 @@ from ...database import (
     apply_sheet_proposal,
     configure_rolling_compression,
     convert_to_group,
+    copy_message_path,
     copy_state_events,
     create_group_conversation,
-    decision_evaluations_of,
     delete_group_family,
     fold_path_state,
     fork_conversation,
@@ -47,14 +47,12 @@ from ...database import (
     reject_sheet_proposal,
     render_public_profile,
     reroll_conversation_macros,
-    set_active_leaf,
     set_conversation_world,
     sibling_chat_titles,
     snapshot_state_to_message,
     sync_group_members,
     touch_conversation,
     update_conversation,
-    user_attachment_payloads,
 )
 from ...database.models import ConversationRow
 from ...features.cards import draft_scene_profile
@@ -437,7 +435,7 @@ async def api_summarize_conversation(
     if bool(draft) != bool(revision):
         raise HTTPException(status_code=400, detail="A revision needs both the draft and what to change")
 
-    messages = await get_messages(cid)
+    messages = await get_messages(cid, workflow_bytes=False)
     history_slice = messages[: max(0, len(messages) - data.keep_count)]
 
     if not history_slice:
@@ -480,7 +478,7 @@ async def api_summarize_conversation(
 @router.post("/api/conversations/{cid}/title")
 async def api_title_conversation(cid: str, conv: ConversationRow = Depends(require_conversation)):  # noqa: B008
     """Name the chat from its story so far and save the title."""
-    messages = await get_messages(cid)
+    messages = await get_messages(cid, workflow_bytes=False)
     if not any(m["content"].strip() for m in messages):
         raise HTTPException(status_code=400, detail="The chat has no messages to name it from")
     ctx = await load_pipeline_context(cid, abort_token=AbortToken())
@@ -523,7 +521,7 @@ async def api_compress_conversation(
     if not data.summary.strip():
         raise HTTPException(status_code=400, detail="summary must not be empty")
 
-    messages = await get_messages(cid)
+    messages = await get_active_path(cid)
     tail = messages[max(0, len(messages) - data.keep_count) :]
     summarized = messages[: len(messages) - len(tail)]
 
@@ -531,35 +529,13 @@ async def api_compress_conversation(
 
     member_map = await copy_member_map(conv, cid, new_cid)
 
-    prev_id, _ = await add_message(new_cid, "assistant", data.summary.strip(), 0)
-    await set_active_leaf(new_cid, prev_id)
+    summary_id, _ = await add_message(new_cid, "assistant", data.summary.strip(), 0, advance_leaf=True)
     # The state folded up to the kept tail rides the summary as `carried` entries; the tail's own changes are copied onto its
     # re-added messages below. Folding the whole path onto the summary instead would make regenerating the first kept reply
     # apply that reply's changes twice.
-    await snapshot_state_to_message(new_cid, await fold_path_state(cid, [m["id"] for m in summarized]), prev_id)
+    await snapshot_state_to_message(new_cid, await fold_path_state(cid, [m["id"] for m in summarized]), summary_id)
 
-    # Carry user uploads onto the fork; workflow attachments are regenerable and dropped.
-    # Keep records inspectable, but invalidate anchors removed by compression.
-    compression_map: dict[int, int] = {}
-    tail_map: dict[int, int] = {}
-    for i, msg in enumerate(tail):
-        prev_id, _ = await add_message(
-            new_cid,
-            msg["role"],
-            msg["content"],
-            i + 1,
-            parent_id=prev_id,
-            attachments=user_attachment_payloads(msg),
-            speaker_member_id=member_map.get(str(msg.get("speaker_member_id"))) if msg.get("speaker_member_id") else None,
-            exchange_id=msg.get("exchange_id"),
-            persona_id=msg.get("persona_id"),
-            persona_name=msg.get("persona_name"),
-            writer_draft=msg.get("writer_draft"),
-            decision_evaluations=remap_decision_anchors(decision_evaluations_of(msg), compression_map),
-            decision_cooldowns=msg.get("decision_cooldowns") or {},
-        )
-        tail_map[msg["id"]] = prev_id
-        await set_active_leaf(new_cid, prev_id)
+    tail_map = await copy_message_path(cid, new_cid, tail, member_map, remap_decision_anchors, summary_id=summary_id)
     await copy_state_events(cid, new_cid, tail_map)
 
     return {"new_conversation_id": new_cid}

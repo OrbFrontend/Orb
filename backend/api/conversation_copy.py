@@ -8,20 +8,15 @@ from __future__ import annotations
 import re
 
 from ..database import (
-    add_conversation_log,
-    add_message,
+    copy_message_path,
     copy_rolling_compressions,
     copy_state_events,
-    decision_evaluations_of,
     fork_conversation,
+    get_active_path,
     get_conversation,
-    get_conversation_logs,
     get_director_state,
     get_group_members,
-    get_messages,
-    set_active_leaf,
     update_director_state,
-    user_attachment_payloads,
 )
 from ..database.models import ConversationRow
 from ..pipeline import remap_decision_anchors
@@ -74,40 +69,12 @@ async def checkpoint_conversation(source_cid: str, new_title: str) -> Conversati
     if not conv:
         return None
 
-    # Active path, root->leaf, with user_attachments already populated.
-    messages = await get_messages(source_cid)
+    messages = await get_active_path(source_cid)
 
     new_cid = await fork_conversation(conv, new_title)
     member_map = await copy_member_map(conv, source_cid, new_cid)
 
-    # Re-insert the path linearly, remapping parent_id and recording old->new
-    # message ids so the conversation_logs below can be re-pointed onto the copy.
-    id_map: dict[int, int] = {}
-    prev_id: int | None = None
-    for msg in messages:
-        new_id, _ = await add_message(
-            new_cid,
-            msg["role"],
-            msg["content"],
-            msg["turn_index"],
-            parent_id=prev_id,
-            attachments=user_attachment_payloads(msg),
-            fragment_cooldowns=msg.get("fragment_cooldowns") or {},
-            speaker_member_id=member_map.get(str(msg.get("speaker_member_id"))) if msg.get("speaker_member_id") else None,
-            exchange_id=msg.get("exchange_id"),
-            persona_id=msg.get("persona_id"),
-            persona_name=msg.get("persona_name"),
-            writer_draft=msg.get("writer_draft"),
-            # Anchors are remapped through the same id map the logs below use. The path is copied root-to-leaf, so a reply's own
-            # anchor -- always an earlier row -- is already in the map by the time it is read.
-            decision_evaluations=remap_decision_anchors(decision_evaluations_of(msg), id_map),
-            decision_cooldowns=msg.get("decision_cooldowns") or {},
-        )
-        id_map[msg["id"]] = new_id
-        prev_id = new_id
-
-    if prev_id is not None:
-        await set_active_leaf(new_cid, prev_id)
+    id_map = await copy_message_path(source_cid, new_cid, messages, member_map, remap_decision_anchors)
 
     # The path's state history, re-anchored through the same id map as the
     # decision anchors, so the copy keeps each value's history and source.
@@ -123,28 +90,5 @@ async def checkpoint_conversation(source_cid: str, new_title: str) -> Conversati
         keywords=director.get("keywords", []),
         macro_choices=director.get("macro_choices", {}),
     )
-
-    # Carry the per-turn inspector logs, re-pointing message_id onto the copied rows. Logs tied to messages off the active path
-    # (other branches) or with no message_id resolve to None in id_map and are skipped.
-    for log in await get_conversation_logs(source_cid):
-        src_msg_id = log.get("message_id")
-        new_msg_id = id_map.get(src_msg_id) if src_msg_id is not None else None
-        if new_msg_id is None:
-            continue
-        await add_conversation_log(
-            new_cid,
-            log["turn_index"],
-            log.get("tool_calls") or [],
-            log.get("active_moods_after") or [],
-            log.get("injection_block") or "",
-            log.get("agent_latency_ms") or 0,
-            message_id=new_msg_id,
-            reasoning_director=log.get("reasoning_director") or "",
-            reasoning_writer=log.get("reasoning_writer") or "",
-            reasoning_editor=log.get("reasoning_editor") or "",
-            feedback=log.get("feedback") or {},
-            injection_without_moods=log.get("injection_block_without_moods"),
-            latency_breakdown=log.get("latency_breakdown") or [],
-        )
 
     return await get_conversation(new_cid)

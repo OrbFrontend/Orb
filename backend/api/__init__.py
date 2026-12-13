@@ -27,7 +27,7 @@ from .deps import FRONTEND_DIR
 from .errors import register_error_handlers
 from .request_guard import RequestGuardMiddleware
 from .routes import ROUTERS
-from .routes.storage import VACUUM_FREE_BYTES, free_bytes
+from .routes.storage import compact_on_startup
 
 logger = logging.getLogger(__name__)
 
@@ -45,22 +45,11 @@ async def _warm_detector() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    migrated = await init_db()
-    db_path = current_db_path()
-    # Reclaim pages from rebuild migrations or accumulated deletions. Gate VACUUM
-    # to avoid rewriting on ordinary boots; before yield, no request holds a connection.
-    if migrated or free_bytes(db_path) > VACUUM_FREE_BYTES:
-        vac = sqlite3.connect(db_path, isolation_level=None)
-        try:
-            vac.execute("VACUUM")
-        finally:
-            vac.close()
-    # Schema safety check for the preset/backup engine. Non-fatal at startup: it guards backup integrity, not normal queries, so
-    # a developer schema change that left the live schema uncovered or unlike a fresh install must warn loudly (naming the
-    # constant/migration to fix) rather than block boot. The preset ops themselves still call assert_schema_safe and fail hard
-    # on the same problems.
-    conn = sqlite3.connect(db_path)
+    await init_db()
+    conn = sqlite3.connect(current_db_path(), isolation_level=None)
     try:
+        compact_on_startup(conn)
+        # Schema safety problems warn at startup. The preset operations themselves call assert_schema_safe and fail hard.
         problems = preset_schema_safety_problems(conn)
     finally:
         conn.close()

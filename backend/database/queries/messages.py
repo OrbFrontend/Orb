@@ -1,15 +1,16 @@
 from __future__ import annotations
 
 import json
+import logging
 import sqlite3
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal, Protocol, cast
 
 import aiosqlite
 
 from ...core.domain_types import MessageRole
-from ..connection import check_expected, get_db, get_workflow_slot, select_rows, set_workflow_slot
+from ..connection import check_expected, get_db, get_workflow_slot, immediate_tx, read_db, select_rows, set_workflow_slot
 from ..models import (
     ImageAttachmentRef,
     MessageListing,
@@ -18,12 +19,14 @@ from ..models import (
     UserAttachmentRow,
     WorkflowAttachmentRowBase,
 )
-from .conversations import get_conversation
 from .director_state import update_director_state
 from .fragment_state import insert_state_events
 from .reply_prompts import drop_reply_prompt_outdated_by
-from .workflow_attachments import EVICTED_MARKER
+from .stats import add_generated_chars
+from .workflow_attachments import EVICTED_SQL, RECENT_ACCESSES
 from .worlds import mark_changesets_stale_on
+
+logger = logging.getLogger(__name__)
 
 
 class _WorkflowAttachmentPersister(Protocol):
@@ -72,15 +75,15 @@ def _levels_deepest_first(pairs: Sequence[tuple[int, int]]) -> list[list[int]]:
 
 async def get_path_to_leaf(cid: str, leaf_id: int) -> list[MessageWithAttachments]:
     """Walk parent_id chain from leaf to root, return ordered root->leaf."""
-    async with get_db() as db:
+    async with read_db() as db:
         return await _path_to_leaf(db, cid, leaf_id)
 
 
-async def _path_to_leaf(db: aiosqlite.Connection, cid: str, leaf_id: int) -> list[MessageWithAttachments]:
+async def _path_to_leaf(db: aiosqlite.Connection, cid: str, leaf_id: int, limit: int = -1) -> list[MessageWithAttachments]:
     # One recursive walk rather than one round trip per message: a long chat's active path is thousands of rows deep and
     # every read of it paid for that chain. The recursive step stops on a parent that is missing or in another conversation,
-    # which is where the old loop broke. ``depth`` counts up from the leaf, so ordering by it descending yields root->leaf
-    # without a reverse.
+    # which is where the old loop broke. Sort the fetched row references by depth in Python. An ORDER BY on m.* can
+    # otherwise spill the entire chat, including drafts and decision records, to SQLite's temporary files.
     rows = await db.execute_fetchall(
         f"""
                 WITH RECURSIVE ancestors(depth, id, parent_id) AS (
@@ -89,17 +92,18 @@ async def _path_to_leaf(db: aiosqlite.Connection, cid: str, leaf_id: int) -> lis
                     SELECT a.depth + 1, m.id, m.parent_id FROM messages m
                     JOIN ancestors a ON m.id = a.parent_id
                     WHERE {_SAME_CONVERSATION}
+                    LIMIT ?
                 )
-                SELECT m.* FROM ancestors a
+                SELECT m.*, a.depth FROM ancestors a
                 JOIN messages m ON m.id = a.id
-                ORDER BY a.depth DESC
                 """,
-        (leaf_id, cid, cid),
+        (leaf_id, cid, cid, limit),
     )
     path: list[MessageWithAttachments] = []
-    for row in rows:
+    for row in sorted(rows, key=lambda r: r["depth"], reverse=True):
         # Decode message snapshots before labeling the dict a MessageWithAttachments, whose fields are typed as dicts.
         msg = dict(row)
+        del msg["depth"]
         raw_fc = msg.get("fragment_cooldowns")
         msg["fragment_cooldowns"] = json.loads(raw_fc) if raw_fc else {}
         msg["decision_cooldowns"] = _decoded_json_object(msg.get("decision_cooldowns"))
@@ -131,10 +135,10 @@ def decision_evaluations_of(message: Mapping[str, Any] | None) -> dict:
 
 
 _USER_ATTACHMENT_COLUMNS = "id, message_id, mime_type, data_b64, filename, size, created_at"
-_WORKFLOW_ATTACHMENT_COLUMNS = (
-    "id, message_id, mime_type, data_b64, filename, created_at, "
+_WORKFLOW_ATTACHMENT_META = (
+    "id, message_id, mime_type, filename, created_at, "
     "workflow_id, parent_attachment_id, annotation, seed, generation_metadata, "
-    "consumption_metadata, active_sibling_id, recent_accesses"
+    f"consumption_metadata, active_sibling_id, {RECENT_ACCESSES}"
 )
 
 # The listing's projections: every column but the bytes. A chat's attachments are megabytes of base64 -- a 289-message chat with
@@ -142,45 +146,39 @@ _WORKFLOW_ATTACHMENT_COLUMNS = (
 # open took. Whether a workflow row is evicted is the only fact about its bytes the client needs up front; the comparison runs
 # inside SQLite, so the bytes never become Python strings.
 _USER_ATTACHMENT_SUMMARY_COLUMNS = "id, message_id, mime_type, filename, size, created_at"
-assert "'" not in EVICTED_MARKER  # interpolated as a SQL literal below
-# A plain ``data_b64 = marker`` still loads every clip's bytes to compare them. octet_length (SQLite 3.43+) reads only the
-# stored size, so the CASE compares just the rows whose size matches the marker: 10 ms -> 2 ms on a 160-clip chat.
-_EVICTED_SQL = (
-    f"CASE WHEN octet_length(data_b64) = {len(EVICTED_MARKER.encode())} THEN data_b64 = '{EVICTED_MARKER}' ELSE 0 END"
-    if sqlite3.sqlite_version_info >= (3, 43, 0)
-    else f"data_b64 = '{EVICTED_MARKER}'"
-)
 # generation_metadata (a TTS clip's voice conditioning runs to kilobytes of speaker tokens) and recent_accesses are read only
 # by the server, so the listing leaves them out too: they were ~85% of a spoken chat's listing.
 _WORKFLOW_ATTACHMENT_SUMMARY_COLUMNS = (
     "id, message_id, mime_type, filename, created_at, "
     "workflow_id, parent_attachment_id, annotation, seed, "
-    f"consumption_metadata, active_sibling_id, {_EVICTED_SQL} AS evicted"
+    f"consumption_metadata, active_sibling_id, {EVICTED_SQL} AS evicted"
 )
 
 
 async def _child_rows_by_message(
-    messages: Sequence[MessageRow], *, table: str, columns: str, db: aiosqlite.Connection | None = None
+    messages: Sequence[MessageRow], *, table: str, columns: str, db: aiosqlite.Connection
 ) -> dict[int, list]:
-    """Fetch per-message child rows from *table* grouped by ``message_id``, on *db* when given.
+    """Fetch per-message child rows from *table* in message index order.
 
     Every message id gets an entry (empty list when it has no children), so callers can assign unconditionally.
     """
-    ids = [m["id"] for m in messages]
-    placeholders = ",".join("?" * len(ids))
-    sql = f"SELECT {columns} FROM {table} WHERE message_id IN ({placeholders}) ORDER BY id"  # nosec B608 -- table/columns are module literals; values parameterised
-    rows = await db.execute_fetchall(sql, ids) if db is not None else await select_rows(sql, ids)
     by_msg: dict[int, list] = {m["id"]: [] for m in messages}
-    for r in rows:
-        by_msg[r["message_id"]].append(dict(r))
+    for ids in _chunked(list(by_msg), _SQL_PARAM_CHUNK):
+        placeholders = ",".join("?" * len(ids))
+        sql = f"SELECT {columns} FROM {table} WHERE message_id IN ({placeholders}) ORDER BY message_id, id"  # nosec B608 -- module literals, ids parameterised
+        for row in await db.execute_fetchall(sql, ids):
+            by_msg[row["message_id"]].append(dict(row))
     return by_msg
 
 
-async def _attach_attachments(messages: list[MessageWithAttachments]) -> None:
+async def _attach_attachments(
+    db: aiosqlite.Connection, messages: list[MessageWithAttachments], *, workflow_bytes: bool
+) -> None:
     if not messages:
         return
-    user_by_msg = await _child_rows_by_message(messages, table="user_attachments", columns=_USER_ATTACHMENT_COLUMNS)
-    wf_by_msg = await _child_rows_by_message(messages, table="workflow_attachments", columns=_WORKFLOW_ATTACHMENT_COLUMNS)
+    user_by_msg = await _child_rows_by_message(messages, table="user_attachments", columns=_USER_ATTACHMENT_COLUMNS, db=db)
+    columns = _WORKFLOW_ATTACHMENT_META + (", data_b64" if workflow_bytes else "")
+    wf_by_msg = await _child_rows_by_message(messages, table="workflow_attachments", columns=columns, db=db)
     for m in messages:
         m["user_attachments"] = user_by_msg[m["id"]]
         m["workflow_attachments"] = wf_by_msg[m["id"]]
@@ -192,13 +190,21 @@ async def get_active_path(cid: str) -> list[MessageWithAttachments]:
     For readers that only need the messages themselves -- counting, scanning
     content, mapping ids -- and would otherwise load every attachment's bytes.
     """
-    conv = await get_conversation(cid)
-    if not conv:
+    async with read_db() as db:
+        return await _active_path(db, cid)
+
+
+async def _active_path(db: aiosqlite.Connection, cid: str, limit: int = -1) -> list[MessageWithAttachments]:
+    rows = list(await db.execute_fetchall("SELECT active_leaf_id FROM conversations WHERE id = ?", (cid,)))
+    return await _path_to_leaf(db, cid, rows[0][0], limit) if rows and rows[0][0] else []
+
+
+async def get_recent_messages(cid: str, limit: int) -> list[MessageWithAttachments]:
+    """Walk only the requested suffix of the active branch, including the leaf."""
+    if limit <= 0:
         return []
-    leaf_id = conv.get("active_leaf_id")
-    if not leaf_id:
-        return []
-    return await get_path_to_leaf(cid, leaf_id)
+    async with read_db() as db:
+        return await _active_path(db, cid, limit)
 
 
 async def get_active_path_turns(cid: str) -> dict[int, int]:
@@ -224,27 +230,28 @@ async def get_active_path_turns(cid: str) -> dict[int, int]:
     return {int(r["id"]): r["turn_index"] for r in rows}
 
 
-async def get_messages(cid: str) -> list[MessageWithAttachments]:
-    """Get active path messages (root->leaf) for LLM prompt construction."""
-    messages = await get_active_path(cid)
-    await _attach_attachments(messages)
-    return messages
+async def get_messages(cid: str, *, workflow_bytes: bool = True) -> list[MessageWithAttachments]:
+    """Load history with user uploads. Prompt-only readers can omit workflow payloads while retaining annotations."""
+    async with read_db() as db:
+        messages = await _active_path(db, cid)
+        await _attach_attachments(db, messages, workflow_bytes=workflow_bytes)
+        return messages
 
 
-async def get_messages_before(cid: str, message_id: int) -> list[MessageWithAttachments]:
+async def get_messages_before(cid: str, message_id: int, *, workflow_bytes: bool = True) -> list[MessageWithAttachments]:
     """Return root-to-leaf messages before message_id, with both attachment kinds loaded.
 
     Missing, foreign-conversation and root anchors return [].
     """
-    rows = await select_rows("SELECT parent_id FROM messages WHERE id = ? AND conversation_id = ?", (message_id, cid))
-    if not rows:
-        return []
-    parent_id = rows[0]["parent_id"]
-    if parent_id is None:
-        return []
-    messages = await get_path_to_leaf(cid, parent_id)
-    await _attach_attachments(messages)
-    return messages
+    async with read_db() as db:
+        rows = list(
+            await db.execute_fetchall("SELECT parent_id FROM messages WHERE id = ? AND conversation_id = ?", (message_id, cid))
+        )
+        if not rows or rows[0]["parent_id"] is None:
+            return []
+        messages = await _path_to_leaf(db, cid, rows[0]["parent_id"])
+        await _attach_attachments(db, messages, workflow_bytes=workflow_bytes)
+        return messages
 
 
 async def get_messages_with_branch_info(cid: str) -> list[MessageListing]:
@@ -254,13 +261,8 @@ async def get_messages_with_branch_info(cid: str) -> list[MessageListing]:
     client fetches each attachment's bytes from its content route.
     """
     # Every read shares one connection: this listing opens a chat, and each separate connection cost ~1 ms of setup.
-    async with get_db() as db:
-        async with db.execute("SELECT active_leaf_id FROM conversations WHERE id = ?", (cid,)) as cur:
-            leaf = await cur.fetchone()
-        leaf_id = leaf["active_leaf_id"] if leaf else None
-        if not leaf_id:
-            return []
-        path = await _path_to_leaf(db, cid, leaf_id)
+    async with read_db() as db:
+        path = await _active_path(db, cid)
         if not path:
             return []
         user_by_msg = await _child_rows_by_message(
@@ -307,17 +309,83 @@ async def get_messages_with_branch_info(cid: str) -> list[MessageListing]:
     return messages
 
 
-def user_attachment_payloads(msg: Mapping[str, Any]) -> list[dict] | None:
-    """Convert loaded user uploads for add_message during forks; omit regenerable
-    workflow attachments. Return None when no uploads exist.
+_INSERT_MESSAGE = """
+    INSERT INTO messages (conversation_id, role, content, writer_draft, turn_index, parent_id,
+                          fragment_cooldowns, created_at, speaker_member_id, exchange_id, persona_id,
+                          persona_name, decision_evaluations, decision_cooldowns)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+"""
+
+
+async def copy_message_path(
+    source_cid: str,
+    target_cid: str,
+    messages: Sequence[MessageRow],
+    member_map: Mapping[str, str],
+    remap_decisions: Callable[[Mapping[str, Any], Mapping[int, int]], dict],
+    *,
+    summary_id: int | None = None,
+) -> dict[int, int]:
+    """Copy a checkpoint or a compressed tail in one transaction, advancing the leaf only once.
+
+    Insert in path order so earlier anchors are already mapped when the caller remaps a decision.
+    A summary starts a new story with no valid anchors, cooldown history or inspector logs.
     """
-    atts = msg.get("user_attachments") or []
-    if not atts:
-        return None
-    return [
-        {"mime_type": a.get("mime_type"), "data_b64": a.get("data_b64"), "filename": a.get("filename"), "size": a.get("size")}
-        for a in atts
-    ]
+    if not messages:
+        return {}
+    id_map: dict[int, int] = {}
+    parent_id = summary_id
+    async with immediate_tx() as db:
+        now = datetime.now(UTC).isoformat()
+        for index, msg in enumerate(messages, 1):
+            speaker = msg.get("speaker_member_id")
+            decisions = remap_decisions(decision_evaluations_of(msg), id_map if summary_id is None else {})
+            cur = await db.execute(
+                _INSERT_MESSAGE,
+                (
+                    target_cid,
+                    msg["role"],
+                    msg["content"],
+                    msg.get("writer_draft"),
+                    msg["turn_index"] if summary_id is None else index,
+                    parent_id,
+                    json.dumps(msg.get("fragment_cooldowns") or {}) if summary_id is None else "{}",
+                    now,
+                    member_map.get(speaker) if speaker else None,
+                    msg.get("exchange_id"),
+                    msg.get("persona_id"),
+                    msg.get("persona_name"),
+                    json.dumps(decisions, ensure_ascii=False),
+                    json.dumps(msg.get("decision_cooldowns") or {}),
+                ),
+            )
+            parent_id = cur.lastrowid
+            assert parent_id is not None
+            id_map[msg["id"]] = parent_id
+
+        # Copy only the uploads and logs belonging to these messages. Neither
+        # the original workflow media nor the upload bytes pass through Python.
+        await db.executemany(
+            """INSERT INTO user_attachments (message_id, mime_type, data_b64, filename, size, created_at)
+               SELECT ?, mime_type, data_b64, filename, size, ? FROM user_attachments WHERE message_id = ? ORDER BY id""",
+            [(new, now, old) for old, new in id_map.items()],
+        )
+        if summary_id is None:
+            await db.executemany(
+                """INSERT INTO conversation_logs (
+                       conversation_id, turn_index, tool_calls, active_moods_after, injection_block,
+                       injection_block_without_moods, agent_latency_ms, created_at, message_id,
+                       reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown)
+                   SELECT ?, turn_index, tool_calls, active_moods_after, injection_block,
+                          injection_block_without_moods, agent_latency_ms, ?, ?,
+                          reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown
+                   FROM conversation_logs WHERE message_id = ? AND conversation_id = ? ORDER BY id""",
+                [(target_cid, now, new, old, source_cid) for old, new in id_map.items()],
+            )
+        await db.execute(
+            "UPDATE conversations SET updated_at = ?, active_leaf_id = ? WHERE id = ?", (now, parent_id, target_cid)
+        )
+    return id_map
 
 
 async def add_message(
@@ -339,6 +407,7 @@ async def add_message(
     advance_leaf: bool = False,
     active_moods: list | None = None,
     macro_choices: dict | None = None,
+    count_generated: bool = False,
 ) -> tuple[int, list[dict]]:
     """Insert a message and return its id and rejected attachments.
 
@@ -366,7 +435,7 @@ async def add_message(
         now = datetime.now(UTC).isoformat()
         try:
             cur = await db.execute(
-                "INSERT INTO messages (conversation_id, role, content, writer_draft, turn_index, parent_id, fragment_cooldowns, created_at, speaker_member_id, exchange_id, persona_id, persona_name, decision_evaluations, decision_cooldowns) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                _INSERT_MESSAGE,
                 (
                     cid,
                     role,
@@ -406,6 +475,15 @@ async def add_message(
         await insert_state_events(db, cid, message_id, state_events or (), now)
         if active_moods is not None:
             await update_director_state(cid, active_moods, macro_choices=macro_choices, db=db)
+        if count_generated:
+            # Count after the INSERT, in the same transaction, so two first replies
+            # cannot both land before the lifetime counter is seeded.
+            try:
+                await add_generated_chars(len(content), db=db)
+            except sqlite3.Error:
+                if not db.in_transaction:
+                    raise
+                logger.exception("Failed to update generated-chars counter")
         if advance_leaf:
             await db.execute("UPDATE conversations SET updated_at = ?, active_leaf_id = ? WHERE id = ?", (now, message_id, cid))
         else:
@@ -487,7 +565,7 @@ async def get_workflow_attachments_for_message(message_id: int) -> list[Workflow
     rows = await select_rows(
         "SELECT id, mime_type, data_b64, filename, created_at, "
         "workflow_id, parent_attachment_id, annotation, seed, generation_metadata, "
-        "consumption_metadata, active_sibling_id, recent_accesses "
+        f"consumption_metadata, active_sibling_id, {RECENT_ACCESSES} "
         "FROM workflow_attachments WHERE message_id = ? ORDER BY id",
         (message_id,),
     )

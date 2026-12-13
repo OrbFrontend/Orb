@@ -19,7 +19,7 @@ from fastapi import Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from starlette.types import Receive, Scope, Send
 
-from ..database import get_conversation, get_lorebook_entry, get_workflow_attachment_by_id, get_world, get_world_changeset
+from ..database import get_conversation, get_lorebook_entry, get_workflow_attachment_meta, get_world, get_world_changeset
 from ..database.models import ConversationRow
 from ..features.cards import ProfileDraftUnavailable
 from ..inference import AbortToken
@@ -179,12 +179,12 @@ async def stop_workflow_jobs(
 async def locked_attachment_group(aid: int, expected_message_id: int) -> AsyncIterator[tuple[Mapping[str, Any], int]]:
     """Hold the attachment group lock for aid."""
     while True:
-        before = await get_workflow_attachment_by_id(aid)
+        before = await get_workflow_attachment_meta(aid)
         if before is None or before["message_id"] != expected_message_id:
             raise HTTPException(status_code=404, detail="Attachment not found on this message")
         candidate_root = before["parent_attachment_id"] or before["id"]
         async with _workflow_root_lock(candidate_root):
-            current = await get_workflow_attachment_by_id(aid)
+            current = await get_workflow_attachment_meta(aid)
             if current is None or current["message_id"] != expected_message_id:
                 raise HTTPException(status_code=404, detail="Attachment not found on this message")
             current_root = current["parent_attachment_id"] or current["id"]

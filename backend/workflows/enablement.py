@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from ..core.settings import Settings
+from .contracts import HookType
 from .registry import list_workflows
 
 
@@ -19,6 +20,16 @@ def effective_workflow_enabled(workflow_id: str, settings: Settings) -> bool:
     local_map = raw if isinstance(raw, dict) else {}
     local_on = bool(local_map.get(workflow_id, True))
     return global_on and local_on
+
+
+def pipeline_needs_history_bytes(settings: Settings) -> bool:
+    """Only enabled subscribers to turn hooks can consume prior artifact bytes."""
+    return any(
+        w.needs_history_bytes
+        and effective_workflow_enabled(w.id, settings)
+        and any(s.hook_type in (HookType.PRE_PIPELINE, HookType.POST_PIPELINE) for s in w.subscriptions)
+        for w in list_workflows()
+    )
 
 
 def disabled_workflow_tool_names(settings: Settings) -> set[str]:

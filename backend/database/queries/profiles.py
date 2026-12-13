@@ -15,7 +15,7 @@ import aiosqlite
 from ...core import DECISION_COLUMNS, STATE_COLUMNS, workflow_config_lock
 from ...core.domain_types import EndpointKind
 from ...core.prompt_layout import DEFAULT_LAYOUT_ID, LayoutBlock, default_layout
-from ..connection import build_set_clause, get_db, immediate_tx, select_rows
+from ..connection import build_set_clause, immediate_tx, read_db, select_rows
 from ..models import LaneRef, PersonaRef, ProfileConfig, ProfileRow, ProfileState
 from ..seeds import SEED_INTERACTIVE_FRAGMENTS, SEED_MAIN_PROMPT, SEED_MOOD_FRAGMENTS, SEED_PHRASE_BANK
 from .active_profile import PROFILE_ORDER, active_profile_id
@@ -131,7 +131,7 @@ async def list_profiles() -> list[ProfileRow]:
 
 
 async def get_profile(profile_id: str) -> ProfileRow | None:
-    async with get_db() as db:
+    async with read_db() as db:
         return await _profile_on(db, profile_id)
 
 

@@ -643,9 +643,7 @@ function onEditorInput() {
 function startFlushInterval() {
   stopFlushInterval();
   flushInterval = setInterval(() => {
-    if (!S.activeDocId) return;
-    S.docDirty = true;
-    flushSave();
+    if (S.activeDocId && S.docDirty) flushSave();
   }, STREAM_FLUSH_MS);
 }
 function stopFlushInterval() {
@@ -734,6 +732,7 @@ async function generate(record, did, assisted, probs) {
       if (event === "token") {
         const delta = unescapeSSE(data);
         anchorTextNode.appendData(delta);
+        if (delta) S.docDirty = true;
         addDelta(delta);
         updateTokenCount();
         scrollAnchorIntoView();

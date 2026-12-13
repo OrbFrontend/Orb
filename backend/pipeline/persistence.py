@@ -133,6 +133,7 @@ async def _persist_result(
             # on-demand rewrite starts from the same source as the in-turn pass.
             writer_draft=res.writer_draft or resp_text,
             advance_leaf=True,
+            count_generated=True,
             active_moods=res.active_moods,
             macro_choices=res.macro_choices,
         )
@@ -148,11 +149,6 @@ async def _persist_result(
                     asst_id,
                 )
         await _save_reply_prompt(conversation_id, asst_id, res, settings)
-        # Counter seed scans existing rows, so this must run after add_message.
-        try:
-            await db.add_generated_chars(len(resp_text))
-        except Exception:
-            logger.exception("Failed to update generated-chars counter; row already committed")
         return asst_id, rejected
     logger.info("Skipping assistant message persistence: resp_text is empty (reasoning‑only output)")
     if res.state_events:

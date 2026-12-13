@@ -29,6 +29,7 @@ def normalize_config(raw: Mapping[str, Any] | None) -> dict:
 # The post hook runs the local rewrite model, which sits below the toolkit, so
 # the host adapter ``backend/workflows/prose_rewriter_host.py`` binds it.
 WORKFLOW = Workflow(
+    needs_history_bytes=False,
     id=WORKFLOW_ID,
     display_name="Prose Rewriter",
     config_schema=CONFIG_SCHEMA,

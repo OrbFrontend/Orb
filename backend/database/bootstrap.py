@@ -18,7 +18,7 @@ async def init_db() -> int:
     """Initialize or upgrade the database, then seed it.
 
     Without application schema, install schema, seeds and migration baseline atomically. Existing databases migrate before
-    schema indexes can reference new columns. Return the migration count for startup page reclamation.
+    schema indexes can reference new columns. Return the number of migrations applied.
     """
     async with get_db() as db:
         existing = await db.execute_fetchall("SELECT 1 FROM sqlite_master WHERE name NOT GLOB 'sqlite_*' LIMIT 1")

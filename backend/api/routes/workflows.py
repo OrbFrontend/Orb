@@ -354,7 +354,8 @@ async def _regenerate(
     anchor = await get_message_by_id(mid)
     if anchor is None or anchor["conversation_id"] != cid:
         raise HTTPException(status_code=404, detail="Message not found in conversation")
-    msgs = await get_messages_before(cid, mid)
+    workflow = get_workflow(sub.workflow_id)
+    msgs = await get_messages_before(cid, mid, workflow_bytes=workflow is None or workflow.needs_history_bytes)
     last_user = next((m["content"] for m in reversed(msgs) if m["role"] == "user"), "")
     client = client_from_settings(settings_snapshot)
     agent_client, agent_model_name = agent_lane_from_settings(settings_snapshot, writer_client=client)
@@ -516,7 +517,7 @@ async def api_reroll_gen_attachment(
     Persist the new seed for rehydration. Optional params overrides are passed
     to the hook; store its amended params for future rerolls.
     """
-    att = await get_workflow_attachment_by_id(aid)
+    att = await get_workflow_attachment_meta(aid)
     if att is None or att["message_id"] != mid:
         raise HTTPException(status_code=404, detail="Attachment not found on this message")
     anchor = await get_message_by_id(mid)
@@ -602,7 +603,7 @@ async def api_workflow_attachment_in_flight(
 
     Resolve any member id to its canonical root so dropped requests can be polled.
     """
-    att = await get_workflow_attachment_by_id(aid)
+    att = await get_workflow_attachment_meta(aid)
     if att is None or att["message_id"] != mid:
         raise HTTPException(status_code=404, detail="Attachment not found on this message")
     anchor = await get_message_by_id(mid)

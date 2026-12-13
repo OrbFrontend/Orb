@@ -45,6 +45,10 @@ async def test_valid_id_recorded(client, db):
     cid, mid, aid = await _seed_attachment(client)
     # Reset counter so the prepended value is deterministic.
     await db.execute("UPDATE settings SET attachment_access_counter = 100 WHERE id = 1")
+    await db.execute(
+        """CREATE TRIGGER no_media_writes BEFORE UPDATE ON workflow_attachments
+           BEGIN SELECT RAISE(ABORT, 'Playback must not rewrite the media row'); END"""
+    )
     await db.commit()
 
     resp = await client.post_json(f"/api/conversations/{cid}/workflow-attachments/access", json={"ids": [aid]})
@@ -107,7 +111,8 @@ async def test_ordering_preserved_in_counter_assignment(client, db):
     await client.post(f"/api/conversations/{cid}/workflow-attachments/access", json={"ids": ids})
     rows = list(
         await db.execute_fetchall(
-            "SELECT id, recent_accesses FROM workflow_attachments WHERE id IN (?, ?, ?) ORDER BY id", tuple(ids)
+            "SELECT attachment_id AS id, recent_accesses FROM workflow_attachment_access WHERE attachment_id IN (?, ?, ?) ORDER BY id",
+            tuple(ids),
         )
     )
     parsed = {r["id"]: json.loads(r["recent_accesses"])[0] for r in rows}

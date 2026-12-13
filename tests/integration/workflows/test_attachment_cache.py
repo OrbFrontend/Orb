@@ -94,7 +94,10 @@ async def test_record_access_assigns_counters_in_input_order(client, db):
 
     await record_access(ids)
 
-    rows = await db.all("SELECT id, recent_accesses FROM workflow_attachments WHERE id IN (?, ?, ?) ORDER BY id", tuple(ids))
+    rows = await db.all(
+        "SELECT attachment_id AS id, recent_accesses FROM workflow_attachment_access WHERE attachment_id IN (?, ?, ?) ORDER BY id",
+        tuple(ids),
+    )
     assert [json.loads(r["recent_accesses"]) for r in rows] == [[101], [102], [103]]
     assert await _counter(db) == 103
 

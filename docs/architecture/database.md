@@ -2,8 +2,11 @@
 
 `backend/database/bootstrap.py:init_db` owns the database startup decision. The
 API lifespan calls it before database maintenance and before opening the WAL
-anchor. It returns the number of migrations applied, which startup uses to
-reclaim pages left behind by table rebuilds.
+anchor. Startup only runs `VACUUM` when more than 32 MiB and at least 20% of
+the database pages are free. This applies after upgrades too. If SQLite is
+busy or runs out of space during compaction, Orb defers it to a later startup.
+SQLite reuses free pages for later writes. In Settings → Data Hygiene, running
+Clean Up with both categories unchecked compacts at any size and keeps all content.
 
 A database with no non-internal SQLite schema objects is fresh. This includes a
 missing file, a zero-byte file, and an empty SQLite database that already has a
@@ -76,8 +79,9 @@ pipeline call those functions rather than opening a connection themselves.
 
 | Helper | Use it for |
 |---|---|
-| `select_rows(sql, params)` | A single read. The connection closes before the query decodes the rows. |
-| `get_db()` | Several statements that need one connection, such as a read loop or a write that calls `commit()` itself. |
+| `select_rows(sql, params)` | A single read. Returns the connection before the query decodes the rows. |
+| `read_db()` | Several reads on one connection. Finish all cursors inside the block. While the WAL anchor is open, Orb keeps up to three idle query-only connections with an 8 MiB page cache target each. |
+| `get_db()` | A new connection for a write that calls `commit()` itself or for connection-specific setup. |
 | `immediate_tx()` | Read-modify-write. It holds `BEGIN IMMEDIATE` for the whole block, commits on success, and rolls back on any exception, including cancellation. |
 
 Decode JSON columns in the query function and return the row `TypedDict` from

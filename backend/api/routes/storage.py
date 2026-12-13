@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import sqlite3
 from datetime import UTC, datetime, timedelta
@@ -15,11 +16,33 @@ from ...workflows.attachment_cache import aged_artifact_size, evict_older_than
 from ..schemas import CleanupRequest
 
 router = APIRouter()
+logger = logging.getLogger(__name__)
 
-# Reclaiming dead pages means rewriting the whole database file, so it is only worth doing once enough of them have piled up. An
-# absolute floor rather than a ratio: dead space only matters in absolute terms, and a ratio both spares a 10 GB db carrying 30
-# MB of free pages (right) and spares a 194 MB db carrying 46 MB at 23.4% (wrong -- that is the case this feature exists for).
-VACUUM_FREE_BYTES = 32 * 1024 * 1024
+
+def needs_startup_vacuum(free: int, total: int) -> bool:
+    """Only rewrite the file automatically if at most four bytes remain per byte reclaimed."""
+    return free > 32 * 1024 * 1024 and free * 5 >= total
+
+
+def _database_page_usage(conn: sqlite3.Connection) -> tuple[int, int]:
+    """Free and total bytes including pages in the WAL that have yet to be checkpointed."""
+    size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+    free = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
+    total = int(conn.execute("PRAGMA page_count").fetchone()[0])
+    return free * size, total * size
+
+
+def compact_on_startup(conn: sqlite3.Connection) -> None:
+    """A busy writer or insufficient temporary space can defer optional compaction."""
+    try:
+        if needs_startup_vacuum(*_database_page_usage(conn)):
+            conn.execute("VACUUM")
+    except sqlite3.OperationalError as exc:
+        # Extended SQLite codes keep the primary result in the low byte.
+        code = getattr(exc, "sqlite_errorcode", 0) & 0xFF
+        if code not in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED, sqlite3.SQLITE_FULL):
+            raise
+        logger.warning("Skipped automatic storage cleanup: %s", exc)
 
 
 def _db_bytes() -> int:
@@ -35,17 +58,15 @@ def _cutoff(days: int) -> str | None:
 
 
 def free_bytes(db_path: str | None = None) -> int:
-    """Return free bytes for the storage volume."""
+    """Bytes on the database freelist, available for reuse by SQLite."""
     db_path = current_db_path() if db_path is None else db_path
     if not os.path.exists(db_path):
         return 0
     conn = sqlite3.connect(db_path)
     try:
-        pages = int(conn.execute("PRAGMA freelist_count").fetchone()[0])
-        size = int(conn.execute("PRAGMA page_size").fetchone()[0])
+        return _database_page_usage(conn)[0]
     finally:
         conn.close()
-    return pages * size
 
 
 def vacuum_sync(db_path: str | None = None) -> bool:
@@ -81,9 +102,7 @@ async def api_storage(days: int = 0):
 
 @router.post("/api/storage/cleanup")
 async def api_storage_cleanup(data: CleanupRequest):
-    """Evict artifacts and/or wipe Agent logs older than the cutoff, then
-    compact. Serialized against the preset/snapshot machinery, which also
-    rewrites the whole file."""
+    """Compact on request at any size. Only remove media or logs when explicitly selected."""
     cutoff = _cutoff(data.days)
     artifacts_evicted = bytes_freed = logs_wiped = 0
     async with maintenance_lock():
@@ -98,7 +117,7 @@ async def api_storage_cleanup(data: CleanupRequest):
         "artifacts_evicted": artifacts_evicted,
         "logs_wiped": logs_wiped,
         # What the user actually got back on disk. Falls back to the eviction's own byte count when the VACUUM lost its race,
-        # since the pages are freed either way -- just not returned to the OS until the next boot.
+        # since those pages are available to SQLite even when the file could not shrink.
         "bytes_reclaimed": max(before - after, 0) if compacted else bytes_freed,
         "compacted": compacted,
     }

@@ -8,7 +8,7 @@ import base64
 import json
 
 from backend.database import get_workflow_attachments_for_message, insert_workflow_attachment_row
-from backend.workflows.attachment_cache import EVICTED_MARKER, evict, set_active_sibling
+from backend.workflows.attachment_cache import EVICTED_MARKER, evict, record_access, set_active_sibling
 
 from ._fixtures import (
     attachment_action,
@@ -70,9 +70,10 @@ async def test_rehydrate_resets_recent_accesses_to_single_fresh_counter(client, 
     await db.execute("UPDATE workflow_attachments SET recent_accesses = ? WHERE id = ?", (json.dumps([3, 2, 1]), aid))
     await db.execute("UPDATE settings SET attachment_access_counter = 100 WHERE id = 1")
     await db.commit()
+    await record_access([aid])
     await evict(aid)
     assert (await _rehydrate(client, (cid, mid, aid))).status_code == 200
-    row = await db.one("SELECT recent_accesses FROM workflow_attachments WHERE id = ?", (aid,))
+    row = await must_get_workflow_attachment(aid)
     parsed = json.loads(row["recent_accesses"])
     assert len(parsed) == 1, "rehydrate must reset stale history, not prepend"
     assert parsed[0] > 3, "fresh counter must dominate stale entries to match birth-as-access"

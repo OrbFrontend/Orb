@@ -13,6 +13,7 @@ from ..core import Macros, StateView, card_description, card_personality, resolv
 from ..inference import AbortToken, CachedBase, DecisionCancelled, KVCacheTracker, TextCallRecord
 from ..inference.gpu_swap import turn_hold
 from ..prompting import continue_context_mode, prefix_cache_shape, prefix_is_speaker_scoped, render_state_body
+from ..workflows.enablement import pipeline_needs_history_bytes
 from .cast import choose_speakers
 from .config import resolve_pipeline_config
 from .context import PipelineContext, TurnSetup, build_turn_prefix, enabled_moods, load_pipeline_context, prepare_turn
@@ -758,7 +759,7 @@ async def handle_turn(
         nonlocal user_message
         user_message = resolve_inline(user_message)
 
-        messages = await db.get_messages(conversation_id)
+        messages = await db.get_messages(conversation_id, workflow_bytes=pipeline_needs_history_bytes(ctx.settings))
 
         # Branch-aware state, unlike conversation_logs: folded from the active path.
         ctx.director["fragment_cooldowns"] = cooldown.branch_baseline(messages)
@@ -840,7 +841,7 @@ async def handle_speak(
         if not ctx.cast.grouped:
             yield {"event": "error", "data": "Conversation is not a group"}
             return
-        messages = await db.get_messages(conversation_id)
+        messages = await db.get_messages(conversation_id, workflow_bytes=pipeline_needs_history_bytes(ctx.settings))
         await _load_fragment_state(ctx, conversation_id, messages)
         ctx.director["fragment_cooldowns"] = cooldown.branch_baseline(messages)
         ctx.director["decision_cooldowns"] = decision_cooldown_baseline(messages)

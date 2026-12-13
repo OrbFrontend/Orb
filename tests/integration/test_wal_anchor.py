@@ -200,13 +200,23 @@ async def test_transient_reads_and_writes_work_with_the_anchor_open(db_path, mon
     monkeypatch.setattr(db_connection, "DB_PATH", str(db_path))
     await db_connection.open_wal_anchor()
 
+    query = "SELECT title FROM conversations WHERE id = 'anchored'"
+    async with db_connection.read_db() as first:
+        assert not await first.execute_fetchall(query)
+        async with db_connection.read_db() as second:
+            assert first is not second
+
     async with db_connection.get_db() as db:
         await db.execute("INSERT INTO conversations (id, title, created_at) VALUES ('anchored', 'Anchored', ?)", (_TS,))
         await db.commit()
 
-    async with db_connection.get_db() as db, db.execute("SELECT title FROM conversations WHERE id = 'anchored'") as cur:
+    async with db_connection.read_db() as db, db.execute(query) as cur:
+        assert db is first
         row = await cur.fetchone()
     assert row is not None and row["title"] == "Anchored"
+    await db_connection.close_wal_anchor()
+    with pytest.raises(ValueError):
+        await first.execute_fetchall(query)
 
 
 async def test_concurrent_readers_and_a_serialized_writer(db_path, monkeypatch):
@@ -338,6 +348,15 @@ async def test_repeated_lifespans_on_different_paths_do_not_leak(tmp_path, _fres
 # -- maintenance operations -----------------------------------------------
 
 
+def test_startup_vacuum_requires_both_significant_space_and_fragmentation():
+    from backend.api.routes.storage import needs_startup_vacuum
+
+    mib = 1024 * 1024
+    assert not needs_startup_vacuum(32 * mib, 64 * mib)
+    assert not needs_startup_vacuum(64 * mib, 1024 * mib)
+    assert needs_startup_vacuum(64 * mib, 320 * mib)
+
+
 async def test_vacuum_succeeds_with_the_idle_anchor(db_path, monkeypatch):
     """``VACUUM`` fails against an open transaction or a lock that prevents
     writes. The anchor holds neither, and the storage-cleanup route must keep
@@ -375,13 +394,21 @@ async def test_full_restore_succeeds_with_the_idle_anchor(client, db_path):
 
     await client.post("/api/characters", json={"name": "Before"})
     snap = await _full_snapshot(client, "anchored")
+    # An imported file may have the current tables and migration ledger without these optional indexes.
+    with closing(sqlite3.connect(presets.library_path(snap))) as snapshot:
+        snapshot.executescript("DROP INDEX idx_messages_lineage; DROP INDEX idx_artifact_size;")
     await client.post("/api/characters", json={"name": "After"})
 
     await db_connection.open_wal_anchor()
     anchor = db_connection._wal_anchor
     assert anchor is not None
 
+    query = "SELECT name FROM character_cards ORDER BY name"
+    assert [r[0] for r in await db_connection.select_rows(query)] == ["After", "Before"]
     presets.restore_full(snap)  # must not raise: the anchor holds no lock
+    assert [r[0] for r in await db_connection.select_rows(query)] == ["Before"]
+    await db_connection.select_rows("SELECT id FROM messages INDEXED BY idx_messages_lineage LIMIT 1")
+    await db_connection.select_rows("SELECT id FROM workflow_attachments INDEXED BY idx_artifact_size LIMIT 1")
 
     async with anchor.execute("SELECT name FROM character_cards ORDER BY name") as cur:
         names = {row[0] for row in await cur.fetchall()}

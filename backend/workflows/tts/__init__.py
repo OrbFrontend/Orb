@@ -7,6 +7,7 @@ from . import hooks
 from .config import CONFIG_DEFAULTS, CONFIG_SCHEMA, normalize_config
 
 WORKFLOW = Workflow(
+    needs_history_bytes=False,
     id="tts",
     display_name="Text-to-Speech",
     produces_artifacts=True,

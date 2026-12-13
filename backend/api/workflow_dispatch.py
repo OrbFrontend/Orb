@@ -93,7 +93,8 @@ async def run_on_demand(cid: str, workflow_id: str, body: dict) -> Any:
     A ``WorkflowEventStream`` it returns is lazy: its hook prepared it under the locks, which are released by the time it is
     returned, and the caller consumes it.
     """
-    if get_workflow(workflow_id) is None:
+    workflow = get_workflow(workflow_id)
+    if workflow is None:
         raise HTTPException(status_code=404, detail=f"Workflow {workflow_id!r} is not registered")
     settings_snapshot = await get_settings()
     sub = gate_workflow_sub(
@@ -110,7 +111,7 @@ async def run_on_demand(cid: str, workflow_id: str, body: dict) -> Any:
         conv = await get_conversation(cid)
         if conv is None:
             raise HTTPException(status_code=404, detail="Conversation not found")
-        msgs = await get_messages(cid)
+        msgs = await get_messages(cid, workflow_bytes=workflow.needs_history_bytes)
         explicit_message = None
         if type(body.get("message_id")) is int:
             candidate = await get_message_by_id(body["message_id"])

@@ -165,12 +165,16 @@ async def test_budget_setting_round_trips_and_has_a_floor(client):
     resp = await client.put_checked("/api/settings", json={"attachment_cache_budget_bytes": 0}, expected_status=422)
 
 
-async def test_free_bytes_tracks_dead_pages_and_vacuum_returns_them(db, db_path):
-    """The two halves of the startup gate: free_bytes must actually see dead
-    pages (the db runs auto_vacuum=NONE, so a DELETE alone frees nothing on
-    disk), and vacuum_sync must hand them back."""
-    from backend.api.routes.storage import free_bytes, vacuum_sync
+async def test_cleanup_with_nothing_selected_reclaims_unused_space_and_keeps_content(client, db, db_path):
+    """Manual compaction also works below the automatic threshold, without opting into deletions."""
+    from backend.api.routes.storage import free_bytes
 
+    cid, mid = await _conversation(client)
+    clip = await _attachment(db, mid, created_at=OLD)
+    await db.execute(
+        "INSERT INTO conversation_logs (conversation_id, turn_index, created_at, injection_block) VALUES (?, 1, ?, 'keep')",
+        (cid, OLD),
+    )
     await db.execute("CREATE TABLE bulk (id INTEGER PRIMARY KEY, blob TEXT)")
     await db.executemany("INSERT INTO bulk (blob) VALUES (?)", [("x" * 4000,) for _ in range(500)])
     await db.commit()
@@ -179,7 +183,10 @@ async def test_free_bytes_tracks_dead_pages_and_vacuum_returns_them(db, db_path)
     await db.execute("DELETE FROM bulk")
     await db.commit()
     stranded = free_bytes(str(db_path))
-    assert stranded > 0
+    assert 0 < stranded < 32 * 1024 * 1024
 
-    assert vacuum_sync(str(db_path)) is True
+    result = await client.post_json("/api/storage/cleanup", json={"artifacts": False, "logs": False, "days": 0})
+    assert result["compacted"] and not result["artifacts_evicted"] and not result["logs_wiped"]
     assert free_bytes(str(db_path)) < stranded
+    assert await _data_b64(db, clip) != EVICTED_MARKER
+    assert (await db.one("SELECT injection_block FROM conversation_logs WHERE conversation_id = ?", (cid,)))[0] == "keep"

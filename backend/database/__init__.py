@@ -162,6 +162,7 @@ from .queries.messages import (
     add_after_reply_changes,
     add_message,
     clear_writer_draft,
+    copy_message_path,
     decision_evaluations_of,
     delete_message_with_descendants,
     get_active_path,
@@ -175,6 +176,7 @@ from .queries.messages import (
     get_messages_decisions,
     get_messages_with_branch_info,
     get_path_to_leaf,
+    get_recent_messages,
     get_user_attachment_by_id,
     get_user_attachments_for_message,
     get_workflow_attachments_for_message,
@@ -186,7 +188,6 @@ from .queries.messages import (
     set_workflow_message_state,
     switch_to_branch,
     update_message_content,
-    user_attachment_payloads,
 )
 from .queries.mood_fragments import (
     create_mood_fragment,

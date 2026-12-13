@@ -9,7 +9,7 @@ from typing import Any, cast
 import aiosqlite
 
 from ...core import StateView, fold_events
-from ..connection import get_db, select_rows
+from ..connection import get_db, read_db, select_rows
 from ..models import FragmentStateEventRow
 
 _SQL_PARAM_CHUNK = 900
@@ -65,7 +65,7 @@ async def get_state_events_for_path(cid: str, path_message_ids: Sequence[int]) -
     rank = {mid: i for i, mid in enumerate(path_message_ids)}
     rows: list[Any] = []
     ids = list(path_message_ids)
-    async with get_db() as db:
+    async with read_db() as db:
         for start in range(0, len(ids), _SQL_PARAM_CHUNK):
             chunk = ids[start : start + _SQL_PARAM_CHUNK]
             placeholders = ",".join("?" for _ in chunk)

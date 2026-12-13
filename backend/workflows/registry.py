@@ -59,6 +59,9 @@ class Workflow:
     profile_config_keys: tuple[str, ...] = ()
     # Whether the workflow's on/off flag belongs to the active profile: each profile saves its own and entering it writes it back.
     profile_enabled: bool = False
+    # Existing plug-ins receive complete history. Text-only hooks can skip the
+    # bytes of past artifacts without losing their metadata or user uploads.
+    needs_history_bytes: bool = True
 
 
 @dataclass(frozen=True)
