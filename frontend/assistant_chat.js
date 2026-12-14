@@ -37,7 +37,7 @@ import {
 import { refreshConversationMessages } from "./chat_workflow.js";
 import { refreshDocument, saveOpenDocument } from "./document.js";
 import { offsetOfPosition, serializeEditor } from "./document_editor.js";
-import { reconcileChildren } from "./dom_reconcile.js";
+import { reconcileChildren, topVisibleRow } from "./dom_reconcile.js";
 import { initDragReorder } from "./drag_reorder.js";
 import { sseError } from "./errors.js";
 import { loadInteractiveFragments, loadMoodFragments } from "./library_fragments.js";
@@ -54,6 +54,7 @@ import {
   watchUtilityPanel,
 } from "./panels.js";
 import { loadPromptLayout } from "./prompt_layout.js";
+import { preserveScrollDistance } from "./scroll_follow.js";
 import { renderToolsPanel } from "./settings.js";
 import { loadPersonas } from "./settings_personas.js";
 import { persistSettings, reloadSettingKeys } from "./settings_store.js";
@@ -70,7 +71,8 @@ const MAX_CHATS = 32;
 const PANEL = "assistant-panel";
 // The layout where panels slide over the page and an on-screen keyboard may rise with focus.
 const NARROW = "(max-width: 900px)";
-const FOLLOW_SLACK_PX = 24;
+// scrollTop can be fractional while the two heights are rounded.
+const FOLLOW_SLACK_PX = 1;
 const LABEL_TITLE_CHARS = 120;
 // The events after which the stored transcript changes in a way worth keeping; progress and notes are not among them.
 const PERSISTED_EVENTS = new Set(["tool_start", "tool_result", "handoff", "done", "error"]);
@@ -96,8 +98,8 @@ const SWITCH_KEYS = [
 
 // The run this tab is streaming, with the view it captured at Send. The view on screen may have moved on since.
 let run = null;
-// Whether the log keeps to its newest entry. Read from the reader's own scrolling, since a hidden log measures nothing.
-let following = true;
+// Only switching chats and sending a request explicitly take the reader to the end on the next paint.
+let jumpPending = false;
 // A Tools panel repaint held back while the reader is typing in it.
 let toolsRepaintHeld = false;
 // The chats this page has read, by character key ("" for a view with none): `{ key, session, items }`. A run or an Apply
@@ -157,7 +159,7 @@ function showChat() {
   if (chat === shown) return false;
   shown = chat;
   S.assistant.items = chat.items;
-  following = true;
+  jumpPending = true;
   return true;
 }
 
@@ -303,15 +305,18 @@ function shownView() {
   return context.entry_id ? "entry" : context.world_id ? "world" : context.character_id ? "character" : context.mode;
 }
 
-function toEnd() {
+function updateJump() {
   const log = $("assistant-log");
-  if (log && following) log.scrollTop = log.scrollHeight;
-  $("assistant-jump")?.classList.toggle("hidden", following);
+  if (!log.clientHeight) return;
+  const atEnd = log.scrollHeight - log.clientHeight - log.scrollTop <= FOLLOW_SLACK_PX;
+  $("assistant-jump").classList.toggle("hidden", atEnd);
 }
 
 function jumpToEnd() {
-  following = true;
-  toEnd();
+  const log = $("assistant-log");
+  log.scrollTop = log.scrollHeight;
+  jumpPending = false;
+  updateJump();
 }
 
 function paintLog() {
@@ -328,8 +333,20 @@ function paintLog() {
     custom: view in suggestionLists(),
   };
   // Keyed, so a stream event rebuilds only the rows it changed and a disclosure the reader opened stays open.
-  reconcileChildren(log, transcriptEntries(S.assistant.items, renderMessageHtml, { busy, suggestions }));
-  toEnd();
+  const entries = transcriptEntries(S.assistant.items, renderMessageHtml, { busy, suggestions });
+  // A new entry or a tool line growing into a long result starts at its first line. Repainting controls on a tall
+  // card the reader already finished must not take them back to its start.
+  const last = log.lastElementChild;
+  const keepLatestStart = !last || last.dataset.rkey !== entries.at(-1)?.key || last.offsetHeight <= log.clientHeight;
+  // Read the live position before reconciling. A scroll event can still be queued when the next reply arrives.
+  preserveScrollDistance(
+    () => log,
+    FOLLOW_SLACK_PX,
+    () => reconcileChildren(log, entries),
+    { forceBottom: jumpPending, anchor: topVisibleRow, keepLatestStart },
+  );
+  if (log.clientHeight) jumpPending = false;
+  updateJump();
 }
 
 // How each kind of committed resource is read again, keyed so that each is read once per refresh.
@@ -556,9 +573,10 @@ function paint() {
   paintControls();
 }
 
-/** The panel has just opened: show the newest entry and the view the next request is about. */
+/** Reopening the panel keeps the reader's place in the same chat. */
 function revealPanel() {
-  toEnd();
+  if (jumpPending) jumpToEnd();
+  else updateJump();
   paintControls();
 }
 
@@ -669,7 +687,7 @@ function submit(text, replaced = null) {
   const quote = selection ? { selection: oneLine(selection.text, SHOWN_SELECTION_CHARS) } : {};
   items.push({ kind: "user", text, context, requestId, ...quote });
   trimTranscript(items);
-  following = true;
+  jumpPending = true;
   // The changes earlier cards still hold, so this request can build on them; the server reads their texts itself.
   const pending = pendingProposalIds(items);
   // Only the request goes out: the server holds the conversation this session names, every call and result in it.
@@ -883,7 +901,6 @@ function continueProposal(chat, card, decision, end = false) {
   const requestId = newId();
   chat.items.push({ kind: "user", text, context, requestId });
   trimTranscript(chat.items);
-  following = true;
   return stream(
     chat,
     {
@@ -1229,11 +1246,7 @@ export function initAssistant() {
     handleSelector: ".asst-suggest-grip",
     onReorder: () => suggestionEdit && saveSuggestions(suggestionEdit.view, editedRows()),
   });
-  log.addEventListener("scroll", () => {
-    if (!log.clientHeight) return;
-    following = log.scrollHeight - log.clientHeight - log.scrollTop <= FOLLOW_SLACK_PX;
-    $("assistant-jump").classList.toggle("hidden", following);
-  });
+  log.addEventListener("scroll", updateJump);
   document.addEventListener("selectionchange", trackSelection);
   const input = $("assistant-input");
   // On the element, so chat and mobile shortcuts on the document never see keys typed here.

@@ -92,7 +92,9 @@ called it with, such as the query it ran or the page it read.
   discarded. The edit box says so before you send.
 - **Retry**: on a request that was stopped, failed, or cut off, while it is the
   last one.
-- **Jump to latest**: appears when you scroll up while the log grows.
+- **Jump to latest** appears when you scroll up or a reply is too long to fit.
+  Long replies open at the first line. Scroll to the bottom or click the button
+  to follow new messages again.
 - **Clear**: empties the conversation and starts a new one. It does not undo
   anything.
 

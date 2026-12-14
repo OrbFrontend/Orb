@@ -1011,7 +1011,9 @@ the request again as an edit of itself, so the conversation goes back to where i
 before `start` is marked `unsent` in the log: the server never held it, so a retry or an edit of it is sent as a new
 request, never as an `edit` that would find nothing to go back to.
 
-The log follows its newest entry until the reader scrolls away from it; a button over the log's foot then jumps back.
+The log checks whether the reader is at the bottom just before each update. If a new reply or proposal is taller
+than the log, it stops at the first line. While the reader is above the bottom, the top visible row holds its place
+across updates. Scrolling to the end or pressing **Jump to latest** resumes automatic scrolling.
 
 The composer is one box: the input grows with its text, the view label the
 next request is about (with the lorebook drawer's world or entry after it, while

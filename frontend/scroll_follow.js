@@ -100,7 +100,13 @@ export function preserveScroll(getEl, threshold, mutate) {
 
 // Off the bottom, `anchor(el)` may name a row to hold still: it returns a finder that locates that row again after
 // the mutation, so growth below the viewport no longer shifts what the reader is looking at.
-export function preserveScrollDistance(getEl, threshold, mutate, { forceBottom = false, anchor = null } = {}) {
+// With keepLatestStart the scroller must be the rows' offset parent.
+export function preserveScrollDistance(
+  getEl,
+  threshold,
+  mutate,
+  { forceBottom = false, anchor = null, keepLatestStart = false } = {},
+) {
   const before = getEl();
   if (!before) {
     mutate();
@@ -117,8 +123,11 @@ export function preserveScrollDistance(getEl, threshold, mutate, { forceBottom =
   if (!after) return;
   const heldNow = heldTop !== null ? find() : null;
   let targetTop;
-  if (pinned) targetTop = after.scrollHeight;
-  else if (heldNow) targetTop = scrollTop + heldNow.offsetTop - heldTop;
+  if (pinned) {
+    // The browser clamps the row's top to the end when the whole row fits.
+    const last = after.lastElementChild;
+    targetTop = keepLatestStart && !forceBottom && last ? last.offsetTop : after.scrollHeight;
+  } else if (heldNow) targetTop = scrollTop + (heldNow.offsetTop - heldTop);
   else targetTop = Math.max(0, after.scrollHeight - after.clientHeight - distFromBottom);
-  after.scrollTo({ top: targetTop, behavior: "instant" });
+  if (targetTop !== after.scrollTop) after.scrollTo({ top: targetTop, behavior: "instant" });
 }

@@ -1,7 +1,7 @@
 import { api, apiFetch } from "./api.js";
 import { messageDisplaySource } from "./card_scripts.js";
 import { renderTurnError } from "./chat_error.js";
-import { reconcileChildren } from "./dom_reconcile.js";
+import { reconcileChildren, topVisibleRow } from "./dom_reconcile.js";
 import { activeExpressionPlayback } from "./expression_playback.js";
 import { sceneEmptyStateHtml, speakerAvatarCell, speakerLabel } from "./group_cast.js";
 import { CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON, EDIT_ICON_PATHS } from "./icons.js";
@@ -489,15 +489,6 @@ function _measureIntrinsicSizes(nodes) {
   }
 }
 
-// The topmost row on screen, found again by its reconcile key since a changed row is rebuilt as a new node.
-function _topVisibleRow(ct) {
-  const top = ct.getBoundingClientRect().top;
-  const row = Array.from(ct.children).find((el) => el.dataset.rkey && el.getBoundingClientRect().bottom > top);
-  if (!row) return null;
-  const key = row.dataset.rkey;
-  return () => Array.from(ct.children).find((el) => el.dataset.rkey === key) ?? null;
-}
-
 /**
  * Paint the chat's message list. *deferSegments* paints first and adds the workflow click targets after the frame: an open
  * paints a whole fresh window, and wrapping its every word was the largest piece of that first frame. The spans change no
@@ -576,7 +567,7 @@ export function renderMessages(forceBottom = false, { deferSegments = false } = 
       }
       renderTurnError(ct);
     },
-    { forceBottom, anchor: _topVisibleRow },
+    { forceBottom, anchor: topVisibleRow },
   );
   if (!turnActive()) updateContextCounter();
   _refreshWorkflowViewportObserver();

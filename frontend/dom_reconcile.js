@@ -71,6 +71,15 @@ function signaturesFor(container) {
   return sigs;
 }
 
+// The topmost row on screen, found again by its reconcile key since a changed row is rebuilt as a new node.
+export function topVisibleRow(container) {
+  const top = container.getBoundingClientRect().top;
+  const row = Array.from(container.children).find((el) => el.dataset.rkey && el.getBoundingClientRect().bottom > top);
+  if (!row) return null;
+  const key = row.dataset.rkey;
+  return () => Array.from(container.children).find((el) => el.dataset.rkey === key) ?? null;
+}
+
 /**
  * Sync children to ordered `[{ key, html }]` entries, each with one root element.
  * Remove unowned children and preserve nodes with unchanged HTML. Replacements
