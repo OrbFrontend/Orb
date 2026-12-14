@@ -725,6 +725,8 @@ class ConversationLogRow(TypedDict):
     injection_block_without_moods: str | None
     agent_latency_ms: int | None
     latency_breakdown: list[GenerationTimingRow]
+    # ``{"writer": name, "agent": name}``; the agent only when the Agent was on. ``{}`` for rows that predate it.
+    models: dict[str, str]
     created_at: str
     message_id: int | None
     reasoning_director: str | None

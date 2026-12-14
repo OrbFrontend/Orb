@@ -610,6 +610,7 @@ async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict
             "injection_block_without_moods": log.get("injection_block_without_moods"),
             "agent_latency_ms": log.get("agent_latency_ms", 0),
             "latency_breakdown": log.get("latency_breakdown") or [],
+            "models": log.get("models") or {},
             "reasoning_director": log.get("reasoning_director") or "",
             "reasoning_writer": log.get("reasoning_writer") or "",
             "reasoning_editor": log.get("reasoning_editor") or "",

@@ -227,6 +227,9 @@ async def run_pipeline(
 
     # Mutable state threaded through the three passes.
     state = _open_pipeline_state(director, user_message, judge=judge, director_seed=director_seed)
+    state.models = {"writer": cfg.writer_lane.base.model}
+    if cfg.agent_on:
+        state.models["agent"] = cfg.agent_lane.base.model
 
     if run_director:
         async for ev in run_director_stage(

@@ -15,9 +15,9 @@ import {
   buildStateHtml,
   holdReplyText,
   injectionHtml,
-  latencyHtml,
   liveReasoningPass,
   liveReasoningText,
+  liveRow,
   moodsHtml,
   moodsOf,
   REASONING_BOTTOM_THRESHOLD,
@@ -90,6 +90,64 @@ export function clearInspectedMessage() {
   renderInspector();
 }
 
+const READING_LINE = 1 / 3; // the reply crossing this height of the chat is the one being read
+const SCROLL_SETTLE_MS = 150;
+let _viewFollowTimer = null;
+
+/**
+ * The reply row the reader is looking at: the newest one when the chat sits at its bottom, else the one crossing the
+ * reading line, else the visible one nearest it.
+ */
+function replyRowInView() {
+  const ct = $("chat-messages");
+  if (!ct) return null;
+  const live = turnActive() ? liveRow() : null;
+  const rows = [...ct.querySelectorAll(".message.assistant")].filter(
+    (row) => (row === live || Number(row.dataset.msgId)) && row.offsetHeight,
+  );
+  if (!rows.length) return null;
+  if (ct.scrollHeight - ct.scrollTop - ct.clientHeight <= 20) return rows.at(-1);
+  const view = ct.getBoundingClientRect();
+  const line = view.top + view.height * READING_LINE;
+  let best = null;
+  let bestGap = Infinity;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
+    const gap = Math.max(0, rect.top - line, line - rect.bottom);
+    if (gap < bestGap) {
+      best = row;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+/** The saved reply in view, or null when none is or it is the live turn's. */
+export function savedReplyIdInView() {
+  const row = replyRowInView();
+  return row && !(turnActive() && row === liveRow()) ? Number(row.dataset.msgId) || null : null;
+}
+
+/** With the Inspector in its panel, show the reply in view: a saved one, or the live turn's. */
+function inspectReplyInView() {
+  if (S.inspectorInline || !S.activeConvId || !isUtilityPanelOpen("inspector")) return;
+  const row = replyRowInView();
+  if (!row) return;
+  if (turnActive() && row === liveRow()) {
+    if (S.inspectedMsgId != null) clearInspectedMessage();
+    return;
+  }
+  const id = Number(row.dataset.msgId);
+  if (id && id !== S.inspectedMsgId) inspectMessage(id);
+}
+
+/** The reader scrolled the chat: once it settles, the panel follows the reply in view. */
+export function followInspectorToView() {
+  clearTimeout(_viewFollowTimer);
+  _viewFollowTimer = setTimeout(inspectReplyInView, SCROLL_SETTLE_MS);
+}
+
 const withReasoningScroll = (mutate) =>
   preserveScroll(() => document.getElementById("reasoning-box"), REASONING_BOTTOM_THRESHOLD, mutate);
 
@@ -132,15 +190,14 @@ function _buildReasoningHtml() {
   const lit = (i) =>
     !!textOf(REASONING_PASSES[i].key) || (i === runningIdx && S.reasoningEnabled[REASONING_PASSES[i].key] !== false);
   const anyText = REASONING_PASSES.some((p) => textOf(p.key));
-  const emptyNote = anyText
-    ? ""
-    : saved
-      ? "No reasoning was recorded for this reply."
-      : REASONING_PASSES.every((p) => S.reasoningEnabled[p.key] === false)
-        ? "Reasoning is off for every pass."
-        : "";
+  const emptyNote =
+    anyText || saved || !REASONING_PASSES.every((p) => S.reasoningEnabled[p.key] === false)
+      ? ""
+      : "Reasoning is off for every pass.";
+  // A saved reply without reasoning shows only the stepper.
+  const blank = !!emptyNote || (saved && !anyText);
   const dotsHtml = REASONING_PASSES.map((p, i) => {
-    const isSelected = i === selectedIdx && !emptyNote;
+    const isSelected = i === selectedIdx && !blank;
     const enabled = S.reasoningEnabled[p.key] !== false;
     // A pass that is off and has nothing to show is not worth a click.
     const idle = !enabled && !textOf(p.key);
@@ -179,7 +236,7 @@ function _buildReasoningHtml() {
   // With the Inspector in the chat, the text lives on each reply.
   const boxHtml = emptyNote
     ? `<div class="inspect-empty">${emptyNote}</div>`
-    : S.inspectorInline
+    : blank || S.inspectorInline
       ? ""
       : `<div class="inspect-raw" id="reasoning-box" data-reasoning-pass="${selectedIdx}">${esc(currentText)}</div>`;
   return sectionHtml({
@@ -190,7 +247,7 @@ function _buildReasoningHtml() {
     title: "Reasoning",
     body: `<div class="reasoning-stepper">
         ${dotsHtml}
-        <span class="reasoning-pass-label">${emptyNote ? "" : esc(selectedPass.label)}</span>
+        <span class="reasoning-pass-label">${blank ? "" : esc(selectedPass.label)}</span>
       </div>
       ${boxHtml}
       ${prefillHtml}`,
@@ -481,6 +538,7 @@ export function toggleInspector() {
     closeUtilityPanel("inspector");
   } else {
     openUtilityPanel("inspector", () => {
+      inspectReplyInView();
       renderInspector();
       if (S.inspectorTab === "state") renderStatePanel();
     });
@@ -509,7 +567,7 @@ function currentMoodsHtml() {
   return moodsHtml(moodsOf(data, resting), { showNone: true });
 }
 
-function _renderDirectorPanel({ latency, latencyBreakdown, toolCalls, injection, feedback, stateChanges }) {
+function _renderDirectorPanel({ toolCalls, injection, feedback, stateChanges }) {
   withReasoningScroll(() => {
     $("inspector-content").innerHTML = `
       ${currentMoodsHtml()}
@@ -518,8 +576,7 @@ function _renderDirectorPanel({ latency, latencyBreakdown, toolCalls, injection,
       ${buildFeedbackHtml(feedback)}
       ${buildStateHtml(stateChanges)}
       ${toolCallsHtml(toolCalls)}
-      ${injectionHtml(injection)}
-      ${latencyHtml(latency, latencyBreakdown)}`;
+      ${injectionHtml(injection)}`;
   });
 }
 
@@ -551,8 +608,6 @@ function _renderInspectorMain() {
   if (S.inspectedMsgId != null) {
     const data = insp || {};
     _renderDirectorPanel({
-      latency: data.agent_latency_ms || 0,
-      latencyBreakdown: data.latency_breakdown,
       toolCalls: data.tool_calls || [],
       injection: shownInjection(data),
       feedback: data.feedback,
@@ -581,8 +636,6 @@ function _renderInspectorMain() {
 
   const ld = S.lastDirectorData || {};
   _renderDirectorPanel({
-    latency: ld.agent_latency_ms || 0,
-    latencyBreakdown: ld.latency_breakdown,
     toolCalls: ld.tool_calls || [],
     injection: shownInjection(ld),
     feedback: S.lastFeedback?.values,

@@ -105,6 +105,7 @@ class DirectorData(TypedDict):
 class LatencyData(TypedDict):
     agent_latency_ms: int
     latency_breakdown: list[GenerationTimingRow]
+    models: dict[str, str]
 
 
 class LatencyEvent(TypedDict):

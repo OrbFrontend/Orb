@@ -375,10 +375,10 @@ async def copy_message_path(
                 """INSERT INTO conversation_logs (
                        conversation_id, turn_index, tool_calls, active_moods_after, injection_block,
                        injection_block_without_moods, agent_latency_ms, created_at, message_id,
-                       reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown)
+                       reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models)
                    SELECT ?, turn_index, tool_calls, active_moods_after, injection_block,
                           injection_block_without_moods, agent_latency_ms, ?, ?,
-                          reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown
+                          reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models
                    FROM conversation_logs WHERE message_id = ? AND conversation_id = ? ORDER BY id""",
                 [(target_cid, now, new, old, source_cid) for old, new in id_map.items()],
             )

@@ -270,6 +270,8 @@ CREATE TABLE IF NOT EXISTS conversation_logs (
     injection_block_without_moods TEXT,
     agent_latency_ms INTEGER,
     latency_breakdown TEXT,
+    -- {"writer": name, "agent": name}: the models the turn ran on.
+    models TEXT,
     created_at TEXT NOT NULL,
     message_id INTEGER REFERENCES messages(id) ON DELETE SET NULL,
     reasoning_director TEXT,

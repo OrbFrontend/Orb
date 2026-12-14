@@ -49,6 +49,7 @@ def conversation_log_writer(conversation_id: str, log_turn_index: int) -> Result
             res.latency,
             message_id=asst_id,
             latency_breakdown=res.latency_breakdown,
+            models=res.models,
             injection_without_moods=res.inj_block_without_moods,
             reasoning_director=res.reasoning_director,
             reasoning_writer=res.reasoning_writer,

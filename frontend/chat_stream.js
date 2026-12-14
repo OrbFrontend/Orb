@@ -24,6 +24,7 @@ import {
   inspectMessage,
   relightWorkflowPipelinePass,
   renderInspector,
+  savedReplyIdInView,
   syncGenerationStatus,
 } from "./chat_inspector.js";
 import {
@@ -82,6 +83,7 @@ import {
   $,
   convUrl,
   esc,
+  isChatFollowing,
   notifyError,
   pinStreamingMessage,
   resolvePlaceholders,
@@ -601,7 +603,10 @@ async function afterStream(op, { settled = true } = {}) {
   if (wasGroupExchange && state.groupCast?.sheet_updates) refreshSheetProposals().then(renderGroupCast);
   state.lastDirectorData = null;
   const latestReply = state.messages.findLast((message) => message.role === "assistant" && message.id);
-  if (latestReply) await inspectMessage(latestReply.id);
+  // A reader scrolled up keeps the panel on the reply they are reading.
+  const readId = isViewing(state) && !S.inspectorInline && !isChatFollowing() ? savedReplyIdInView() : null;
+  if (readId) await inspectMessage(readId);
+  else if (latestReply) await inspectMessage(latestReply.id);
   else clearInspectedMessage();
   if (!isViewing(state)) return;
   refreshState();
