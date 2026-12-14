@@ -193,6 +193,7 @@ async def state_step(
                     resp,
                     label="update_state",
                     trailing=trailing,
+                    cache_replay_len=len(trailing) - 1,
                     tool_choice=UPDATE_STATE_CHOICE,
                     kv_tracker=kv_tracker,
                     json_schema=live_schema["function"]["parameters"],

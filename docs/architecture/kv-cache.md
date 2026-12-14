@@ -33,9 +33,10 @@ messages.
 | Writer | Selected lore, scene direction, and the user message | Streaming prose |
 | Editor | The Writer request, the evolving draft, and an edit instruction | Audit fixes, the subject fixation edit, recast patches, or rewrite-fragment rewrites |
 
-The Editor extends the Writer request instead of rebuilding a new conversation.
-Its first call can therefore reuse the Writer's history and draft; later ReAct
-iterations only add the newest instruction and tool result.
+The Editor replays the Writer request with the draft. With reasoning on, each
+audit iteration appends the tool call and its result. With reasoning off,
+the next iteration replaces the draft and audit instruction. Any assistant
+opening from the layout stays at the start of the draft on every iteration.
 
 Director output, keyword lore, and other per-turn values stay in the trailing
 request. They must not change the system prompt or the shared history.
@@ -61,8 +62,8 @@ breaks reuse; persisted message text is used for later turns.
 
 ### Open each request with one message
 
-Every pass starts its trailing request with a single user message directly after
-the base. On models whose cache cannot be rewound to any position, such as
+The Director and the default Writer layout each start with a single user
+message directly after the base. On models whose cache cannot be rewound to any position, such as
 sliding-window Gemma 4 and hybrid-attention Qwen3.8, llama.cpp keeps restore
 points at the start of each request's last user message. A one-message request
 therefore leaves a restore point at the end of the history, and the next turn's
@@ -300,8 +301,7 @@ For a user message such as `I draw my sword`:
 5. Run Feedback and secondary workflows against the resulting draft.
 
 The first three calls may have different tool-rendered lanes, but each call
-keeps its own reusable prefix. The Editor's follow-up calls extend the prompt it
-just used.
+keeps its own reusable prefix.
 
 ## The Judge sits beside the lanes
 
@@ -518,7 +518,21 @@ chat requests.
 | End of the system prompt | 1 h | Every call on the lane, including edited histories and batch lanes |
 | Last recap paragraph, when present | 1 h | The next incremental recap and the turns that read it |
 | Last message of the `CachedBase` prefix | 1 h | Every pass of the turn, and the next turn |
+| End of the replay, when a slot is free | 5 min | Repeated edits or calls that read the same finished reply |
 | Final block | 5 min | The Editor extending the Writer's request, and its ReAct iterations |
+
+`cache_replay_len` counts the complete messages shared after the base. For
+edits that replace the draft, the marker goes just before the draft. An
+assistant opening shares the draft's message, so it stays on the draft side
+of that boundary. Feedback, after-reply state and World changes share the
+finished reply too. For example, two individual state updates can reuse
+everything through that reply even though their instructions differ.
+
+The replay marker uses a spare slot under the
+[four-breakpoint limit](https://platform.claude.com/docs/en/build-with-claude/prompt-caching).
+The system, recap, base and final block take priority. Reuse still depends
+on the provider keeping the calls on the same lane. A change of
+`tool_choice` can invalidate the message cache on Claude.
 
 The experimental Claude Code CLI marks its system prompt and the final block of
 its input itself. Orb sends the transcript as JSON data in one CLI user message,

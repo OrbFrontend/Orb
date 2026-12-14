@@ -401,7 +401,11 @@ async def test_per_fragment_option_makes_one_call_per_fragment_with_its_own_alia
     llm_mock.enqueue_state(both)
     llm_mock.enqueue_state(both)
     await _drain(handle_turn(cid, "one"))
-    assert [p for p, _ in llm_mock.calls].count("state") == 2
+    first, second = [call for call in llm_mock.captured if call["pass"] == "state"]
+    assert first["messages"][:-1] == second["messages"][:-1]
+    for call in (first, second):
+        params = call["params"]
+        assert params["cache_prefix_len"] + params["cache_replay_len"] == len(call["messages"]) - 1
     assert await _active_state(cid) == {"alpha": ["a-1"], "beta": ["b-1"]}
 
     llm_mock.enqueue_writer("Two.")

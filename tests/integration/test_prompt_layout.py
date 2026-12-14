@@ -136,6 +136,38 @@ async def test_writer_blocks_send_their_roles_as_laid_out_and_the_editor_replays
     assert editor[len(writer)] == {"role": "assistant", "content": _LONG_DRAFT}
 
 
+async def test_flat_audit_keeps_the_writer_opening_when_the_draft_changes(client, llm_mock):
+    await client.put_checked(
+        "/api/settings",
+        json={
+            "enable_agent": True,
+            "enabled_tools": {"editor_apply_patch": True},
+            "reasoning_enabled_passes": {"editor": False},
+        },
+    )
+    await _active_layout(client)
+    await _add_block(client, content="Opening for {{char}}.", role="assistant", region="writer")
+    cid = await _card_conversation(client)
+    llm_mock.enqueue_writer("Her voice was barely a whisper. His answer was barely a whisper.")
+    patch = {"name": "editor_apply_patch", "arguments": {"patches": [{"id": 1, "replace": "She whispered."}]}}
+    llm_mock.enqueue_editor({"tool_calls": [{"id": "edit", "type": "function", "function": patch}]})
+    llm_mock.enqueue_editor(None)
+    await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "Hi", "attachments": []})
+
+    writer = next(call for call in llm_mock.captured if call["pass"] == "writer")
+    first, second = [call for call in llm_mock.captured if call["pass"] == "editor"]
+    opening = writer["messages"][-1]["content"]
+    assert opening == "Opening for Aria."
+    assert first["messages"][:-2] == second["messages"][:-2] == writer["messages"][:-1]
+    for call in (first, second):
+        params = call["params"]
+        assert params["cache_prefix_len"] + params["cache_replay_len"] == len(writer["messages"]) - 1
+    assert first["messages"][-2]["content"].startswith(opening)
+    edited = "She whispered. His answer was barely a whisper."
+    assert second["messages"][-2] == {"role": "assistant", "content": opening + edited}
+    assert (await get_messages(cid))[-1]["content"] == edited
+
+
 def test_anthropic_refuses_a_system_message_after_the_first_turn_rather_than_moving_it():
     import pytest
 

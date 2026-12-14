@@ -1,9 +1,7 @@
 """Explicit prompt-cache breakpoints and upstream affinity for chat requests.
 
-Claude-style caches find an entry only at a position some earlier request marked, and Orb's per-call tail means the last block
-never repeats, so the breakpoints sit where prompts do repeat: the system prompt and the end of the shared base (1 h), plus the
-final block (5 min) for requests that extend this one within the turn. See "Providers that cache only where asked" in
-docs/architecture/kv-cache.md.
+Claude-style caches find an entry only at a position some earlier request marked. Mark the stable base for reuse across turns
+and the replayed and final blocks for reuse within a turn. See "Providers that cache only where asked" in docs/architecture/kv-cache.md.
 """
 
 from __future__ import annotations
@@ -36,10 +34,13 @@ def _last_text(message: Mapping[str, Any]) -> int | None:
     return None
 
 
-def mark_cache_breakpoints(messages: Sequence[Mapping[str, Any]], prefix_len: int | None) -> list[Mapping[str, Any]]:
-    """Mark the system, optional internal prefix boundary, base and tail ends.
+def mark_cache_breakpoints(
+    messages: Sequence[Mapping[str, Any]], prefix_len: int | None, replay_len: int = 0
+) -> list[Mapping[str, Any]]:
+    """Mark the system, optional internal prefix boundary, base, replay and tail ends.
 
     *prefix_len* is how many leading messages every call on this base shares; ``None`` leaves only the system and tail anchors.
+    *replay_len* counts the additional messages shared by calls within this turn, before their drafts or instructions diverge.
     Each anchor walks back to the nearest message with text, never past the previous anchor, and TTLs only shorten from one
     anchor to the next, as Anthropic requires. A marked string becomes a one-part text list, which renders to the same bytes.
     Changed messages are copies; the caller's transcript is untouched.
@@ -53,8 +54,13 @@ def mark_cache_breakpoints(messages: Sequence[Mapping[str, Any]], prefix_len: in
     boundary = next(
         (i + 1 for i in range(base - 1, system_end - 1, -1) if isinstance(out[i].get("content"), PrefixBoundary)), 0
     )
+    # Four breakpoints per request. Reserve the final one for extensions and give the long-lived recap priority over replay.
+    anchors = {end: _LONG for end in (system_end, boundary, base) if end}
+    if len(anchors) < 3 and prefix_len is not None and 0 < replay_len < len(out) - base:
+        anchors.setdefault(base + replay_len, _SHORT)
+    anchors.setdefault(len(out), _SHORT)
     floor = 0
-    for end, control in ((system_end, _LONG), (boundary, _LONG), (base, _LONG), (len(out), _SHORT)):
+    for end, control in anchors.items():
         for index in range(end - 1, floor - 1, -1):
             part = _last_text(out[index])
             if part is None:

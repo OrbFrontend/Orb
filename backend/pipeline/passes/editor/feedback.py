@@ -94,6 +94,7 @@ async def feedback_step(
         resp,
         label="feedback",
         trailing=trailing,
+        cache_replay_len=len(trailing) - 1,
         tool_choice=GIVE_FEEDBACK_CHOICE,
         kv_tracker=kv_tracker,
         json_schema=tool_schema["function"]["parameters"],

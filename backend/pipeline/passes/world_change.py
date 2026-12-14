@@ -76,6 +76,7 @@ async def world_change_step(
             resp,
             label="propose_world_changes",
             trailing=trailing,
+            cache_replay_len=len(trailing) - 1,
             tool_choice=PROPOSE_WORLD_CHANGES_CHOICE,
             kv_tracker=kv_tracker,
             **hyperparams,

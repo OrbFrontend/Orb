@@ -555,6 +555,7 @@ class LLMClient:
         # How many leading messages every call on this base shares; the cache
         # breakpoint that carries reuse across passes and turns sits there.
         cache_prefix_len = params.pop("cache_prefix_len", None)
+        cache_replay_len = params.pop("cache_replay_len", 0)
         single_tool_call = bool(params.pop("single_tool_call", False))
         affinity = prompt_cache.affinity_headers(model, messages)
 
@@ -628,7 +629,9 @@ class LLMClient:
             for action in endpoint_profiles.prepare_request_body(self.base_url, model, outbound, route):
                 _log_once(f"LLM profile: {action}")
             if cache_markers:
-                outbound["messages"] = prompt_cache.mark_cache_breakpoints(outbound["messages"], cache_prefix_len)
+                outbound["messages"] = prompt_cache.mark_cache_breakpoints(
+                    outbound["messages"], cache_prefix_len, cache_replay_len
+                )
             if route.protocol == "anthropic":
                 return anthropic.build_request_body(outbound, self.base_url, model, self.extra_body)
             return outbound
@@ -1046,6 +1049,7 @@ class LLMClient:
         # Chat-only, and not worth forwarding: the chat fallback below reaches the
         # same llama.cpp server, which reuses its slot prefix without markers.
         params.pop("cache_prefix_len", None)
+        params.pop("cache_replay_len", None)
         template_thinking = bool(params.pop("template_thinking", False))
         prefill_thinking = params.pop("prefill_thinking", None)
         record: text_completion.TextCallRecord | None = params.pop("text_record", None)

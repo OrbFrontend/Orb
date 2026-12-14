@@ -134,6 +134,7 @@ async def _forced_edit_call(
         resp,
         label="editor",
         trailing=trailing,
+        cache_replay_len=len(trailing) - 2,  # The next edit can change both draft and instruction.
         tool_choice=tool_choice,
         kv_tracker=kv_tracker,
         **extract_hyperparams(settings, lane="agent"),

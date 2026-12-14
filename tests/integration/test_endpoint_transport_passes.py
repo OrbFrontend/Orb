@@ -11,6 +11,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 
+from backend.core.llm_types import PrefixBoundary
 from backend.inference import anthropic, prompt_cache
 from backend.inference import client as llm_mod
 from backend.inference.client import LLMClient, parse_tool_calls
@@ -177,6 +178,35 @@ async def test_director_writer_editor_calls_cross_protocol_boundary(provider, en
         assert "tools" not in bodies[1] and "tool_choice" not in bodies[1]
     else:
         assert [body["tool_choice"] for body in bodies] == [DIRECTOR, "none", EDITOR]
+
+
+async def test_replay_breakpoint_keeps_the_history_and_yields_to_a_recap():
+    LEDGER.reset()
+    transport = _Transport([_openai_text()] * 3)
+    client = LLMClient("https://openai.test/v1/chat/completions", "secret")
+    system = {"role": "system", "content": "System"}
+    history = {"role": "assistant", "content": "Previous reply"}
+    request = {"role": "user", "content": "Writer request"}
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        for recap, draft in (([], "First"), ([], "Edited"), ([{"role": "user", "content": PrefixBoundary("Recap")}], "Edited")):
+            base = [system, *recap, history]
+            messages = [*base, request, {"role": "assistant", "content": draft}, {"role": "user", "content": "Audit"}]
+            async for _ in client.complete(
+                messages, "m", tools=TOOLS, tool_choice=EDITOR, cache_prefix_len=len(base), cache_replay_len=1
+            ):
+                pass
+            assert messages[-3]["content"] == "Writer request"
+
+    bodies = [call["body"] for call in transport.requests]
+    assert all("cache_replay_len" not in body and "cache_prefix_len" not in body for body in bodies)
+    first, second, rolled = [body["messages"] for body in bodies]
+    assert first[:-2] == second[:-2]
+    assert first[-3]["content"] == [{"type": "text", "text": "Writer request", "cache_control": {"type": "ephemeral"}}]
+    assert first[-2]["content"] == "First" and second[-2]["content"] == "Edited"
+    # The recap occupies the fourth slot. Keep the system, recap, history and final instruction marked.
+    assert rolled[-3]["content"] == "Writer request"
+    assert rolled[-2]["content"] == "Edited"
+    assert [m["content"][0]["cache_control"].get("ttl") for m in [*rolled[:3], rolled[-1]]] == ["1h", "1h", "1h", None]
 
 
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])

@@ -474,6 +474,7 @@ async def _run_edit_loop(
         base=base,
         phrase_bank=phrase_bank,
         effective_msg=effective_msg,
+        writer_request=writer_request,
         draft=draft,
         reasoning_on=reasoning_on,
         params={**extract_hyperparams(settings, lane="agent"), **reasoning_cfg(reasoning_on, reasoning_prefill)},
@@ -491,7 +492,7 @@ async def _run_edit_loop(
         yield _editor_done_event(None, loop.debug_parts, t0)
         return
 
-    loop.start(writer_request)
+    loop.start()
     async for event in loop.run():
         yield event
 
@@ -524,6 +525,7 @@ class _EditLoop:
     base: CachedBase
     phrase_bank: list[PhraseGroup]
     effective_msg: str
+    writer_request: Sequence[ChatMessage]
     draft: str
     # Thinking models get each iteration replayed as structured tool-use/tool-result turns (role=tool); non-thinking models a
     # flat recap that swaps the draft and request in place.
@@ -579,10 +581,10 @@ class _EditLoop:
             return f"{self.report.total_issues} issue(s), none addressable"
         return ""
 
-    def start(self, writer_request: Sequence[ChatMessage]) -> None:
-        """Open the replay buffer: the Writer's request, its draft, and the first edit request."""
+    def start(self) -> None:
+        """Replay the original Writer request, including any assistant opening, with the current draft and audit."""
         self.trailing = [
-            *replay_reply(writer_request, self.draft),
+            *replay_reply(self.writer_request, self.draft),
             {"role": "user", "content": self.request.prompt},
         ]
         self.rules_shown = set(self.request.ruled) if self.request.ruled is not None else None
@@ -614,6 +616,8 @@ class _EditLoop:
                     resp,
                     label="editor",
                     trailing=self.trailing,
+                    # Flat iterations replace the draft and audit. Structured iterations extend the previous final block.
+                    cache_replay_len=0 if self.reasoning_on else len(self.trailing) - 2,
                     tool_choice=_pick_tool_choice(self.rewrite),
                     kv_tracker=self.kv_tracker,
                     **self.params,
@@ -740,11 +744,10 @@ class _EditLoop:
         report, so the result states the renumbering rather than leaving it to be inferred. The flat recap swaps the draft and
         the request in place so the message list stays flat.
         """
-        self.prev_issues = self.report.total_issues
         if not self.reasoning_on:
-            self.trailing[-2] = {"role": "assistant", "content": self.draft}
-            self.trailing[-1] = {"role": "user", "content": self.request.prompt}
+            self.start()
             return
+        self.prev_issues = self.report.total_issues
         tool_calls = resp.get("tool_calls", [])
         recap: AssistantToolMessage = {
             "role": "assistant",
