@@ -190,15 +190,14 @@ function _buildReasoningHtml() {
   const lit = (i) =>
     !!textOf(REASONING_PASSES[i].key) || (i === runningIdx && S.reasoningEnabled[REASONING_PASSES[i].key] !== false);
   const anyText = REASONING_PASSES.some((p) => textOf(p.key));
-  const emptyNote = anyText
-    ? ""
-    : saved
-      ? "No reasoning was recorded for this reply."
-      : REASONING_PASSES.every((p) => S.reasoningEnabled[p.key] === false)
-        ? "Reasoning is off for every pass."
-        : "";
+  const emptyNote =
+    anyText || saved || !REASONING_PASSES.every((p) => S.reasoningEnabled[p.key] === false)
+      ? ""
+      : "Reasoning is off for every pass.";
+  // A saved reply without reasoning shows only the stepper.
+  const blank = !!emptyNote || (saved && !anyText);
   const dotsHtml = REASONING_PASSES.map((p, i) => {
-    const isSelected = i === selectedIdx && !emptyNote;
+    const isSelected = i === selectedIdx && !blank;
     const enabled = S.reasoningEnabled[p.key] !== false;
     // A pass that is off and has nothing to show is not worth a click.
     const idle = !enabled && !textOf(p.key);
@@ -237,7 +236,7 @@ function _buildReasoningHtml() {
   // With the Inspector in the chat, the text lives on each reply.
   const boxHtml = emptyNote
     ? `<div class="inspect-empty">${emptyNote}</div>`
-    : S.inspectorInline
+    : blank || S.inspectorInline
       ? ""
       : `<div class="inspect-raw" id="reasoning-box" data-reasoning-pass="${selectedIdx}">${esc(currentText)}</div>`;
   return sectionHtml({
@@ -248,7 +247,7 @@ function _buildReasoningHtml() {
     title: "Reasoning",
     body: `<div class="reasoning-stepper">
         ${dotsHtml}
-        <span class="reasoning-pass-label">${emptyNote ? "" : esc(selectedPass.label)}</span>
+        <span class="reasoning-pass-label">${blank ? "" : esc(selectedPass.label)}</span>
       </div>
       ${boxHtml}
       ${prefillHtml}`,

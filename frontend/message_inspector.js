@@ -171,7 +171,7 @@ export function moodsHtml(moods, { showNone = false } = {}) {
   if (!tags.length && !showNone) return "";
   const badges = tags.map((tag) => `<span class="inspect-chip${tag.className}">${esc(tag.label)}</span>`).join("");
   const none = moods.known ? '<span class="inspect-empty">None</span>' : "";
-  return sectionHtml({ title: "Moods", body: badges ? `<div class="inspect-chips">${badges}</div>` : none });
+  return sectionHtml({ title: "Moods", body: badges ? `<div class="inspect-chips mood-chips">${badges}</div>` : none });
 }
 
 export function buildFeedbackHtml(values) {
