@@ -187,7 +187,8 @@ async def run_pipeline(
     committed once this generator ends.
 
     A stop during the director pass exits cleanly with no output. A stop during the writer pass still emits ``_result`` with the
-    partial draft so persistence can save it.
+    partial draft so persistence can save it. A Skip is not a stop: the step it cut keeps what finished and the turn goes on, so
+    every gate here reads ``is_aborted`` (Stop only), never ``is_cut``.
     """
     if macros is None:
         macros = Macros("User", "")

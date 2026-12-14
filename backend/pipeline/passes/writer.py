@@ -213,43 +213,50 @@ async def writer_stage(
     # punctuation and a newline fit inside this name-derived gate.
     label_buffer_bound = len(speaker.name) + 32 if speaker is not None else 0
 
-    async for item in timed_events(
-        writer_pass(
-            cfg.writer_lane.client,
-            cfg.writer_lane.base,
-            settings,
-            state.writer_request,
-            kv_tracker=kv_tracker,
-            reasoning_on=cfg.writer_reasoning_on,
-            reasoning_prefill=cfg.writer_reasoning_prefill,
-            text_record=state.writer_call,
-        ),
-        state.latency_breakdown,
-        "writer",
-        "Writer",
-        stopped=lambda: cfg.writer_lane.client.is_aborted,
-    ):
-        if item["type"] == "reasoning":
-            yield {"event": "reasoning", "data": {"pass": "writer", "delta": state.add_reasoning("writer", item)}}
-        else:
-            delta = item["delta"]
-            if label_pending and speaker is not None:
-                label_buffer += delta
-                stripped = strip_speaker_label(label_buffer, speaker.name)
-                if stripped != label_buffer or "\n" in label_buffer or len(label_buffer) >= label_buffer_bound:
-                    label_pending = False
-                    label_buffer = ""
-                    if stripped:
-                        state.resp_text += stripped
-                        yield {"event": "token", "data": stripped}
-                continue
-            state.resp_text += delta
-            yield {"event": "token", "data": delta}
-    if label_pending and speaker is not None:
-        stripped = strip_speaker_label(label_buffer, speaker.name)
-        if stripped:
-            state.resp_text += stripped
-            yield {"event": "token", "data": stripped}
+    # Skippable only once a visible token has streamed: a Writer skipped before that would leave the turn nothing to save. A Skip
+    # keeps the partial draft; the label flush and the macro freeze below still run, and the Editor works on it as usual.
+    with cfg.writer_lane.client.abort_token.skippable("writer", armed=False) as scope:
+        async for item in timed_events(
+            writer_pass(
+                cfg.writer_lane.client,
+                cfg.writer_lane.base,
+                settings,
+                state.writer_request,
+                kv_tracker=kv_tracker,
+                reasoning_on=cfg.writer_reasoning_on,
+                reasoning_prefill=cfg.writer_reasoning_prefill,
+                text_record=state.writer_call,
+            ),
+            state.latency_breakdown,
+            "writer",
+            "Writer",
+            interrupted=scope.interruption,
+        ):
+            if item["type"] == "reasoning":
+                yield {"event": "reasoning", "data": {"pass": "writer", "delta": state.add_reasoning("writer", item)}}
+            else:
+                delta = item["delta"]
+                if label_pending and speaker is not None:
+                    label_buffer += delta
+                    stripped = strip_speaker_label(label_buffer, speaker.name)
+                    if stripped != label_buffer or "\n" in label_buffer or len(label_buffer) >= label_buffer_bound:
+                        label_pending = False
+                        label_buffer = ""
+                        if stripped:
+                            state.resp_text += stripped
+                            if stripped.strip():
+                                scope.arm()
+                            yield {"event": "token", "data": stripped}
+                    continue
+                state.resp_text += delta
+                if delta.strip():
+                    scope.arm()
+                yield {"event": "token", "data": delta}
+        if label_pending and speaker is not None:
+            stripped = strip_speaker_label(label_buffer, speaker.name)
+            if stripped:
+                state.resp_text += stripped
+                yield {"event": "token", "data": stripped}
     # Freeze inline macros before any post-writer pass sees the prose. Resolving a raw {{random}} again later could silently
     # change the Editor's input or the pre-rewriter draft retained after editing.
     state.resp_text = resolve_inline(state.resp_text)

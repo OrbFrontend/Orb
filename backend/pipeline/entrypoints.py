@@ -5,12 +5,13 @@ from __future__ import annotations
 import logging
 import uuid
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass, replace
 from typing import Any
 
 from .. import database as db
 from ..core import Macros, StateView, card_description, card_personality, resolve_inline
-from ..inference import AbortToken, CachedBase, DecisionCancelled, KVCacheTracker, TextCallRecord
+from ..inference import AbortToken, CachedBase, DecisionCancelled, KVCacheTracker, SkipTarget, TextCallRecord
 from ..inference.gpu_swap import turn_hold
 from ..prompting import continue_context_mode, prefix_cache_shape, prefix_is_speaker_scoped, render_state_body
 from ..workflows.enablement import pipeline_needs_history_bytes
@@ -91,16 +92,24 @@ async def _run_turn_handler(
     error event -- one place defines the error wire contract for every handler. The payload is ``describe_failure``'s dict, so
     the provider's own sentence survives to the browser instead of being replaced by a constant (see failures.py). Failures a
     step survived arrive as ``warning`` events, thinned by ``reported_once``.
+
+    After each event it announces, with ``skippable``, whenever the steps a Skip may target changed.
     """
     try:
         ctx = await load_pipeline_context(conversation_id, abort_token=abort_token)
         if ctx is None:
             yield {"event": "error", "data": "Conversation not found"}
             return
+        token = ctx.client.abort_token
+        announced: list[SkipTarget] = []
         # Held for the whole turn, so a ComfyUI render never slips into the gap between two passes.
         async with turn_hold():
-            async for event in reported_once(body(ctx), abort_token):
+            async for event in reported_once(body(ctx), token):
                 yield event
+                # The pipeline is suspended at this event, so the open scopes are exactly those around it.
+                if event.get("event") not in ("done", "error") and (targets := token.skip_targets()) != announced:
+                    announced = targets
+                    yield {"event": "skippable", "data": {"scopes": targets}}
     except Exception as e:
         # A call the stop cut short can fail on the way out; the stop is its own
         # explanation. A reply that could not be saved still is not.
@@ -161,17 +170,19 @@ async def _run_judge(
 ) -> AsyncIterator[CoreTurnEvent | JudgeResult]:
     """Run one Judge pass and end on its result; *before* is the turn's earlier pass, which the result and its event include.
 
-    A stop ends on *before*, or on the unchanged cooldowns when there is no earlier pass.
+    A stop, or a Skip of this Judge point, ends on *before*, or on the unchanged cooldowns when there is no earlier pass; after
+    a Skip the turn goes on.
     """
     has_work = bool(turn.candidates or turn.invalid)
-    if has_work:
-        yield {"event": "step_start", "data": {"step": "judge"}}
-    try:
-        result = await judge_pass(turn, abort=ctx.client.abort_token)
-    except DecisionCancelled:
-        logger.info("Judge pass cancelled by stop")
-        yield before if before is not None else JudgeResult(cooldowns=dict(turn.prior_cooldowns))
-        return
+    with ctx.client.abort_token.skippable("judge") if has_work else nullcontext():
+        if has_work:
+            yield {"event": "step_start", "data": {"step": "judge"}}
+        try:
+            result = await judge_pass(turn, abort=ctx.client.abort_token)
+        except DecisionCancelled:
+            logger.info("Judge pass cancelled by stop or skip")
+            yield before if before is not None else JudgeResult(cooldowns=dict(turn.prior_cooldowns))
+            return
     if before is not None:
         result = before.followed_by(result)
     if has_work:

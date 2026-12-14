@@ -252,6 +252,7 @@ function handleDocumentClick(event) {
 
 function handleEscape(event) {
   if (event.key !== "Escape") return;
+  if (hasAppState(APP_STATE.sidebarOpen)) event.preventDefault();
   closeMobileSidebar();
 }
 
@@ -333,7 +334,7 @@ export function initMobileUi(deps) {
   preventIosFocusZoom();
 
   document.addEventListener("click", handleDocumentClick);
-  window.addEventListener("keydown", handleEscape);
+  document.addEventListener("keydown", handleEscape);
   window.addEventListener("resize", () => {
     if (hasOpenMobileOverlay()) syncMobilePanelTop();
   });

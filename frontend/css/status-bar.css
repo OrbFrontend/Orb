@@ -34,6 +34,14 @@
 
 .gen-text { color: var(--text-primary); }
 
+/* Skip sits at the strip's right end while a turn runs; the step label keeps the rest of the row. */
+.gen-status .ui-skip { display: none; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 6px;
+  font-size: var(--fs-xs); color: var(--text-muted); background: transparent; border: none;
+  border-radius: var(--radius); transition: color .15s, background .15s; }
+.gen-status .ui-skip:not(:disabled):hover { color: var(--text-primary); background: var(--bg-hover); }
+.gen-status .ui-skip:disabled { opacity: .4; cursor: not-allowed; }
+.gen-status.pill-only .ui-skip { display: none !important; }
+
 /* Fragment detail reads "Step · Fragment 2/5" on one row. Only the fragment gives way, so the step and its place stay in
    view; the place keeps fixed-width digits so it does not shift as it counts. */
 .gen-text-short, .gen-target, .gen-place { display: none; }

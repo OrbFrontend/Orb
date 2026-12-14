@@ -78,6 +78,7 @@ from ..deps import (
     profile_draft_failures,
     require_conversation,
     rows_response,
+    skip_stream_step,
     sse_stream,
     stop_active_stream,
 )
@@ -91,6 +92,7 @@ from ..schemas import (
     RollingCompressionUpdate,
     SceneProfileDraft,
     SceneProfileGenerateRequest,
+    SkipStepRequest,
     SummarizeRequest,
 )
 
@@ -572,6 +574,20 @@ async def api_stop_generation(cid: str, operation_id: str | None = None):
             "settled" if result["settled"] else "still settling",
         )
     return {"ok": True, **result}
+
+
+@router.post("/api/conversations/{cid}/skip")
+async def api_skip_generation_step(cid: str, data: SkipStepRequest, operation_id: str | None = None):
+    """Skip one step of the conversation's running turn: cut the call it is making, keep what finished, and go on.
+
+    ``data.scope_id`` names the step as the turn's latest ``skippable`` event did. ``skipped: False`` means nothing was cut: the
+    step had already ended, is not skippable yet, the turn is stopping, or *operation_id* names another stream. A stale id is
+    never applied to a later step.
+    """
+    skipped = skip_stream_step(cid, data.scope_id, operation_id=operation_id)
+    if skipped:
+        logger.info("Skip requested for conversation %s, step %d", scrub_log(cid), data.scope_id)
+    return {"ok": True, "skipped": skipped}
 
 
 @router.get("/api/conversations/{cid}/context-size")

@@ -14,7 +14,8 @@ from pathlib import Path
 from typing import Any
 
 from ..core.llm_types import CompletionEvent, CompletionMessage, PrefixBoundary, ToolCall
-from .client import AbortToken, LLMClient
+from .abort import AbortToken
+from .client import LLMClient
 
 ENDPOINT = "claude-code://local"
 _LOGIN_HELP = "Run `claude auth login --claudeai` in a terminal on the machine hosting Orb, then return to Orb."
@@ -265,13 +266,13 @@ class ClaudeCodeClient(LLMClient):
         tool_choice: dict | str | None = None,
         **params: Any,
     ) -> AsyncIterator[CompletionEvent]:
-        if self.is_aborted:
+        if self.is_cut:
             return
         executable = shutil.which("claude")
         if executable is None:
             raise ClaudeCodeError("Claude Code CLI is missing on the machine hosting Orb. Install `claude` and restart Orb.")
         status = await cli_status()
-        if self.is_aborted:
+        if self.is_cut:
             return
         if not status["authenticated"]:
             raise ClaudeCodeError(f"Claude Code is not authenticated. {_LOGIN_HELP}")
@@ -331,7 +332,7 @@ class ClaudeCodeClient(LLMClient):
                     "Claude Code CLI could not start; check its installation and executable permissions."
                 ) from exc
             assert proc.stdin is not None and proc.stdout is not None
-            abort_wait = asyncio.create_task(self.abort_token.wait())
+            abort_wait = asyncio.create_task(self.abort_token.wait_cut())
             read: asyncio.Task[bytes] | None = None
             try:
                 prompt = {"type": "user", "message": {"role": "user", "content": blocks}}
@@ -371,7 +372,7 @@ class ClaudeCodeClient(LLMClient):
                     elif frame.get("type") == "result":
                         result = frame
                 await proc.wait()
-                if self.is_aborted:
+                if self.is_cut:
                     return
                 if proc.returncode != 0 or result is None or result.get("is_error"):
                     raise ClaudeCodeError(

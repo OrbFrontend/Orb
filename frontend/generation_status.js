@@ -25,6 +25,38 @@ const STEP_SHORT_LABELS = {
 
 export const WAITING_LABEL = "Waiting for the model…";
 
+// What Skip names, for the steps and stages a `skippable` event can announce.
+const SKIP_NAMES = {
+  director: "Director",
+  rolling_compression: "compression",
+  judge: "Judge",
+  lorebook: "lorebook selection",
+  state: "state update",
+  writer: "Writer",
+  editor: "Editor",
+  output_auditor: "Output Auditor",
+  subject_fixation: "subject fixation edit",
+  recast: "recast",
+  rewrite: "rewrite",
+  feedback: "feedback",
+  world_changes: "world changes",
+  sheet_updates: "sheet updates",
+};
+
+const skipName = (scope) => {
+  const name = SKIP_NAMES[scope?.step] || "step";
+  const label = typeof scope?.label === "string" ? scope.label.trim() : "";
+  return label ? `${name} “${label}”` : name;
+};
+
+/** The Skip button's tooltip for the open *scopes* (outermost first): what Esc or a click skips, and what Shift does. */
+export function skipTitle(scopes) {
+  if (!scopes?.length) return "Skip the current step (Esc) · Shift+Esc or Shift+click: skip the whole step";
+  const inner = scopes[scopes.length - 1];
+  const whole = scopes.length > 1 ? ` · Shift+Esc or Shift+click: skip the whole ${skipName(scopes[0])}` : "";
+  return `Skip the ${skipName(inner)} (Esc)${whole}`;
+}
+
 export function generationStepLabel(step) {
   return Object.hasOwn(STEP_LABELS, step) ? STEP_LABELS[step] : "";
 }

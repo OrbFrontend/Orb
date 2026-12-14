@@ -213,6 +213,10 @@ class FakeLLMClient:
     def is_aborted(self) -> bool:
         return self.abort_token.is_aborted
 
+    @property
+    def is_cut(self) -> bool:
+        return self.abort_token.is_cut
+
     async def complete(
         self,
         messages: list[dict],
@@ -246,7 +250,8 @@ class FakeLLMClient:
             gate.reached.set()
             await gate.release.wait()
 
-        if self.abort_token.is_aborted:
+        # Like the real client's race: a call Stop or a Skip of its step cut short ends here, and no later event of it is seen.
+        if self.abort_token.is_cut:
             return
 
         thoughts = self._reasoning.get(pass_name)
@@ -257,6 +262,8 @@ class FakeLLMClient:
             for delta in (head, tail):
                 if delta:
                     yield {"type": "reasoning", "delta": delta}
+                    if self.abort_token.is_cut:
+                        return
 
         failures = self._failures.get(pass_name)
         failure: list | None = None
@@ -273,6 +280,8 @@ class FakeLLMClient:
             text = payload.get("content", "")
             if text:
                 yield {"type": "content", "delta": text}
+                if self.abort_token.is_cut:
+                    return
             if failure is not None:
                 raise failure[1]
             # Faithful to a real provider: probs come back only when logprobs

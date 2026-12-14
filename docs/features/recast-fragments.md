@@ -165,6 +165,11 @@ remaining gated fragments run without asking.
 **Stop.** Stopping the turn cancels a pending gate request. Edits made before
 the Stop are kept, and no later fragment, Feedback, or workflow starts.
 
+**Skip.** Skip (Esc), on the status strip above the composer, cuts only the
+fragment call that is running, with its gate and strict retries: it changes
+nothing, and the next fragment still runs. Shift+click or Shift+Esc skips the
+rest of the Editor instead.
+
 ### Strict
 
 Each gate has its own **Strict** box. A strict gate does not let the draft

@@ -103,8 +103,8 @@ async def feedback_step(
     ):
         yield event
 
-    # A stop cuts the call short; its arguments are not a finished judgement.
-    if client.is_aborted:
+    # A stop or skip cuts the call short; its arguments are not a finished judgement.
+    if client.is_cut:
         yield {"type": "done", "result": FeedbackResult()}
         return
 
@@ -160,37 +160,40 @@ async def feedback_stage(
     if not live:
         return
 
-    yield {"event": "step_start", "data": {"step": "feedback"}}
     client = cfg.agent_lane.client
-    try:
-        async for event in timed_events(
-            feedback_step(
-                client,
-                cfg.agent_lane.base,
-                state.resp_text,
-                settings,
-                live,
-                writer_request=state.writer_request or [{"role": "user", "content": state.user_message}],
-                kv_tracker=kv_tracker,
-                reasoning_on=cfg.editor_reasoning_on,
-                reasoning_prefill=cfg.editor_reasoning_prefill,
-            ),
-            state.latency_breakdown,
-            "editor",
-            "Feedback fragments (combined)",
-            stopped=lambda: client.is_aborted,
-        ):
-            if event["type"] == "reasoning":
-                yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", event)}}
-            elif event["type"] == "done":
-                result: FeedbackResult = event["result"]
-                state.feedback_values = result.values
-                # A feedback fragment fires when it returned a value, as a Director field does.
-                cooldowns = {str(fragment["id"]): int(fragment.get("cooldown_turns") or 0) for fragment in live}
-                state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, list(result.values), cooldowns)
-    except Exception as exc:
-        logger.exception("Feedback step failed; the reply keeps no feedback")
-        yield step_failure_warning(exc, "feedback", stage=STAGE_AFTER_REPLY)
+    # A skipped feedback call leaves the reply without feedback, like a failed one.
+    with client.abort_token.skippable("feedback") as scope:
+        yield {"event": "step_start", "data": {"step": "feedback"}}
+        try:
+            async for event in timed_events(
+                feedback_step(
+                    client,
+                    cfg.agent_lane.base,
+                    state.resp_text,
+                    settings,
+                    live,
+                    writer_request=state.writer_request or [{"role": "user", "content": state.user_message}],
+                    kv_tracker=kv_tracker,
+                    reasoning_on=cfg.editor_reasoning_on,
+                    reasoning_prefill=cfg.editor_reasoning_prefill,
+                ),
+                state.latency_breakdown,
+                "editor",
+                "Feedback fragments (combined)",
+                interrupted=scope.interruption,
+            ):
+                if event["type"] == "reasoning":
+                    yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", event)}}
+                elif event["type"] == "done":
+                    result: FeedbackResult = event["result"]
+                    state.feedback_values = result.values
+                    # A feedback fragment fires when it returned a value, as a Director field does.
+                    cooldowns = {str(fragment["id"]): int(fragment.get("cooldown_turns") or 0) for fragment in live}
+                    state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, list(result.values), cooldowns)
+        except Exception as exc:
+            if not scope.cut:
+                logger.exception("Feedback step failed; the reply keeps no feedback")
+                yield step_failure_warning(exc, "feedback", stage=STAGE_AFTER_REPLY)
     if state.feedback_values:
         yield {"event": "feedback", "data": {"values": state.feedback_values}}
     yield latency_event(state)

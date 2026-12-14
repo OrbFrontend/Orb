@@ -157,70 +157,76 @@ async def state_step(
     groups = [[fragment] for fragment in fragments] if per_fragment_on else [list(fragments)]
     hyperparams = extract_hyperparams(settings, lane="agent")
 
-    for index, group in enumerate(groups, 1):
-        if client.is_aborted:
-            break
-        yield {
-            "type": "step",
-            "data": step_data("state", [fragment.label for fragment in group], index=index, total=len(groups)),
-        }
-        aliases = entry_aliases(group, view)
-        # The group's live view of the shared schema: listed in the request and narrowing the call where the transport can.
-        live_schema = build_state_tool(group)
-        request = build_state_request(
-            group,
-            view,
-            aliases,
-            placement=placement,
-            tool_schema=live_schema,
-            scene_direction=scene_direction,
-            user_message=user_message,
-        )
-        if placement == "after_reply":
-            # Replay the Writer exchange so each call extends the warm Writer prefix.
-            trailing: list[ChatMessage] = [
-                *replay_reply(writer_request, reply_text or ""),
-                {"role": "user", "content": request},
-            ]
-        else:
-            trailing = [{"role": "user", "content": request}]
+    # The step is one skippable stage, and each group's call a sub-step inside it: a skipped call applies nothing and the
+    # next group still runs; a skipped stage keeps the groups that finished.
+    with client.abort_token.skippable("state"):
+        for index, group in enumerate(groups, 1):
+            if client.is_cut:
+                break
+            with client.abort_token.skippable("state", group[0].label if per_fragment_on else "") as scope:
+                yield {
+                    "type": "step",
+                    "data": step_data("state", [fragment.label for fragment in group], index=index, total=len(groups)),
+                }
+                aliases = entry_aliases(group, view)
+                # The group's live view of the shared schema: listed in the request and narrowing the call where the
+                # transport can.
+                live_schema = build_state_tool(group)
+                request = build_state_request(
+                    group,
+                    view,
+                    aliases,
+                    placement=placement,
+                    tool_schema=live_schema,
+                    scene_direction=scene_direction,
+                    user_message=user_message,
+                )
+                if placement == "after_reply":
+                    # Replay the Writer exchange so each call extends the warm Writer prefix.
+                    trailing: list[ChatMessage] = [
+                        *replay_reply(writer_request, reply_text or ""),
+                        {"role": "user", "content": request},
+                    ]
+                else:
+                    trailing = [{"role": "user", "content": request}]
 
-        resp: CompletionMessage = {}
-        try:
-            async for event in timed_events(
-                base.complete_into(
-                    client,
-                    resp,
-                    label="update_state",
-                    trailing=trailing,
-                    cache_replay_len=len(trailing) - 1,
-                    tool_choice=UPDATE_STATE_CHOICE,
-                    kv_tracker=kv_tracker,
-                    json_schema=live_schema["function"]["parameters"],
-                    **hyperparams,
-                    **reasoning_cfg(reasoning_on, reasoning_prefill),
-                ),
-                timing_entries,
-                "editor" if placement == "after_reply" else "director",
-                group[0].label if per_fragment_on else "State updates (combined)",
-                fragment_id=group[0].id if per_fragment_on else "",
-                stopped=lambda: client.is_aborted,
-            ):
-                yield event
-        except Exception as exc:
-            # Keep the reply saveable if an after-reply update fails.
-            logger.exception("State update call failed; keeping this group's state")
-            yield {"type": "failure", "error": exc}
-            continue
-        # A stop cut the call short: its operations may be half-written, so only the groups that finished apply.
-        if client.is_aborted:
-            break
+                resp: CompletionMessage = {}
+                try:
+                    async for event in timed_events(
+                        base.complete_into(
+                            client,
+                            resp,
+                            label="update_state",
+                            trailing=trailing,
+                            cache_replay_len=len(trailing) - 1,
+                            tool_choice=UPDATE_STATE_CHOICE,
+                            kv_tracker=kv_tracker,
+                            json_schema=live_schema["function"]["parameters"],
+                            **hyperparams,
+                            **reasoning_cfg(reasoning_on, reasoning_prefill),
+                        ),
+                        timing_entries,
+                        "editor" if placement == "after_reply" else "director",
+                        group[0].label if per_fragment_on else "State updates (combined)",
+                        fragment_id=group[0].id if per_fragment_on else "",
+                        interrupted=scope.interruption,
+                    ):
+                        yield event
+                except Exception as exc:
+                    # Keep the reply saveable if an after-reply update fails; a cut call's failure is its cut.
+                    if not scope.cut:
+                        logger.exception("State update call failed; keeping this group's state")
+                        yield {"type": "failure", "error": exc}
+                    continue
+                # A cut call's operations may be half-written, so only the groups that finished apply.
+                if scope.cut:
+                    continue
 
-        raw = json.dumps(resp, default=str)
-        logger.info("State step output:\n%s", raw)
-        ops, parse_rejections = parse_state_call(parse_tool_calls(resp), group, aliases, known_ids=known_ids)
-        events, rejections = plan_state_ops(ops, {fragment.id: fragment for fragment in group}, view, source="agent")
-        result.events.extend(events)
-        result.rejections.extend([*parse_rejections, *rejections])
+            raw = json.dumps(resp, default=str)
+            logger.info("State step output:\n%s", raw)
+            ops, parse_rejections = parse_state_call(parse_tool_calls(resp), group, aliases, known_ids=known_ids)
+            events, rejections = plan_state_ops(ops, {fragment.id: fragment for fragment in group}, view, source="agent")
+            result.events.extend(events)
+            result.rejections.extend([*parse_rejections, *rejections])
 
     yield {"type": "done", "result": result}

@@ -715,8 +715,8 @@ async def judge_pass(turn: JudgeTurn, *, abort: AbortToken | None = None) -> Jud
 async def _issue(pending: Sequence[_Item], turn: JudgeTurn, *, abort: AbortToken | None) -> int:
     config = turn.config
     client = DecisionClient(config.url, config.api_key, config.model, timeout=REQUEST_TIMEOUT_SECONDS, proxy=config.proxy)
-    if abort is not None and abort.is_aborted:
-        raise DecisionCancelled("stopped during the judge pass")
+    if abort is not None and abort.is_cut:
+        raise DecisionCancelled("stopped or skipped during the judge pass")
     batches = _batches(pending)
     sent = batches[:MAX_BATCHES]
     for batch in batches[len(sent) :]:

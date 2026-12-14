@@ -575,6 +575,12 @@ class CompressRequest(BaseModel):
     keep_count: int  # must be one of 2, 4, 6, 8
 
 
+class SkipStepRequest(BaseModel):
+    # The step to skip, as the turn's ``skippable`` event named it: its innermost scope, or an enclosing one to skip the
+    # whole stage.
+    scope_id: int
+
+
 class CheckpointRequest(BaseModel):
     title: str | None = None
 

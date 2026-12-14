@@ -49,7 +49,7 @@ import {
   prewarmExpressionLabels,
   startExpressionPlayback,
 } from "./expression_playback.js";
-import { generationStepDetail, generationStepLabel } from "./generation_status.js";
+import { generationStepDetail, generationStepLabel, skipTitle } from "./generation_status.js";
 import { restNotice, speakerAvatarCell, speakerLabel, unansweredHint } from "./group_cast.js";
 import {
   consumeSpeakerOverride,
@@ -290,6 +290,7 @@ export function syncStreamControls() {
   syncSendButton();
   $("send-btn").style.display = stoppable ? "none" : "flex";
   $("stop-btn").style.display = stoppable ? "flex" : "none";
+  syncSkipButton();
   const cm = $("chat-messages");
   if (cm) cm.classList.toggle("streaming", active);
   if (active && !S.groupCast) onTurnStart();
@@ -298,7 +299,70 @@ export function syncStreamControls() {
 
 function stopGeneration() {
   S.streamOp?.stop();
+  syncSkipButton();
 }
+
+// The steps Skip may target in the turn on screen, outermost first; none once Stop is pressed or the stream has ended.
+function skipTargets() {
+  const turn = S.turn;
+  if (!turnActive() || turn.phase === "settling" || !S.streamOp || S.streamOp.stopping) return [];
+  return turn.skippable || [];
+}
+
+/** Show Skip on the status strip while the turn on screen runs; enable it only while a step it may skip is open. */
+function syncSkipButton() {
+  const btn = $("skip-btn");
+  if (!btn) return;
+  const scopes = skipTargets();
+  btn.style.display = turnActive() && !S.proseRewriteMsgId ? "flex" : "none";
+  btn.disabled = !scopes.length || S.turn.skipPending != null;
+  btn.title = skipTitle(scopes);
+}
+
+/**
+ * Skip the running step: its innermost call, or with *whole* the outermost step open around it. The turn keeps what
+ * finished and goes on. An answer that nothing was skipped (the step had already ended) re-enables the button.
+ */
+async function skipStep(whole) {
+  const op = S.streamOp;
+  const turn = S.turn;
+  const scopes = skipTargets();
+  if (!op || !scopes.length || turn.skipPending != null) return;
+  const target = whole ? scopes[0] : scopes[scopes.length - 1];
+  turn.skipPending = target.id;
+  syncSkipButton();
+  let skipped = false;
+  try {
+    skipped = !!(
+      await api.post(`/conversations/${op.convId}/skip?operation_id=${op.record.id}`, { scope_id: target.id })
+    )?.skipped;
+  } catch (e) {
+    notifyError("Couldn't skip the step.", { sentence: e?.message || "" });
+  }
+  // A skipped step clears the pending mark when the turn announces its open steps again.
+  if (!skipped && turn.skipPending === target.id) turn.skipPending = null;
+  if (isViewing(op.state)) syncSkipButton();
+}
+
+/**
+ * Esc skips the running call and Shift+Esc the whole step, like a click and Shift+click on Skip. It runs on window, after
+ * every document-level Escape (modals, popovers, the flyout, a ghost suggestion), and only when none of them took it; it
+ * leaves other text fields alone, so their own Escape (an edit box, the magic input) still cancels them.
+ */
+function onSkipKeydown(e) {
+  if (e.key !== "Escape" || e.defaultPrevented || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.isComposing)
+    return;
+  if (S.documentMode) return;
+  const t = e.target;
+  if (t instanceof Element && t.id !== "chat-input" && (t.matches("input, textarea, select") || t.isContentEditable))
+    return;
+  const btn = $("skip-btn");
+  if (!btn || btn.disabled || btn.style.display === "none") return;
+  e.preventDefault();
+  skipStep(e.shiftKey);
+}
+
+window.addEventListener("keydown", onSkipKeydown);
 
 function createStreamingDiv(name = null, memberId = null) {
   cancelStreamingPaint();
@@ -797,6 +861,15 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
     case "token":
       onToken();
       break;
+    case "skippable": {
+      try {
+        const scopes = JSON.parse(data).scopes;
+        state.turn.skippable = Array.isArray(scopes) ? scopes : [];
+        state.turn.skipPending = null;
+        if (isViewing(state)) syncSkipButton();
+      } catch (_) {}
+      break;
+    }
     case "draft_update":
       try {
         const draft = JSON.parse(data).draft;
@@ -1411,6 +1484,7 @@ function discardQueuedEdit(button) {
 registerActions("chat", {
   send: () => sendMessage(),
   stop: () => stopGeneration(),
+  skip: (_el, e) => skipStep(!!e?.shiftKey),
   continue: () => continueFromUser(),
   regenerate: (el) => regenerate(Number(el.dataset.msgId)),
   regenerateFromUser: (el) => regenerateFromUser(Number(el.dataset.msgId)),

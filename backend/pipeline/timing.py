@@ -9,12 +9,18 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from ..database.models import GenerationTimingRow
+from ..inference import Interruption
 from .events import LatencyEvent
 
 if TYPE_CHECKING:
     from .state import TurnState
 
 Event = TypeVar("Event", bound=Mapping[str, Any])
+
+
+# A row's status when the user skipped the step; "skipped" is a fragment gate's choice not to edit.
+USER_SKIPPED = "user_skipped"
+_INTERRUPTED_STATUS = {"stopped": "stopped", "skipped": USER_SKIPPED}
 
 
 @contextmanager
@@ -24,9 +30,12 @@ def measure_step(
     label: str,
     *,
     fragment_id: str = "",
-    stopped: Callable[[], bool] | None = None,
+    interrupted: Callable[[], Interruption] | None = None,
 ) -> Iterator[GenerationTimingRow]:
-    """Keep elapsed time even when a step fails or is interrupted."""
+    """Keep elapsed time even when a step fails or is interrupted.
+
+    *interrupted* says, as the step ends, whether Stop or a Skip cut it short (``SkipScope.interruption``).
+    """
     entry: GenerationTimingRow = {"phase": phase, "label": label, "elapsed_ms": 0, "status": "completed"}
     if fragment_id:
         entry["fragment_id"] = fragment_id
@@ -41,8 +50,8 @@ def measure_step(
         raise
     finally:
         entry["elapsed_ms"] = max(0, int((time.monotonic() - started) * 1000))
-        if stopped is not None and stopped():
-            entry["status"] = "stopped"
+        if interrupted is not None and (cut := interrupted()):
+            entry["status"] = _INTERRUPTED_STATUS[cut]
         if entries is not None:
             entries.append(entry)
 
@@ -53,11 +62,11 @@ async def timed_events(
     phase: str,
     label: str,
     *,
-    stopped: Callable[[], bool] | None = None,
+    interrupted: Callable[[], Interruption] | None = None,
     fragment_id: str = "",
 ) -> AsyncGenerator[Event, None]:
     """Relay events unchanged and record the step, including handled failures."""
-    with measure_step(entries, phase, label, stopped=stopped, fragment_id=fragment_id) as entry:
+    with measure_step(entries, phase, label, interrupted=interrupted, fragment_id=fragment_id) as entry:
         iterator = aiter(events)
         try:
             async for event in iterator:

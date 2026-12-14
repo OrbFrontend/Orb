@@ -267,14 +267,14 @@ async def reported_once(events: AsyncIterator[PublicTurnEvent], abort: AbortToke
     The rule every step follows: a failed call ends its own step, never the turn -- only the Writer's failure is the turn's
     ``error`` -- and the step says so with a ``warning``. One outage fails every Agent call of a turn, so a warning whose step or
     whose cause this stream already reported is dropped (the log keeps each failure), and none is sent once the turn is
-    stopped, which explains itself.
+    stopped, or while the step it comes from was skipped: both explain themselves.
     """
     steps: set[str] = set()
     causes: set[tuple] = set()
     async for event in events:
         if event.get("event") == "warning":
             data = event.get("data")
-            if abort is not None and abort.is_aborted:
+            if abort is not None and abort.is_cut:
                 continue
             if isinstance(data, Mapping):
                 step, cause = str(data.get("headline", "")), _warning_cause(data)

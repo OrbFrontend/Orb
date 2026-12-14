@@ -13,7 +13,7 @@ from urllib.parse import urlsplit, urlunsplit
 import httpx
 
 from . import providers
-from .client import AbortToken
+from .abort import AbortToken
 from .errors import llm_call_error
 from .ledger import LEDGER
 
@@ -254,8 +254,8 @@ class DecisionClient:
         timeout: float | None = None,
         abort: AbortToken | None = None,
     ) -> DecisionResponse:
-        if abort is not None and abort.is_aborted:
-            raise DecisionCancelled("stopped before the decision request was sent")
+        if abort is not None and abort.is_cut:
+            raise DecisionCancelled("stopped or skipped before the decision request was sent")
         body = {
             "model": self.model,
             self.dialect.decision_state_field: state,
@@ -274,12 +274,12 @@ class DecisionClient:
     async def _race_abort(self, call: asyncio.Future, abort: AbortToken | None) -> Any:
         if abort is None:
             return await call
-        waiter = asyncio.ensure_future(abort.wait())
+        waiter = asyncio.ensure_future(abort.wait_cut())
         try:
             done, _ = await asyncio.wait({call, waiter}, return_when=asyncio.FIRST_COMPLETED)
             if call in done:
                 return call.result()
-            raise DecisionCancelled("stopped while the decision request was in flight")
+            raise DecisionCancelled("stopped or skipped while the decision request was in flight")
         finally:
             waiter.cancel()
 
