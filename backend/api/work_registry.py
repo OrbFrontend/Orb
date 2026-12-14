@@ -278,6 +278,20 @@ class WorkRegistry:
             return {"active": True, "settled": False}
         return {"active": True, "settled": True}
 
+    def skip_stream_step(self, key: str, scope_id: int, *, operation_id: str | None) -> bool:
+        """Cut the step *scope_id* of the stream on *key*, so its turn goes on with the next; whether it was cut.
+
+        Only the registered stream's own open step is cut: a stale or foreign operation, a stream already stopping, or a step
+        that has closed (or is not skippable yet) is refused and changes nothing.
+        """
+        stream = self.stream(key)
+        if stream is None or stream.abort_token is None or stream.settling:
+            return False
+        if operation_id is not None and stream.operation_id != operation_id:
+            return False
+        # After Stop every open scope is cut already, so ``skip`` refuses on its own.
+        return stream.abort_token.skip(scope_id)
+
     def start_job(
         self, key: str, coro: Coroutine[Any, Any, _T], *, job: str | None, message_id: int | None
     ) -> asyncio.Task[_T]:

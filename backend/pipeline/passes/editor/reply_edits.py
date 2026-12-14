@@ -176,7 +176,8 @@ class _JudgeBudget:
     seconds: float = GATE_BUDGET_SECONDS
 
 
-# What a fragment's gates say about the draft: edit it, leave it (skipped, or a retry's gates are met), or Stop.
+# What a fragment's gates say about the draft: edit it, leave it (skipped, or a retry's gates are met), or stop editing it
+# (Stop, or a Skip of its call).
 _Verdict = Literal["edit", "skip", "stop"]
 
 
@@ -240,7 +241,7 @@ class _Gates:
         finally:
             budget.seconds = max(0.0, budget.seconds - (time.monotonic() - started))
         self.calls.append(_attempt(record, attempt))
-        if self.client.is_aborted:
+        if self.client.is_cut:
             return "stop"
         if not record["arguments"]["fired"]:
             logger.info("Reply-edit fragment %r %s by its gate", fragment_id, outcome)
@@ -354,112 +355,114 @@ async def reply_edit_step(
     made: Counter[str] = Counter()
 
     for fragments in calls:
-        if client.is_aborted:
+        # Stop, or a Skip of the whole Editor. A skipped call ends only its own fragments: a Judge gate it cut leaves them
+        # unedited, and the next call still runs.
+        if client.is_cut:
             break
         kind = _kind(fragments[0])
         build_prompt, tool_choice = _KINDS[kind]
         made[kind] += 1
         index = made[kind]
-        yield _step_event(kind, fragments, index=index, total=totals[kind])
-
         only = fragments[0] if len(fragments) == 1 else None
-        with measure_step(
-            timing_entries,
-            "editor",
-            _label(only) if only else f"{kind.title()} fragments (combined)",
-            fragment_id=only["id"] if only else "",
-            stopped=lambda: client.is_aborted,
-        ) as timing:
-            checked = await _triage(
-                [
-                    _Gates(each, client, all_calls, conditions, judge_config, effective_msg, recent_replies, macros)
-                    for each in fragments
-                ],
-                current,
-                1,
-                judge_budget,
-            )
-            stopped = checked is None
-            live = checked or []
-            if checked == []:
-                timing["status"] = "skipped"
-            max_edits = 1 + (STRICT_MAX_RETRIES if any(gates.strict for gates in live) else 0)
-            edits = 0
-            fired: set[str] = set()
-            while live:
-                if edits == max_edits:
-                    # Only strict fragments are still live after the first edit.
-                    for gates in live:
-                        all_calls.append(_strict_limit_record(gates.fragment, edits))
-                        logger.warning(
-                            "Strict fragment %r still triggered after %d edits; keeping the last", gates.fragment["id"], edits
-                        )
-                    break
-                edits += 1
-                if edits > 1:
-                    yield _step_event(
-                        kind, [gates.fragment for gates in live], index=index, total=totals[kind], retry=edits - 1
-                    )
-                label = ", ".join(_label(gates.fragment) for gates in live)
-                ids = [gates.fragment.get("id", "") for gates in live]
-                resp: CompletionMessage = {}
-                try:
-                    async for event in _forced_edit_call(
-                        client,
-                        base,
-                        resp,
-                        current,
-                        build_prompt(*(with_condition(gates.fragment, gates.condition) for gates in live), draft=current),
-                        settings,
-                        writer_request=writer_request,
-                        tool_choice=tool_choice,
-                        kv_tracker=kv_tracker,
-                        reasoning_on=reasoning_on,
-                        reasoning_prefill=reasoning_prefill,
-                    ):
-                        yield event
-                except Exception as exc:
-                    timing["status"] = "failed"
-                    logger.exception("%s fragments %r failed; skipping them", kind.title(), ids)
-                    yield {"type": "failure", "during": kind, "label": label, "error": exc}
-                    break
-                # A stop cuts the call short; its edits may be half-written, so the
-                # draft keeps the earlier finished edits only.
-                if client.is_aborted:
-                    stopped = True
-                    break
+        only_label = _label(only) if only else ""
+        with client.abort_token.skippable(kind, only_label) as scope:
+            yield _step_event(kind, fragments, index=index, total=totals[kind])
 
-                parsed = parse_tool_calls(resp)
-                all_calls.extend(parsed)
-                before = current
-                if kind == "rewrite":
-                    current = rewritten_text(parsed, resp, label=f"Rewrite fragment {label!r}") or current
-                else:
-                    current = _apply_find_replace_calls(current, parsed, label=label)
-                changed = current != before
-                if changed:
-                    yield {"type": "draft_update", "draft": current}
-                    # A fragment fires when its call changed the draft, which starts its cooldown.
-                    for fragment_id in ids:
-                        if fragment_id not in fired:
-                            fired.add(fragment_id)
-                            yield {"type": "fired", "fragment_id": fragment_id}
-                logger.info(
-                    "%s fragments %r completed (edit=%d, changed=%s): %s",
-                    kind.title(),
-                    ids,
-                    edits,
-                    changed,
-                    json.dumps(resp, default=str),
+            with measure_step(
+                timing_entries,
+                "editor",
+                only_label if only else f"{kind.title()} fragments (combined)",
+                fragment_id=only["id"] if only else "",
+                interrupted=scope.interruption,
+            ) as timing:
+                checked = await _triage(
+                    [
+                        _Gates(each, client, all_calls, conditions, judge_config, effective_msg, recent_replies, macros)
+                        for each in fragments
+                    ],
+                    current,
+                    1,
+                    judge_budget,
                 )
-                live = [gates for gates in live if gates.strict]
-                # An edit that left the draft as it was leaves every verdict as it was too.
-                if changed and live:
-                    checked = await _triage(live, current, edits + 1, judge_budget)
-                    stopped = checked is None
-                    live = checked or []
-        if stopped:
-            break
+                live = checked or []
+                if checked == []:
+                    timing["status"] = "skipped"
+                max_edits = 1 + (STRICT_MAX_RETRIES if any(gates.strict for gates in live) else 0)
+                edits = 0
+                fired: set[str] = set()
+                while live:
+                    if edits == max_edits:
+                        # Only strict fragments are still live after the first edit.
+                        for gates in live:
+                            all_calls.append(_strict_limit_record(gates.fragment, edits))
+                            logger.warning(
+                                "Strict fragment %r still triggered after %d edits; keeping the last",
+                                gates.fragment["id"],
+                                edits,
+                            )
+                        break
+                    edits += 1
+                    if edits > 1:
+                        yield _step_event(
+                            kind, [gates.fragment for gates in live], index=index, total=totals[kind], retry=edits - 1
+                        )
+                    label = ", ".join(_label(gates.fragment) for gates in live)
+                    ids = [gates.fragment.get("id", "") for gates in live]
+                    resp: CompletionMessage = {}
+                    try:
+                        async for event in _forced_edit_call(
+                            client,
+                            base,
+                            resp,
+                            current,
+                            build_prompt(*(with_condition(gates.fragment, gates.condition) for gates in live), draft=current),
+                            settings,
+                            writer_request=writer_request,
+                            tool_choice=tool_choice,
+                            kv_tracker=kv_tracker,
+                            reasoning_on=reasoning_on,
+                            reasoning_prefill=reasoning_prefill,
+                        ):
+                            yield event
+                    except Exception as exc:
+                        if scope.cut:
+                            break
+                        timing["status"] = "failed"
+                        logger.exception("%s fragments %r failed; skipping them", kind.title(), ids)
+                        yield {"type": "failure", "during": kind, "label": label, "error": exc}
+                        break
+                    # A stop or skip cuts the call short; its edits may be half-written, so
+                    # the draft keeps the earlier finished edits only.
+                    if scope.cut:
+                        break
+
+                    parsed = parse_tool_calls(resp)
+                    all_calls.extend(parsed)
+                    before = current
+                    if kind == "rewrite":
+                        current = rewritten_text(parsed, resp, label=f"Rewrite fragment {label!r}") or current
+                    else:
+                        current = _apply_find_replace_calls(current, parsed, label=label)
+                    changed = current != before
+                    if changed:
+                        yield {"type": "draft_update", "draft": current}
+                        # A fragment fires when its call changed the draft, which starts its cooldown.
+                        for fragment_id in ids:
+                            if fragment_id not in fired:
+                                fired.add(fragment_id)
+                                yield {"type": "fired", "fragment_id": fragment_id}
+                    logger.info(
+                        "%s fragments %r completed (edit=%d, changed=%s): %s",
+                        kind.title(),
+                        ids,
+                        edits,
+                        changed,
+                        json.dumps(resp, default=str),
+                    )
+                    live = [gates for gates in live if gates.strict]
+                    # An edit that left the draft as it was leaves every verdict as it was too.
+                    if changed and live:
+                        live = await _triage(live, current, edits + 1, judge_budget) or []
 
     yield {"type": "done", "result": ReplyEditResult(draft=current, tool_calls=all_calls)}
 
@@ -488,7 +491,7 @@ async def subject_fixation_step(
     nominees = [category for category in nominate(tags, history_tags) if category not in present]
     if nominees:
         scores = await repeat_scores(draft, [reply.text for reply in history], nominees)
-        if client.is_aborted:
+        if client.is_cut:
             return
         streaks += [streak for category in nominees if (streak := confirm(category, scores[category]))]
     if not streaks:
@@ -509,7 +512,7 @@ async def subject_fixation_step(
         reasoning_prefill=reasoning_prefill,
     ):
         yield event
-    calls = [] if client.is_aborted else parse_tool_calls(resp)
+    calls = [] if client.is_cut else parse_tool_calls(resp)
     edited = _apply_find_replace_calls(draft, calls, label="subject_fixation", narration_only=True)
     if edited != draft:
         yield {"type": "draft_update", "draft": edited}

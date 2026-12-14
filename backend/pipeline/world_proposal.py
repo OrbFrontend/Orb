@@ -65,7 +65,6 @@ async def world_proposal_stage(
     if not worlds:
         return
 
-    yield {"event": "step_start", "data": {"step": "world_changes"}}
     writer_request: list[ChatMessage] = state.writer_request or [{"role": "user", "content": state.user_message}]
     # The steered paths hand the writer an OOC instruction; the step must judge what the user actually said instead (see
     # build_world_change_prompt). Compared against ``state.user_message`` -- always the writer's *text* input -- rather than
@@ -73,32 +72,35 @@ async def world_proposal_stage(
     steered = state.user_message.strip() != turn.user_message.strip()
 
     result = None
-    async for ev in timed_events(
-        world_change_step(
-            cfg.agent_lane.client,
-            cfg.agent_lane.base,
-            settings=settings,
-            entries=entries,
-            worlds=worlds,
-            reply_text=state.resp_text,
-            writer_request=writer_request,
-            original_user_message=turn.user_message if steered else "",
-            exchange_text=f"{turn.user_message}\n{state.resp_text}",
-            kv_tracker=kv_tracker,
-            reasoning_on=cfg.editor_reasoning_on,
-            reasoning_prefill=cfg.editor_reasoning_prefill,
-        ),
-        state.latency_breakdown,
-        "lorebook",
-        "Update",
-        stopped=lambda: cfg.agent_lane.client.is_aborted,
-    ):
-        if ev["type"] == "reasoning":
-            yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", ev)}}
-        elif ev["type"] == "failure":
-            yield step_failure_warning(ev["error"], "world_changes", stage=STAGE_AFTER_REPLY)
-        elif ev["type"] == "done":
-            result = ev["result"]
+    # A skipped proposal proposes nothing.
+    with cfg.agent_lane.client.abort_token.skippable("world_changes") as scope:
+        yield {"event": "step_start", "data": {"step": "world_changes"}}
+        async for ev in timed_events(
+            world_change_step(
+                cfg.agent_lane.client,
+                cfg.agent_lane.base,
+                settings=settings,
+                entries=entries,
+                worlds=worlds,
+                reply_text=state.resp_text,
+                writer_request=writer_request,
+                original_user_message=turn.user_message if steered else "",
+                exchange_text=f"{turn.user_message}\n{state.resp_text}",
+                kv_tracker=kv_tracker,
+                reasoning_on=cfg.editor_reasoning_on,
+                reasoning_prefill=cfg.editor_reasoning_prefill,
+            ),
+            state.latency_breakdown,
+            "lorebook",
+            "Update",
+            interrupted=scope.interruption,
+        ):
+            if ev["type"] == "reasoning":
+                yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", ev)}}
+            elif ev["type"] == "failure":
+                yield step_failure_warning(ev["error"], "world_changes", stage=STAGE_AFTER_REPLY)
+            elif ev["type"] == "done":
+                result = ev["result"]
 
     yield latency_event(state)
     if result is None:

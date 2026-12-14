@@ -67,73 +67,79 @@ async def sheet_update_stage(
     # A standalone two-message call on the agent lane's client, *not* an extension of its cached base -- the same posture the
     # public-profile drafter takes. A per-member call carrying the whole scene prefix would bill the cast's context once per
     # touched member for a question that only needs one sheet and one exchange.
-    yield {"event": "step_start", "data": {"step": "sheet_updates"}}
-    client, model = cfg.agent_lane.client, cfg.agent_lane.base.model
-    staged: list[dict] = []
-    for member in targets:
-        if client.is_aborted:
-            break
-        # The sheet this exchange reasons *from*: the member's undecided proposal when it still applies, otherwise what the
-        # member actually reads today. Only a proposal whose base still matches is carried -- a mismatch means the user edited
-        # the sheet by hand since, and their text wins.
-        prior = pending.get(member.member_id)
-        carried = (
-            str(prior["proposed_sheet"])
-            if prior is not None and str(prior["base_sheet"]) == member.private_sheet
-            else member.private_sheet
-        )
-        # A member with no sheet at all has nothing to carry forward, and a proposal built from "" would be the model inventing
-        # a character rather than recording a change to one.
-        if not carried.strip():
-            continue
-        try:
-            update = await propose_sheet_update(
-                client,
-                model,
-                member_name=member.name,
-                sheet=carried,
-                transcript=transcript,
-                settings=settings,
-                reasoning=PassReasoning(cfg.editor_reasoning_on, cfg.editor_reasoning_prefill),
+    # One skippable step: a Skip ends it, and the members already finished still stage.
+    with cfg.agent_lane.client.abort_token.skippable("sheet_updates"):
+        yield {"event": "step_start", "data": {"step": "sheet_updates"}}
+        client, model = cfg.agent_lane.client, cfg.agent_lane.base.model
+        staged: list[dict] = []
+        for member in targets:
+            if client.is_cut:
+                break
+            # The sheet this exchange reasons *from*: the member's undecided proposal when it still applies, otherwise what the
+            # member actually reads today. Only a proposal whose base still matches is carried -- a mismatch means the user edited
+            # the sheet by hand since, and their text wins.
+            prior = pending.get(member.member_id)
+            carried = (
+                str(prior["proposed_sheet"])
+                if prior is not None and str(prior["base_sheet"]) == member.private_sheet
+                else member.private_sheet
             )
-        except SheetUpdateUnavailable as exc:
-            logger.info("Sheet update for %s produced nothing usable: %s", member.name, exc)
-            continue
-        except Exception as exc:
-            logger.exception("Sheet update call failed for member %s; the rest of the exchange is unaffected", member.member_id)
-            yield step_failure_warning(exc, "sheet_updates", stage=STAGE_AFTER_REPLY)
-            continue
-        # A stop cut this call short; the members already finished still stage.
-        if client.is_aborted:
-            break
-        # On state.calls for the same reason the world stage puts its call there: the pass bills one request per touched member,
-        # and a billed call the inspector and the turn log never show is a cost with no record.
-        state.calls.append(
-            {
-                "name": SHEET_TOOL_NAME,
-                "arguments": {
-                    "member": member.name,
-                    "changed": update is not None,
-                    **({"summary": update["summary"]} if update else {}),
-                },
-            }
-        )
-        if update is None:
-            continue
-        staged.append(
-            {
-                "conversation_id": turn.conversation_id,
-                "member_id": member.member_id,
-                "exchange_id": turn.exchange_id,
-                # The member's *stored* sheet, not the text the call reasoned from: this is the value the apply re-checks
-                # against, and by review time the member may have been hand-edited, which is exactly the case this has to
-                # detect. When a pending proposal was carried forward the two differ, and it is this one -- the one an apply can
-                # actually match -- that has to be recorded.
-                "base_sheet": member.private_sheet,
-                "proposed_sheet": update["sheet"],
-                "summary": update["summary"],
-            }
-        )
+            # A member with no sheet at all has nothing to carry forward, and a proposal built from "" would be the model inventing
+            # a character rather than recording a change to one.
+            if not carried.strip():
+                continue
+            try:
+                update = await propose_sheet_update(
+                    client,
+                    model,
+                    member_name=member.name,
+                    sheet=carried,
+                    transcript=transcript,
+                    settings=settings,
+                    reasoning=PassReasoning(cfg.editor_reasoning_on, cfg.editor_reasoning_prefill),
+                )
+            except SheetUpdateUnavailable as exc:
+                logger.info("Sheet update for %s produced nothing usable: %s", member.name, exc)
+                continue
+            except Exception as exc:
+                if client.is_cut:
+                    break
+                logger.exception(
+                    "Sheet update call failed for member %s; the rest of the exchange is unaffected", member.member_id
+                )
+                yield step_failure_warning(exc, "sheet_updates", stage=STAGE_AFTER_REPLY)
+                continue
+            # A stop or skip cut this call short; the members already finished still stage.
+            if client.is_cut:
+                break
+            # On state.calls for the same reason the world stage puts its call there: the pass bills one request per touched member,
+            # and a billed call the inspector and the turn log never show is a cost with no record.
+            state.calls.append(
+                {
+                    "name": SHEET_TOOL_NAME,
+                    "arguments": {
+                        "member": member.name,
+                        "changed": update is not None,
+                        **({"summary": update["summary"]} if update else {}),
+                    },
+                }
+            )
+            if update is None:
+                continue
+            staged.append(
+                {
+                    "conversation_id": turn.conversation_id,
+                    "member_id": member.member_id,
+                    "exchange_id": turn.exchange_id,
+                    # The member's *stored* sheet, not the text the call reasoned from: this is the value the apply re-checks
+                    # against, and by review time the member may have been hand-edited, which is exactly the case this has to
+                    # detect. When a pending proposal was carried forward the two differ, and it is this one -- the one an apply can
+                    # actually match -- that has to be recorded.
+                    "base_sheet": member.private_sheet,
+                    "proposed_sheet": update["sheet"],
+                    "summary": update["summary"],
+                }
+            )
     if not staged:
         return
     # Persisted here rather than at the ``_result`` boundary the world proposals ride: a sheet proposal names an *exchange*,

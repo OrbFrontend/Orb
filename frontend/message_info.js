@@ -13,7 +13,7 @@ function latencyTime(ms) {
 }
 
 const PHASES = { director: "Director", lorebook: "Lorebook", writer: "Writer", editor: "Editor" };
-const STATUS_LABELS = { failed: "Failed", stopped: "Stopped", skipped: "Skipped by gate" };
+const STATUS_LABELS = { failed: "Failed", stopped: "Stopped", skipped: "Skipped by gate", user_skipped: "Skipped" };
 
 function breakdownHtml(breakdown) {
   const entries = (Array.isArray(breakdown) ? breakdown : []).filter(

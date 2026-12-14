@@ -5,7 +5,7 @@ import contextlib
 import json
 import logging
 import re
-from collections.abc import AsyncGenerator, AsyncIterator, Callable, Mapping, Sequence
+from collections.abc import AsyncIterator, Callable, Mapping, Sequence
 from typing import Any, TypeVar, cast
 
 import httpx
@@ -15,6 +15,7 @@ from ..core.llm_types import CompletionDone, CompletionEvent, CompletionMessage,
 from ..core.settings import Settings
 from . import anthropic, endpoint_profiles, gpu_swap, prompt_cache, providers, text_completion
 from . import reasoning_format as rf
+from .abort import AbortToken, until_aborted
 from .chat_stream import ChatStream, consume_openai
 from .errors import EndpointConfigError, LLMCallError, PromptShapeError, classify, llm_call_error
 from .gemma_tool_format import gemma_call_json, parse_gemma_tool_calls
@@ -24,64 +25,7 @@ from .schema import strictify_schema
 logger = logging.getLogger(__name__)
 
 
-class AbortToken:
-    """Shared stop signal for all clients in one turn.
-
-    All clients in a turn hold the same token, so calling ``abort()`` once
-    stops every ongoing completion -- no per-client fan-out needed.
-    """
-
-    def __init__(self) -> None:
-        self._event = asyncio.Event()
-
-    def abort(self) -> None:
-        self._event.set()
-
-    @property
-    def is_aborted(self) -> bool:
-        return self._event.is_set()
-
-    async def wait(self) -> None:
-        await self._event.wait()
-
-
-_T = TypeVar("_T")
 _M = TypeVar("_M", bound=Mapping[str, Any])
-
-
-async def until_aborted(events: AsyncIterator[_T], token: AbortToken) -> AsyncGenerator[_T, None]:
-    """Yield *events* until *token* fires, then interrupt the source.
-
-    Each step is raced against the token. On a stop (or if the caller is cancelled) the pending step is cancelled and awaited,
-    and the source is closed, so work it had in flight -- a local rewrite, a remote render -- is torn down rather than left
-    running unread. An event that arrives once the token has fired is discarded: it may have been built from a call the stop cut
-    short.
-    """
-    it = aiter(events)
-    abort_wait = asyncio.ensure_future(token.wait())
-    step: asyncio.Future[_T] | None = None
-    try:
-        while not token.is_aborted:
-            step = asyncio.ensure_future(anext(it))
-            await asyncio.wait({step, abort_wait}, return_when=asyncio.FIRST_COMPLETED)
-            if token.is_aborted:
-                return
-            try:
-                event = step.result()
-            except StopAsyncIteration:
-                return
-            step = None
-            yield event
-    finally:
-        abort_wait.cancel()
-        if step is not None:
-            step.cancel()
-            with contextlib.suppress(BaseException):
-                await step
-        aclose = getattr(it, "aclose", None)
-        if aclose is not None:
-            with contextlib.suppress(Exception):
-                await aclose()
 
 
 def reasoning_cfg(on: bool, prefill: str = "", *, preserve: bool = False) -> dict:
@@ -319,7 +263,13 @@ class LLMClient:
 
     @property
     def is_aborted(self) -> bool:
+        """Whether the turn was stopped (see :mod:`.abort`)."""
         return self.abort_token.is_aborted
+
+    @property
+    def is_cut(self) -> bool:
+        """Whether the call running now must end: Stop, or a Skip of the step it runs in (see :mod:`.abort`)."""
+        return self.abort_token.is_cut
 
     def request_headers(self) -> dict:
         """The auth and extra headers every native request carries."""
@@ -453,7 +403,7 @@ class LLMClient:
             transport = self._complete_chat
 
         # Retry transient server failures via _with_retry, which re-opens a fresh transport stream per attempt.
-        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait) as admitted:
+        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
             if not admitted:
                 return
             async for event in self._with_retry(lambda: transport(messages, model, tools, tool_choice, **params)):
@@ -462,11 +412,11 @@ class LLMClient:
     async def _with_retry(self, open_stream: Callable[[], AsyncIterator[CompletionEvent]]) -> AsyncIterator[CompletionEvent]:
         """Retry fresh streams on transient failures only before the first yielded event.
 
-        Race the entire attempt against Stop, including setup and template preparation.
-        Keep already yielded deltas; aborted calls have no result.
+        Race the entire attempt against Stop and a Skip of its step, including setup and template preparation.
+        Keep already yielded deltas; cut calls have no result.
         """
         attempt = 0
-        while not self.is_aborted:
+        while not self.is_cut:
             produced = False
             try:
                 async for event in until_aborted(open_stream(), self.abort_token):
@@ -475,38 +425,32 @@ class LLMClient:
                 return
             except httpx.HTTPError as exc:
                 stream_event = isinstance(exc, LLMCallError) and exc.stream_event
-                if (
-                    produced
-                    or stream_event
-                    or self.is_aborted
-                    or attempt >= self.retry.count
-                    or not self.retry.should_retry(exc)
-                ):
+                if produced or stream_event or self.is_cut or attempt >= self.retry.count or not self.retry.should_retry(exc):
                     raise
                 attempt += 1
                 detail = f"HTTP {exc.response.status_code}" if isinstance(exc, httpx.HTTPStatusError) else type(exc).__name__
                 logger.warning("LLM retry %d/%d after %s; waiting %.1fs", attempt, self.retry.count, detail, self.retry.delay)
                 if not await self._sleep_or_abort(self.retry.delay):
-                    raise  # aborted mid-wait: surface the real error, stop retrying
+                    raise  # cut mid-wait: surface the real error, stop retrying
 
     async def _sleep_or_abort(self, delay: float) -> bool:
-        """Wait up to *delay* seconds, returning early if the turn is aborted.
+        """Wait up to *delay* seconds, returning early if the call is cut.
 
-        Returns True if the full delay elapsed, False if aborted first, so the retry loop drops out immediately on Stop instead
-        of sleeping out its remaining attempts. The abort token is a shared ``asyncio.Event``; waiting on it (rather than a bare
-        ``asyncio.sleep``) is what makes the delay interruptible.
+        Returns True if the full delay elapsed, False if cut first, so the retry loop drops out immediately on Stop (or a Skip of
+        its step) instead of sleeping out its remaining attempts. Waiting on the token (rather than a bare ``asyncio.sleep``) is
+        what makes the delay interruptible.
         """
         if delay <= 0:
-            return not self.is_aborted
+            return not self.is_cut
         try:
-            await asyncio.wait_for(self.abort_token.wait(), timeout=delay)
-            return False  # abort fired within the delay
+            await asyncio.wait_for(self.abort_token.wait_cut(), timeout=delay)
+            return False  # cut within the delay
         except TimeoutError:
-            return True  # full delay elapsed, no abort
+            return True  # full delay elapsed, no cut
 
     def _audit_structured_reply(self, model: str, content: str, finish_reason: str | None) -> bool:
         """Record that a structured reply did not honor its requested schema, or could not finish under it."""
-        if not content or self.abort_token.is_aborted:
+        if not content or self.abort_token.is_cut:
             return False
         if finish_reason == "length":
             # A plain cut-off proves nothing. One that spent its tail on whitespace does: the grammar wanted a key the model
@@ -740,7 +684,7 @@ class LLMClient:
                                     url=route.url,
                                     model=model,
                                     api_key=self.api_key,
-                                    is_aborted=lambda: self.is_aborted,
+                                    is_aborted=lambda: self.is_cut,
                                 ):
                                     yield event
                             else:
@@ -752,7 +696,7 @@ class LLMClient:
                                     url=route.url,
                                     model=model,
                                     api_key=self.api_key,
-                                    is_aborted=lambda: self.is_aborted,
+                                    is_aborted=lambda: self.is_cut,
                                     max_tokens=outbound.get("max_tokens"),
                                 ):
                                     yield event
@@ -970,7 +914,7 @@ class LLMClient:
         *template_thinking* renders a reasoning-off call with thinking on and closes the thought at the tail, keeping the
         lane's prefix (see :func:`lane_template_thinking`).
         """
-        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait) as admitted:
+        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
             if not admitted:
                 raise gpu_swap.GpuSwapError("Stopped while waiting for ComfyUI to free the GPU.")
             return await self._render_prompt(
@@ -1214,7 +1158,7 @@ class LLMClient:
 
     async def complete_raw(self, prompt: str, model: str, **params: Any) -> AsyncIterator[CompletionEvent]:
         """Stream a raw completion for prompt."""
-        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait) as admitted:
+        async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
             if not admitted:
                 return
             async for event in self._with_retry(lambda: self._complete_raw(prompt, model, **params)):

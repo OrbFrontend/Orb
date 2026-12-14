@@ -84,12 +84,15 @@ async def world_change_step(
         ):
             yield event
     except Exception as exc:
+        if client.is_cut:
+            yield {"type": "done", "result": WorldChangeResult()}
+            return
         logger.exception("World-change proposal call failed; proposing nothing")
         yield {"type": "failure", "error": exc}
         yield {"type": "done", "result": WorldChangeResult(failed=True)}
         return
-    # A stop cut the call short: a half-streamed proposal proposes nothing.
-    if client.is_aborted:
+    # A stop or skip cut the call short: a half-streamed proposal proposes nothing.
+    if client.is_cut:
         yield {"type": "done", "result": WorldChangeResult()}
         return
 

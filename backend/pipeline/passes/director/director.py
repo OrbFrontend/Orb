@@ -273,35 +273,47 @@ async def _forced_call(
     timing_label: str,
     log_name: str,
     fragment_id: str = "",
+    step: Mapping[str, Any] | None = None,
 ) -> AsyncIterator[Mapping[str, Any]]:
     """Make one forced *tool_name* call, relaying its events, and fill *call*; ``direct_scene`` arguments outside *keep* are
     dropped from the record, as the model often fills fields the byte-stable schema offers but the call does not want.
+
+    The call is one skippable sub-step, announced by *step* when given. A call Stop or Skip cut short leaves *call* empty.
     """
     resp: CompletionMessage = {}
-    try:
-        async for event in timed_events(
-            base.complete_into(
-                client,
-                resp,
-                label=f"director:{tool_name}",
-                trailing=trailing,
-                tool_choice=require_tool(tool_name)["choice"],
-                kv_tracker=kv_tracker,
-                json_schema=json_schema,
-                **call_params,
-            ),
-            timing_entries,
-            "director",
-            timing_label,
-            fragment_id=fragment_id,
-            stopped=lambda: client.is_aborted,
-        ):
-            yield event
-    except Exception as exc:
-        # A failed call skips its fields but must not propagate: the remaining calls and the writer still run, like the
-        # lorebook-select and state steps. Aborting the turn here would also skip persisting the finished reply.
-        logger.exception("Agent tool=%s: call failed; skipping", log_name)
-        yield {"type": "failure", "error": exc}
+    with client.abort_token.skippable("director", timing_label) as scope:
+        if step is not None:
+            yield step
+        try:
+            async for event in timed_events(
+                base.complete_into(
+                    client,
+                    resp,
+                    label=f"director:{tool_name}",
+                    trailing=trailing,
+                    tool_choice=require_tool(tool_name)["choice"],
+                    kv_tracker=kv_tracker,
+                    json_schema=json_schema,
+                    **call_params,
+                ),
+                timing_entries,
+                "director",
+                timing_label,
+                fragment_id=fragment_id,
+                interrupted=scope.interruption,
+            ):
+                yield event
+        except Exception as exc:
+            if scope.cut:
+                logger.info("Agent tool=%s: call cut short: %s", log_name, exc)
+                return
+            # A failed call skips its fields but must not propagate: the remaining calls and the writer still run, like the
+            # lorebook-select and state steps. Aborting the turn here would also skip persisting the finished reply.
+            logger.exception("Agent tool=%s: call failed; skipping", log_name)
+            yield {"type": "failure", "error": exc}
+            return
+    if scope.cut:
+        logger.info("Agent tool=%s: cut short, discarding its output", log_name)
         return
     call.raw = json.dumps(resp, default=str)
     logger.info("Agent tool=%s output:\n%s", log_name, call.raw)
@@ -446,7 +458,8 @@ async def director_pass(
 
     t0 = time.monotonic()
     for name in tool_names:
-        if client.is_aborted:
+        # Stop, or a Skip of the whole Director stage; a skipped call only ends itself.
+        if client.is_cut:
             break
         tool_schema = next((s for s in tool_schemas if s["function"]["name"] == name), None)
         # Only the group driver widens direct_scene with a speaking plan, so its
@@ -461,13 +474,12 @@ async def director_pass(
             total = sum(1 for stage in stages if stage is None or stage["id"] not in resting)
             made = 0
             for stage in stages:
-                if client.is_aborted:
+                if client.is_cut:
                     break
                 if stage is None or stage["id"] not in resting:
                     target = stage["id"] if stage else "moods"
                     step_label = _fragment_label(stage) if stage else "Moods"
                     made += 1
-                    yield _step_event([step_label], index=made, total=total)
                     keep = {stage["id"]} if stage else {"moods", *(fragment["id"] for fragment in riding)}
                     step_tail = build_director_scene_step_prompt(
                         user_message,
@@ -514,6 +526,7 @@ async def director_pass(
                         timing_label=step_label,
                         log_name=f"direct_scene target={target}",
                         fragment_id=target,
+                        step=_step_event([step_label], index=made, total=total),
                     ):
                         yield event
                     last_raw = call.raw or last_raw
@@ -532,7 +545,7 @@ async def director_pass(
                             plan.add_field(stage, val)
                 if stage is not None:
                     passed.add(stage["id"])
-                if run_middle is not None and stage is not None and stage["id"] in points.between and not client.is_aborted:
+                if run_middle is not None and stage is not None and stage["id"] in points.between and not client.is_cut:
                     # The Moods call always follows, and announces itself.
                     async for event in _ask_judge(
                         run_middle, stage["id"], plan, filled=bool(extra_fields.get(stage["id"])), resume=False
@@ -543,7 +556,7 @@ async def director_pass(
         # snapshot after a combined call, as its values are added to the plan in fragment order.
         segments = _segments(scene_rows, points.splits) if name == "direct_scene" else [[]]
         for index, segment in enumerate(segments):
-            if client.is_aborted:
+            if client.is_cut:
                 break
             last = index == len(segments) - 1
             live_rows = [*(fragment for fragment in segment if fragment["id"] not in resting), *(riding if last else [])]
@@ -587,8 +600,6 @@ async def director_pass(
                 tail = lorebook_prefix + (notes_prefix if name == "direct_scene" else "") + tool_tail
                 content = build_multimodal_content(tail, attachments)
                 trailing: list[ChatMessage] = [{"role": "user", "content": content}]
-                if name == "direct_scene" and live_rows:
-                    yield _step_event([_fragment_label(fragment) for fragment in live_rows])
                 call = _Call()
                 async for event in _forced_call(
                     call,
@@ -613,6 +624,8 @@ async def director_pass(
                         else name
                     ),
                     log_name=name,
+                    # Announced even with no fragment to name, so the call's own scope is skippable from its start.
+                    step=_step_event([_fragment_label(fragment) for fragment in live_rows] if name == "direct_scene" else []),
                 ):
                     yield event
                 last_raw = call.raw or last_raw
@@ -627,7 +640,7 @@ async def director_pass(
                 passed.add(fid)
                 if fid not in resting:
                     plan.add_field(fragment, extra_fields.get(fid))
-                if run_middle is not None and fid in points.between and not client.is_aborted:
+                if run_middle is not None and fid in points.between and not client.is_cut:
                     async for event in _ask_judge(run_middle, fid, plan, filled=bool(extra_fields.get(fid))):
                         yield event
 
@@ -722,48 +735,52 @@ async def director_stage(
     run_middle = partial(judge.middle, state) if judge is not None and judge.middle is not None and judge.between else None
     has_director_loop_tools = any(cfg.active_tools.get(n, False) for n in DIRECTOR_LOOP_TOOL_NAMES)
     if cfg.agent_on and has_director_loop_tools:
-        yield {"event": "director_start"}
-        async for event in director_pass(
-            cfg.agent_lane.client,
-            cfg.agent_lane.base,
-            state.user_message,
-            settings,
-            director,
-            mood_fragments,
-            direct_scene_fragments,
-            cfg.active_tools,
-            macros=macros,
-            attachments=attachments,
-            kv_tracker=kv_tracker,
-            reasoning_on=cfg.director_reasoning_on,
-            reasoning_prefill=cfg.director_reasoning_prefill,
-            lorebook_block=lorebook.block,
-            progressive_state=prior_values,
-            state_block=director_block,
-            opening_rulings=state.director_opening_rulings,
-            speaker_keys=speaker_keys,
-            resting=resting,
-            timing_entries=state.latency_breakdown,
-            judge=judge,
-            run_middle=run_middle,
-        ):
-            if event["type"] == "reasoning":
-                yield {"event": "reasoning", "data": {"pass": "director", "delta": state.add_reasoning("director", event)}}
-            elif event["type"] == "failure":
-                yield step_failure_warning(event["error"], "director", stage=STAGE_DIRECTOR)
-            elif event["type"] == "event":
-                yield event["event"]
-            elif event["type"] == "done":
-                result: DirectorResult = event["result"]
-                state.active_moods = result.active_moods
-                state.agent_raw = result.agent_raw
-                state.calls = result.calls
-                state.latency = result.latency
-                state.extra_fields = result.extra_fields
+        # The whole Director stage is one skippable step, and each of its calls a sub-step inside it. A Skip of either keeps
+        # the calls that finished and goes on with the assembly below, which the Writer needs whatever the Director decided.
+        with cfg.agent_lane.client.abort_token.skippable("director"):
+            yield {"event": "director_start"}
+            async for event in director_pass(
+                cfg.agent_lane.client,
+                cfg.agent_lane.base,
+                state.user_message,
+                settings,
+                director,
+                mood_fragments,
+                direct_scene_fragments,
+                cfg.active_tools,
+                macros=macros,
+                attachments=attachments,
+                kv_tracker=kv_tracker,
+                reasoning_on=cfg.director_reasoning_on,
+                reasoning_prefill=cfg.director_reasoning_prefill,
+                lorebook_block=lorebook.block,
+                progressive_state=prior_values,
+                state_block=director_block,
+                opening_rulings=state.director_opening_rulings,
+                speaker_keys=speaker_keys,
+                resting=resting,
+                timing_entries=state.latency_breakdown,
+                judge=judge,
+                run_middle=run_middle,
+            ):
+                if event["type"] == "reasoning":
+                    yield {"event": "reasoning", "data": {"pass": "director", "delta": state.add_reasoning("director", event)}}
+                elif event["type"] == "failure":
+                    yield step_failure_warning(event["error"], "director", stage=STAGE_DIRECTOR)
+                elif event["type"] == "event":
+                    yield event["event"]
+                elif event["type"] == "done":
+                    result: DirectorResult = event["result"]
+                    state.active_moods = result.active_moods
+                    state.agent_raw = result.agent_raw
+                    state.calls = result.calls
+                    state.latency = result.latency
+                    state.extra_fields = result.extra_fields
 
     # Bail out if stop was clicked during the director pass: skip style injection, director_done, and the writer-lorebook
     # computation, exactly as before. The orchestrator's own post-stage abort check then halts the pipeline before the writer.
-    # The writer and agent clients share one abort token, so checking either is equivalent.
+    # The writer and agent clients share one abort token, so checking either is equivalent. A Skip is not a stop: the assembly
+    # below runs on the calls that finished.
     if cfg.agent_lane.client.is_aborted:
         return
 
@@ -785,33 +802,35 @@ async def director_stage(
     # Its own forced select_lorebook call, independent of direct_scene, so agentic lorebook works whether or not the Director's
     # scene-direction tool is enabled. Runs before director_done so its picks ride state.calls into the inspector/log.
     if lorebook.agentic:
-        yield {"event": "step_start", "data": {"step": "lorebook"}}
-        async for event in timed_events(
-            lorebook_select_step(
-                cfg.agent_lane.client,
-                cfg.agent_lane.base,
-                settings=settings,
-                catalog=lorebook.catalog,
-                user_message=state.user_message,
-                entries=lorebook.entries,
-                kv_tracker=kv_tracker,
-                reasoning_on=cfg.director_reasoning_on,
-                reasoning_prefill=cfg.director_reasoning_prefill,
-            ),
-            state.latency_breakdown if lorebook.catalog else None,
-            "lorebook",
-            "Selection",
-            stopped=lambda: cfg.agent_lane.client.is_aborted,
-        ):
-            if event["type"] == "reasoning":
-                yield {"event": "reasoning", "data": {"pass": "director", "delta": state.add_reasoning("director", event)}}
-            elif event["type"] == "failure":
-                yield step_failure_warning(event["error"], "lorebook", stage=STAGE_DIRECTOR)
-            elif event["type"] == "done":
-                sel: LorebookSelectResult = event["result"]
-                state.selected_lorebook_entries = sel.selected
-                # Append to the turn's calls so the picks stay visible in the conversation log / inspector.
-                state.calls = [*state.calls, *sel.calls]
+        # A skipped selection selects nothing, like a failed one.
+        with cfg.agent_lane.client.abort_token.skippable("lorebook") as lorebook_scope:
+            yield {"event": "step_start", "data": {"step": "lorebook"}}
+            async for event in timed_events(
+                lorebook_select_step(
+                    cfg.agent_lane.client,
+                    cfg.agent_lane.base,
+                    settings=settings,
+                    catalog=lorebook.catalog,
+                    user_message=state.user_message,
+                    entries=lorebook.entries,
+                    kv_tracker=kv_tracker,
+                    reasoning_on=cfg.director_reasoning_on,
+                    reasoning_prefill=cfg.director_reasoning_prefill,
+                ),
+                state.latency_breakdown if lorebook.catalog else None,
+                "lorebook",
+                "Selection",
+                interrupted=lorebook_scope.interruption,
+            ):
+                if event["type"] == "reasoning":
+                    yield {"event": "reasoning", "data": {"pass": "director", "delta": state.add_reasoning("director", event)}}
+                elif event["type"] == "failure":
+                    yield step_failure_warning(event["error"], "lorebook", stage=STAGE_DIRECTOR)
+                elif event["type"] == "done":
+                    sel: LorebookSelectResult = event["result"]
+                    state.selected_lorebook_entries = sel.selected
+                    # Append to the turn's calls so the picks stay visible in the conversation log / inspector.
+                    state.calls = [*state.calls, *sel.calls]
 
     # Style injection
     # {{random}} in fragment text resolves against the per-conversation choice map (state.macro_choices, persisted with director

@@ -148,10 +148,10 @@
     <div id="group-speaking-plan" class="group-speaking-plan" hidden></div>
         <!-- Announce arriving replies politely; additions-only avoids rereading streamed updates. -->
         <div id="chat-messages" role="log" aria-live="polite" aria-relevant="additions" aria-label="Conversation"><div class="empty-state"><div class="icon">📜</div><div>Select a character to begin</div></div></div>
-    <div id="generation-status" class="gen-status hidden" role="status" aria-live="polite" aria-atomic="true">
+    <div id="generation-status" class="gen-status hidden">
       <div class="gen-bar"></div>
       <div class="gen-status-content" tabindex="0" aria-label="Generation status details">
-        <div class="gen-status-track">
+        <div class="gen-status-track" role="status" aria-live="polite" aria-atomic="true">
           <span class="gen-dot"></span>
           <span class="gen-text"><span class="gen-text-full"></span><span class="gen-text-short"></span></span>
           <span class="gen-target"></span>
@@ -159,6 +159,7 @@
           <span class="gen-text-secondary" id="gen-text-secondary"></span>
         </div>
       </div>
+      <button id="skip-btn" class="ui-skip" data-wf-action="chat:skip" aria-label="Skip the current step" disabled><svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12" aria-hidden="true" focusable="false"><path d="M4 4.5v15l11-7.5z"/><rect x="17" y="4.5" width="3" height="15" rx="1"/></svg><span>Skip</span></button>
     </div>
     <div id="chat-input-area">
       <div id="burger-dropdown" class="ui-popover">

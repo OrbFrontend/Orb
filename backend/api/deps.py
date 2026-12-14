@@ -245,6 +245,11 @@ async def stop_active_stream(
     return await work_registry.stop_stream(key, operation_id=operation_id, timeout=timeout)
 
 
+def skip_stream_step(key: str, scope_id: int, *, operation_id: str | None = None) -> bool:
+    """Skip the step *scope_id* of this registration's turn; whether a step was cut. A stale id never cuts a later step."""
+    return work_registry.skip_stream_step(key, scope_id, operation_id=operation_id)
+
+
 async def _safe_aclose(gen: AsyncIterator[Any]) -> None:
     """Close *gen*, shielding the close from cancellation so the generator's own
     finally blocks (e.g. the orchestrator's fallback persistence of incomplete

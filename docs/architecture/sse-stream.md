@@ -87,6 +87,7 @@ pass being skipped.
 | `director_start` | — | Starts the directing phase. |
 | `decisions` | `{evaluations, skipped, cooldowns, inherited?}` | Publishes the resolved decision fragments, once per turn and once per group exchange, before the directing phase. Sent only when the turn had a decision to run or to report. `inherited: 1` marks a later speaker's regeneration that reused its exchange's committed result without asking. |
 | `step_start` | `{step, fragment?, index?, total?, fragments?, retry?}` | Names the step that is starting: `rolling_compression` (one per batch), `judge`, `director`, `lorebook`, `state`, `writer`, `output_auditor`, `subject_fixation`, `recast`, `rewrite`, `feedback`, `world_changes`, or `sheet_updates`. Director, state, recast and rewrite calls each announce themselves again: a call for one fragment names it (`fragment`, by label) with its place among the step's calls when there are several (`index` of `total`, counted per kind for recast and rewrite); a combined call gives only how many fragments it carries (`fragments`). `retry` counts a strict fragment's further edits. |
+| `skippable` | `{scopes: [{id, step, label}]}` | The steps [Skip](#skip) may target now, outermost first: a stage, then the call running inside it. Sent after any event that changed them; `[]` means nothing may be skipped. `step` uses the `step_start` names plus `editor`; `label` names the fragment or call, or is empty. |
 | `reasoning` | `{pass, delta}` | Adds thinking text to a pass's reasoning buffer. |
 | `director_done` | Director data | Updates the inspector. |
 | `latency` | `{agent_latency_ms, latency_breakdown}` | Replaces the Inspector timing snapshot after completed stages. Each row has `phase`, `label`, `elapsed_ms`, `status`, and an optional `fragment_id`. |
@@ -112,8 +113,9 @@ no outcome at all — a skipped decision resolved to nothing.
 Timings measure non-overlapping generation steps with a monotonic clock: Director
 calls, lorebook selection and update proposals, Writer, Editor sub-steps and
 fragments, and state updates. A fragment gate is included in that fragment's
-time, including a gate that skips editing. Failed and stopped steps keep their
-elapsed time. Cancellation and explicit generator closure are reported as stopped,
+time, including a gate that skips editing (status `skipped`). Failed, stopped
+and user-skipped (status `user_skipped`) steps keep their elapsed time; a stage
+Skip marks each call it cut. Cancellation and explicit generator closure are reported as stopped,
 and a timing wrapper closes its source before recording the final duration.
 The total is the sum of recorded steps; prompt setup, secondary
 workflows, pre-turn decision judging, and persistence are outside this total.
@@ -195,8 +197,9 @@ failure, which is reported as `error` even when the turn was stopped.
 
 "Authoritative" advances only with finished work:
 
+- the Writer's result is the text it streamed, also when Skip cut it short;
 - the Editor's result grows with each completed patch batch, whole rewrite, or
-  recast or rewrite fragment edit, never with a call that Stop cut short;
+  recast or rewrite fragment edit, never with a call that Stop or Skip cut short;
 - a workflow's result grows with each whole replacement draft, complete
   artifact, or message state that it hands over. Its
   [`draft_update` previews](secondary-workflow.md#a-workflow-inside-a-turn)
@@ -321,6 +324,51 @@ the turn. An Editor call that fails is a `warning`: the reply keeps the best
 draft the Editor reached, and the turn continues through workflows and the
 after-reply steps. Workflow hooks may emit custom events, but names owned by the
 core dispatcher or names beginning with `_` are reserved.
+
+### Skip
+
+Skip ends the step that is running, not the turn. It keeps everything that
+finished and goes on with the next step, where Stop would end the turn.
+
+The backend opens a scope around each skippable step and announces the open
+scopes with `skippable`. A stage scope (the Director, the Editor, the
+before-Writer or after-reply state step) holds one scope per call inside it:
+a Director call, a state group, the Output Auditor loop, the subject fixation
+edit, one recast or rewrite call with its gates and strict retries. The Judge
+points, rolling compression batches, lorebook selection, the Writer, feedback,
+World changes and sheet updates are single scopes. Workflow hooks and the
+on-demand continue are not skippable; Stop still ends them.
+
+```text
+browser ── POST /skip {scope_id} ──▶ that scope and those inside it cut
+        ◀── /skip: {ok, skipped}
+        ◀──── skippable / step_start / ...   (the turn goes on)
+```
+
+`POST /conversations/{cid}/skip?operation_id=…` with `{scope_id}` cuts that
+open scope. A click or Esc sends the innermost scope; Shift+click or Shift+Esc
+the outermost, the whole stage. `skipped: false` means nothing changed: the scope had closed, the
+Writer had not streamed a visible token yet, the turn is stopping, or the
+operation is another stream's. Ids grow for the whole turn and are never
+reused, so a late Skip never cuts a later step.
+
+A cut call is interrupted like a stopped one, wherever it waits, and its
+partial output is discarded: a skipped Director call or state group sets
+nothing, a skipped Judge point keeps the turn's earlier rulings, a skipped
+lorebook selection selects nothing, a skipped feedback, World or sheet step
+records what finished before it. A skipped Director stage still runs its
+deterministic tail, so the Writer gets its Scene Guidance, state block and
+lore. The Writer is skippable from its first visible token and keeps the
+partial draft, which the Editor then edits as usual. A skipped rolling
+compression batch saves nothing and ends compression for that turn. A cut
+call's failure is logged, not sent as a `warning`.
+
+Two readings of the token keep this apart. `is_aborted` means the turn is
+stopped and is the only test the turn's own gates, persistence and settlement
+make. `is_cut` means the call running now must end: Stop, or a Skip of its
+scope. Streams, leases, retry sleeps and Judge requests race the cut signal of
+the scope innermost when they started, so a Skip never reaches a call outside
+the scope it names.
 
 ### Shared failure handling
 

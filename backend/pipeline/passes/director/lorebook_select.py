@@ -94,6 +94,10 @@ async def lorebook_select_step(
         yield {"type": "failure", "error": exc}
         yield {"type": "done", "result": LorebookSelectResult()}
         return
+    # A call Stop or Skip cut short selects nothing.
+    if client.is_cut:
+        yield {"type": "done", "result": LorebookSelectResult()}
+        return
 
     logger.info("Lorebook-select step output:\n%s", json.dumps(resp, default=str))
     calls = parse_tool_calls(resp)

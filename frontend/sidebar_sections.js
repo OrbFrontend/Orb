@@ -129,7 +129,7 @@ export function initFlyouts() {
   document.addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || e.defaultPrevented || !_flyout || isModalOpen()) return;
     if (e.target.closest?.(".cb-root, select")) return; // a dropdown takes its own Escape
-    closeFlyout();
+    if (closeFlyout()) e.preventDefault();
   });
   document.addEventListener("pointerdown", (e) => {
     if (_flyout && e.target.closest?.("#main, #document-main")) closeFlyout();

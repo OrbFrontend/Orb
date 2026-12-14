@@ -906,7 +906,10 @@ async def test_a_stop_during_the_decision_stage_ends_the_turn(client, db, llm_mo
     assert gateway.batches == [["outcome"]]
     assert _captured(llm_mock, "director") == []
     assert _captured(llm_mock, "writer") == []
-    assert [event["event"] for event in events if event["event"] != "user_message_created"] == ["step_start", "done"]
+    assert [event["event"] for event in events if event["event"] not in ("user_message_created", "skippable")] == [
+        "step_start",
+        "done",
+    ]
     assert _events(events, "step_start") == [{"step": "judge"}]
     # No reply was retained, so no decision cooldown was committed either.
     assert await _replies(cid) == []

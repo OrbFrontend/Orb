@@ -194,67 +194,71 @@ async def editor_pass(
     async def auditor_steps() -> AsyncIterator[Mapping[str, Any]]:
         """The Output Auditor's edit loop, then its subject fixation edit, on the draft as it stands."""
         nonlocal final_text
-        if audit_enabled and final_text and not client.is_aborted:
-            yield {"type": "step", "data": {"step": "output_auditor"}}
-            async for ev in _editor_events(
-                timed_events(
-                    _run_edit_loop(
-                        client,
-                        base,
-                        effective_msg,
-                        final_text,
-                        settings,
-                        phrase_bank,
-                        writer_request=writer_msg,
-                        kv_tracker=kv_tracker,
-                        reasoning_on=reasoning_on,
-                        reasoning_prefill=reasoning_prefill,
-                        audit_context_msgs=audit_context_msgs,
-                    ),
-                    timing_entries,
-                    "editor",
-                    "Output Auditor",
-                    stopped=lambda: client.is_aborted,
-                )
-            ):
-                if ev["type"] == "done":
-                    done["debug"] = ev["debug"]
-                    add_calls(ev.get("tool_calls"))
-                    if ev["draft"] is not None:
-                        final_text = ev["draft"]
-                else:
-                    yield ev
-
-        if subject_history is not None and final_text and not client.is_aborted:
-            async for ev in _editor_events(
-                _reporting_failures(
+        # Each sub-step is skippable on its own; ``is_cut`` between them reads the Editor stage's scope (or Stop).
+        if audit_enabled and final_text and not client.is_cut:
+            # A skipped audit loop keeps the iterations that finished.
+            with client.abort_token.skippable("output_auditor") as scope:
+                yield {"type": "step", "data": {"step": "output_auditor"}}
+                async for ev in _editor_events(
                     timed_events(
-                        subject_fixation_step(
+                        _run_edit_loop(
                             client,
                             base,
+                            effective_msg,
                             final_text,
                             settings,
-                            subject_history,
+                            phrase_bank,
                             writer_request=writer_msg,
                             kv_tracker=kv_tracker,
                             reasoning_on=reasoning_on,
                             reasoning_prefill=reasoning_prefill,
+                            audit_context_msgs=audit_context_msgs,
                         ),
                         timing_entries,
                         "editor",
-                        "Subject fixation",
-                        stopped=lambda: client.is_aborted,
-                    ),
-                    during="subject_fixation",
-                    note="Subject fixation edit failed; keeping the draft",
-                )
-            ):
-                if ev["type"] == "done":
-                    fixed: ReplyEditResult = ev["result"]
-                    final_text = fixed.draft
-                    add_calls(fixed.tool_calls)
-                else:
-                    yield ev
+                        "Output Auditor",
+                        interrupted=scope.interruption,
+                    )
+                ):
+                    if ev["type"] == "done":
+                        done["debug"] = ev["debug"]
+                        add_calls(ev.get("tool_calls"))
+                        if ev["draft"] is not None:
+                            final_text = ev["draft"]
+                    else:
+                        yield ev
+
+        if subject_history is not None and final_text and not client.is_cut:
+            with client.abort_token.skippable("subject_fixation") as scope:
+                async for ev in _editor_events(
+                    _reporting_failures(
+                        timed_events(
+                            subject_fixation_step(
+                                client,
+                                base,
+                                final_text,
+                                settings,
+                                subject_history,
+                                writer_request=writer_msg,
+                                kv_tracker=kv_tracker,
+                                reasoning_on=reasoning_on,
+                                reasoning_prefill=reasoning_prefill,
+                            ),
+                            timing_entries,
+                            "editor",
+                            "Subject fixation",
+                            interrupted=scope.interruption,
+                        ),
+                        during="subject_fixation",
+                        note="Subject fixation edit failed; keeping the draft",
+                    )
+                ):
+                    if ev["type"] == "done":
+                        fixed: ReplyEditResult = ev["result"]
+                        final_text = fixed.draft
+                        add_calls(fixed.tool_calls)
+                    else:
+                        yield ev
 
     # The auditor runs before recast and rewrite fragments, or after them when the user asks it to clean up their output.
     audit_after = bool(settings.get("editor_audit_after_fragments", 0))
@@ -263,7 +267,7 @@ async def editor_pass(
             yield ev
 
     # Recast and rewrite fragments run as one ordered step, which names each kind as it starts.
-    if reply_edit_fragments and not client.is_aborted:
+    if reply_edit_fragments and not client.is_cut:
         async for ev in _editor_events(
             reply_edit_step(
                 client,
@@ -376,55 +380,60 @@ async def editor_stage(
                 yield step_failure_warning(exc, "subject_fixation", stage=STAGE_EDITOR)
         # A failed Editor call does not abort the turn: editor_pass keeps the best draft reached and reports the failure as a
         # non-terminal ``warning``. A failure outside the sub-steps' own reporting, such as the initial audit, lands here.
-        async for event in _reporting_failures(
-            editor_pass(
-                cfg.agent_lane.client,
-                cfg.agent_lane.base,
-                state.user_message,
-                state.resp_text,
-                settings,
-                phrase_bank or [],
-                cfg.audit_enabled,
-                kv_tracker=kv_tracker,
-                reasoning_on=cfg.editor_reasoning_on,
-                reasoning_prefill=cfg.editor_reasoning_prefill,
-                audit_context_msgs=editor_audit_msgs,
-                writer_request=state.writer_request,
-                reply_edit_fragments=reply_edit_fragments if reply_edits_needed else None,
-                judge_config=judge_config,
-                macros=macros,
-                subject_history=subject_history,
-                timing_entries=state.latency_breakdown,
-                conditions=turn_conditions(history, turn_message),
-            ),
-            during="editor",
-            note="Editor pass failed; keeping the draft it had reached",
-        ):
-            if event["type"] == "step":
-                yield {"event": "step_start", "data": event["data"]}
-            elif event["type"] == "failure":
-                yield step_failure_warning(event["error"], event["during"], stage=STAGE_EDITOR, label=event.get("label", ""))
-            elif event["type"] == "reasoning":
-                yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", event)}}
-            elif event["type"] == "draft_update":
-                # Each one is a finished patch batch, rewrite, or fragment edit, so the turn keeps it if it is stopped before
-                # ``done``. To the browser it stays a cosmetic paint: ``writer_rewrite`` below is still the one announcement of
-                # the Editor's result.
-                state.resp_text = event["draft"]
-                yield {"event": "draft_update", "data": {"draft": event["draft"]}}
-            elif event["type"] == "fired":
-                # Applied as it happens, like a draft update, so a stopped turn still saves the cooldown its edit started.
-                state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, [event["fragment_id"]], cooldowns)
-            elif event["type"] == "done":
-                refined_draft = event["draft"]
-                state.resp_text = announced if refined_draft is None else refined_draft
-                if state.resp_text != announced:
-                    announced = state.resp_text
-                    yield {"event": "writer_rewrite", "data": {"refined_text": state.resp_text}}
-                if event.get("tool_calls"):
-                    # On state.calls too, so the saved log lists them as the live Inspector does after merging ``editor_done``.
-                    state.calls = [*state.calls, *event["tool_calls"]]
-                    yield {"event": "editor_done", "data": {"tool_calls": event["tool_calls"]}}
+        # The whole Editor is one skippable stage; each sub-step inside it is skippable on its own. A skipped stage keeps
+        # the draft its finished sub-steps reached.
+        with cfg.agent_lane.client.abort_token.skippable("editor"):
+            async for event in _reporting_failures(
+                editor_pass(
+                    cfg.agent_lane.client,
+                    cfg.agent_lane.base,
+                    state.user_message,
+                    state.resp_text,
+                    settings,
+                    phrase_bank or [],
+                    cfg.audit_enabled,
+                    kv_tracker=kv_tracker,
+                    reasoning_on=cfg.editor_reasoning_on,
+                    reasoning_prefill=cfg.editor_reasoning_prefill,
+                    audit_context_msgs=editor_audit_msgs,
+                    writer_request=state.writer_request,
+                    reply_edit_fragments=reply_edit_fragments if reply_edits_needed else None,
+                    judge_config=judge_config,
+                    macros=macros,
+                    subject_history=subject_history,
+                    timing_entries=state.latency_breakdown,
+                    conditions=turn_conditions(history, turn_message),
+                ),
+                during="editor",
+                note="Editor pass failed; keeping the draft it had reached",
+            ):
+                if event["type"] == "step":
+                    yield {"event": "step_start", "data": event["data"]}
+                elif event["type"] == "failure":
+                    yield step_failure_warning(
+                        event["error"], event["during"], stage=STAGE_EDITOR, label=event.get("label", "")
+                    )
+                elif event["type"] == "reasoning":
+                    yield {"event": "reasoning", "data": {"pass": "editor", "delta": state.add_reasoning("editor", event)}}
+                elif event["type"] == "draft_update":
+                    # Each one is a finished patch batch, rewrite, or fragment edit, so the turn keeps it if it is stopped before
+                    # ``done``. To the browser it stays a cosmetic paint: ``writer_rewrite`` below is still the one announcement of
+                    # the Editor's result.
+                    state.resp_text = event["draft"]
+                    yield {"event": "draft_update", "data": {"draft": event["draft"]}}
+                elif event["type"] == "fired":
+                    # Applied as it happens, like a draft update, so a stopped turn still saves the cooldown its edit started.
+                    state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, [event["fragment_id"]], cooldowns)
+                elif event["type"] == "done":
+                    refined_draft = event["draft"]
+                    state.resp_text = announced if refined_draft is None else refined_draft
+                    if state.resp_text != announced:
+                        announced = state.resp_text
+                        yield {"event": "writer_rewrite", "data": {"refined_text": state.resp_text}}
+                    if event.get("tool_calls"):
+                        # On state.calls too, so the saved log lists them as the live Inspector does after merging ``editor_done``.
+                        state.calls = [*state.calls, *event["tool_calls"]]
+                        yield {"event": "editor_done", "data": {"tool_calls": event["tool_calls"]}}
         # A pass that failed outside its sub-steps ends without ``done``; the
         # draft it had reached is still the reply, so announce it.
         if state.resp_text != announced:
@@ -596,8 +605,8 @@ class _EditLoop:
         A failed iteration stops editing but keeps what the finished iterations produced.
         """
         for n in range(1, MAX_EDITOR_ITERATIONS + 1):
-            if self.client.is_aborted:
-                logger.info("Editor: abort signal detected at iteration %d, stopping", n)
+            if self.client.is_cut:
+                logger.info("Editor: stopped or skipped at iteration %d", n)
                 return
             if logger.isEnabledFor(logging.DEBUG):
                 messages = [*self.base.prefix, *self.trailing]
@@ -640,10 +649,10 @@ class _EditLoop:
 
     def _apply(self, resp: CompletionMessage, n: int) -> Callable[[], Awaitable[bool]] | None:
         """Apply the edit *resp* calls for and return the re-audit that settles it; None when the loop stops here instead."""
-        # A stop cuts the call short: a half-streamed rewrite or patch list is
-        # not an edit, so the draft stays what the finished iterations made it.
-        if self.client.is_aborted:
-            logger.info("Editor iteration %d: stopped mid-call, discarding its output", n)
+        # A stop or skip cuts the call short: a half-streamed rewrite or patch list
+        # is not an edit, so the draft stays what the finished iterations made it.
+        if self.client.is_cut:
+            logger.info("Editor iteration %d: cut mid-call, discarding its output", n)
             return None
         self.debug_parts.append(f"Iteration {n} response:\n{json.dumps(resp, default=str)}")
         finish_reason = resp.get("finish_reason") or resp.get("stop_reason")

@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any, Literal, NotRequired, TypedDict, get_args
 
 from ..core.llm_types import ParsedToolCall
 from ..database.models import GenerationTimingRow, WorldChangesetRow
+from ..inference import SkipTarget
 from ..workflows.contracts import public_event_error
 
 if TYPE_CHECKING:
@@ -83,6 +84,11 @@ def step_data(step: str, labels: Sequence[str] = (), *, index: int = 0, total: i
     if retry:
         data["retry"] = retry
     return data
+
+
+class SkippableData(TypedDict):
+    # The open steps a Skip may target, outermost first; empty when none may be skipped now.
+    scopes: list[SkipTarget]
 
 
 class UserMessageData(TypedDict):
@@ -234,6 +240,11 @@ class StepEvent(TypedDict):
     data: StepData
 
 
+class SkippableEvent(TypedDict):
+    event: Literal["skippable"]
+    data: SkippableData
+
+
 class UserMessageEvent(TypedDict):
     event: Literal["user_message_created"]
     data: UserMessageData
@@ -316,6 +327,7 @@ CoreTurnEvent = (
     | DraftEvent
     | RewriteEvent
     | StepEvent
+    | SkippableEvent
     | UserMessageEvent
     | DirectorDoneEvent
     | LatencyEvent

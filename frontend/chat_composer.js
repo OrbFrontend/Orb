@@ -212,6 +212,7 @@ function onComposerKeydown(e) {
       return;
     }
     if (e.key === "Escape") {
+      e.preventDefault();
       clearGhost();
       return;
     }

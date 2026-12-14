@@ -220,6 +220,7 @@ export function initWorkflowTextInteraction() {
   });
   document.addEventListener("keydown", (e) => {
     if (e.key === "Escape") {
+      if (_popoverEl) e.preventDefault();
       _hideCaret();
       _closePopover();
     }
