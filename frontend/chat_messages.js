@@ -21,6 +21,7 @@ import { refreshConversationMessages, replayAttachmentInvalidations } from "./ch
 import { responseError, sseError } from "./errors.js";
 import { fitMessageCards } from "./message_fit.js";
 import { renderMessageHtml } from "./message_html.js";
+import { toggleMessageInfo } from "./message_info.js";
 import { pressedSelection } from "./message_selection.js";
 import { confirmDelete } from "./modal.js";
 import { sseEvents, streamPost } from "./sse.js";
@@ -588,4 +589,5 @@ registerActions("messages", {
   delete: (el) => deleteMessage(Number(el.dataset.msgId)),
   switchBranch: (el) => switchBranch(Number(el.dataset.branchId)),
   proseRewrite: (el) => rewriteMessageProse(Number(el.dataset.msgId), el),
+  info: (el) => toggleMessageInfo(el),
 });

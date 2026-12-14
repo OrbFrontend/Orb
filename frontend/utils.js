@@ -23,6 +23,14 @@ export function esc(s) {
   return div.innerHTML;
 }
 
+// The backend's chars-per-token heuristic (core/utils.py): every token count Orb shows is this estimate.
+const CHARS_PER_TOKEN = 4;
+
+/** Estimated tokens in *chars* characters of text. */
+export function estimateTokens(chars) {
+  return chars > 0 ? Math.max(1, Math.round(chars / CHARS_PER_TOKEN)) : 0;
+}
+
 /** "1 message", "3 messages": a count with its noun, never "message(s)". */
 export function plural(n, noun, many = `${noun}s`) {
   return `${n} ${n === 1 ? noun : many}`;

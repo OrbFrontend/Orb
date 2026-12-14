@@ -5,6 +5,7 @@ import {
   effectivePersonaId,
   esc,
   escAttr,
+  estimateTokens,
   personaAvatarSrc,
   readableInk,
   safePersonaColour,
@@ -42,8 +43,6 @@ export function contextMode(mode) {
   return CONTEXT_MODES[mode] || CONTEXT_MODES.private;
 }
 
-const CHARS_PER_TOKEN = 4;
-
 const SWAP_MAX_CAST = 3;
 
 const SWAP_TOKENS_PER_MEMBER = 500;
@@ -52,7 +51,7 @@ const MIN_CAST_FOR_ADVICE = 2;
 
 export function cardDefTokens(card) {
   const chars = Number(card?.def_chars);
-  return Number.isFinite(chars) && chars > 0 ? Math.round(chars / CHARS_PER_TOKEN) : 0;
+  return Number.isFinite(chars) ? estimateTokens(chars) : 0;
 }
 
 export function recommendContextMode(cards) {

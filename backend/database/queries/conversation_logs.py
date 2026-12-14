@@ -27,11 +27,12 @@ async def add_conversation_log(
     state_report: dict | None = None,
     injection_without_moods: str | None = None,
     latency_breakdown: list[GenerationTimingRow] | None = None,
+    models: dict[str, str] | None = None,
 ):
     async with get_db() as db:
         now = datetime.now(UTC).isoformat()
         await db.execute(
-            "INSERT INTO conversation_logs (conversation_id, turn_index, tool_calls, active_moods_after, injection_block, injection_block_without_moods, agent_latency_ms, created_at, message_id, reasoning_director, reasoning_writer, reasoning_editor, feedback, state_report, latency_breakdown) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO conversation_logs (conversation_id, turn_index, tool_calls, active_moods_after, injection_block, injection_block_without_moods, agent_latency_ms, created_at, message_id, reasoning_director, reasoning_writer, reasoning_editor, feedback, state_report, latency_breakdown, models) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 cid,
                 turn_index,
@@ -48,6 +49,7 @@ async def add_conversation_log(
                 json.dumps(feedback or {}),
                 json.dumps(state_report or {}, ensure_ascii=False),
                 json.dumps(latency_breakdown or [], ensure_ascii=False),
+                json.dumps(models or {}, ensure_ascii=False),
             ),
         )
         await db.commit()
@@ -80,6 +82,11 @@ def _decoded_log(row: sqlite3.Row) -> dict:
     except ValueError:
         timings = []
     d["latency_breakdown"] = timings if isinstance(timings, list) else []
+    try:
+        models = json.loads(d["models"]) if d.get("models") else {}
+    except ValueError:
+        models = {}
+    d["models"] = models if isinstance(models, dict) else {}
     raw_decisions = d.pop("message_decision_evaluations", None)
     try:
         decoded = json.loads(raw_decisions) if raw_decisions else {}
@@ -144,6 +151,7 @@ LOG_KEEP_COLUMNS = frozenset(
         "message_id",
         "active_moods_after",  # mood continuity -- the reason the row survives at all
         "agent_latency_ms",  # /api/stats averages it, and an int has nothing to reclaim
+        "models",  # two short names, shown by the reply's info popover
     }
 )
 

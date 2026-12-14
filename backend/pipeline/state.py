@@ -119,6 +119,8 @@ class TurnState:
     calls: list[ParsedToolCall] = field(default_factory=list)
     latency: int = 0
     latency_breakdown: list[GenerationTimingRow] = field(default_factory=list)
+    # The models the turn runs on: ``writer``, and ``agent`` when the Agent is on.
+    models: dict[str, str] = field(default_factory=dict)
     extra_fields: dict = field(default_factory=dict)
     fragment_cooldowns: dict[str, int] = field(default_factory=dict)
     # Persisted decision record, cooldown snapshot, and the guidance each pass receives.

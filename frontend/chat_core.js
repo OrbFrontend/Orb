@@ -197,6 +197,11 @@ export function buildMsgToolbar(m) {
       ? `<button class="msg-btn-slop" data-wf-action="slop:score" data-msg-id="${m.id}" title="Score AI-slop">%</button>`
       : "";
 
+  const infoBtn =
+    isAssistant && m.id
+      ? `<button class="msg-btn-info" data-wf-action="messages:info" data-msg-id="${m.id}" title="Info">i</button>`
+      : "";
+
   const delBtn = !m.id
     ? `<button disabled class="msg-btn-del">${ICON_DEL}</button>`
     : isGreeting
@@ -208,7 +213,7 @@ export function buildMsgToolbar(m) {
       ? `<button data-wf-action="inspector:clearDiff" title="Clear diff highlights" class="btn-clear-diff">${ICON_CLEAR}</button>`
       : "";
 
-  return `${editBtn}${forkBtn}${regenBtn}${superRegenBtn}${magicBtn}${proseRewriteBtn}${magicInput}${slopBtn}${_renderExtraButtons(m)}${delBtn}${diffBtn}`;
+  return `${editBtn}${forkBtn}${regenBtn}${superRegenBtn}${magicBtn}${proseRewriteBtn}${magicInput}${slopBtn}${infoBtn}${_renderExtraButtons(m)}${delBtn}${diffBtn}`;
 }
 
 function _renderExtraButtons(msg) {

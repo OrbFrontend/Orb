@@ -121,6 +121,7 @@ LAYERS = {
     "chat_inspector.js": 5,
     "chat_decisions.js": 5,
     "message_inspector.js": 5,  # repaints the message list via a hook chat_core.js registers
+    "message_info.js": 5,
     "chat_workflow.js": 5,
     "chat_conversations.js": 5,
     "chat_composer.js": 5,

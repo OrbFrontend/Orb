@@ -73,7 +73,7 @@ button.inspect-chip:not(.active):hover { color: var(--text-primary); }
 .inspect-chip.warn { color: var(--dec-warn, #c8a84b); border-color: currentColor; }
 .inspect-chip.danger { color: var(--red); border-color: var(--red); }
 
-/* ── Latency: readable on narrow panels and in-chat replies ── */
+/* ── Latency: the step timings in a reply's info popover ── */
 
 .latency-breakdown { display: grid; gap: 6px; max-width: 480px; }
 .latency-group-head, .latency-row { display: grid; grid-template-columns: minmax(0, 1fr) max-content;

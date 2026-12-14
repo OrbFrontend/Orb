@@ -81,5 +81,6 @@ def latency_event(state: TurnState) -> LatencyEvent:
         "data": {
             "agent_latency_ms": state.latency,
             "latency_breakdown": [entry.copy() for entry in state.latency_breakdown],
+            "models": dict(state.models),
         },
     }
