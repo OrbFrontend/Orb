@@ -80,6 +80,7 @@ async def forced_tool_call(
     offer_tools: Sequence[str] | None = None,
     kv_tracker: KVCacheTracker | None = None,
     cache_shape: str = "",
+    cache_replay_len: int = 0,
     model_name: str | None = None,
     reasoning_on: bool,
     reasoning_prefill: str = "",
@@ -89,9 +90,10 @@ async def forced_tool_call(
 ) -> AsyncIterator[dict]:
     """Run a forced call, yielding parsed arguments with the Agent lane's samplers and token budget.
 
-    Standalone prompt families require cache_shape; conversation extensions leave it empty. call_id includes a replayable
-    assistant turn when arguments exist. Failures default to empty arguments; raise_errors preserves provider errors after
-    transient retries.
+    Standalone prompt families use cache_shape for tracking. Conversation extensions leave it empty.
+    cache_replay_len counts leading tail messages shared with the previous request. call_id includes a replayable
+    assistant turn when arguments exist. Failures default to empty arguments. raise_errors preserves provider errors
+    after transient retries.
     """
     tool = require_tool(tool_name)
     schema = tool["schema"]
@@ -155,6 +157,10 @@ async def forced_tool_call(
                 **samplers,
                 tools_in_prompt=tools_in_prompt,
                 template_thinking=template_thinking,
+                cache_prefix_len=len(prefix),
+                # A workflow's own tools put it on a separate lane. Keep its history at the existing short write TTL.
+                cache_short_prefix=offer_tools is not None or enabled_tools is None,
+                cache_replay_len=cache_replay_len,
                 **reasoning_params,
             )
         ):

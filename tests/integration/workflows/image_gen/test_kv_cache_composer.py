@@ -138,6 +138,9 @@ async def test_composer_forced_calls_ride_the_turn_prefix(client, llm_mock, monk
     # site.
     wf = [c for c in llm_mock.captured if c["pass"] == "workflow"]
     assert len(wf) == 2, "composer must issue select + compose through the real forced-call stack"
+    history = wf[0]["messages"][:-1]
+    assert wf[1]["messages"][:-1] == history
+    assert all(c["params"]["cache_prefix_len"] == len(history) for c in wf)
     writer = next(c for c in llm_mock.captured if c["pass"] == "writer")
     agent_pass = next(c for c in llm_mock.captured if c["pass"] == "director")
     assert writer["endpoint"] == "http://writer.local"
@@ -206,10 +209,13 @@ async def test_each_review_extends_the_thread_before_it(client, llm_mock, monkey
         "refine_image_prompt",
     ]
     assert len({json.dumps(c["tools"], sort_keys=True) for c in wf}) == 1
+    history_len = len(wf[0]["messages"]) - 1
     results = []
     for earlier, later in zip(wf, wf[1:], strict=False):
         sent = earlier["messages"]
         assert later["messages"][: len(sent)] == sent, "a review must extend the call before it, byte for byte"
+        assert later["params"]["cache_prefix_len"] == history_len
+        assert later["params"]["cache_replay_len"] == len(sent) - history_len
         call, result, image = later["messages"][len(sent) :]
         assert call["role"] == "assistant" and result["role"] == "tool" and image["role"] == "user"
         assert result["tool_call_id"] == call["tool_calls"][0]["id"]

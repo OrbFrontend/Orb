@@ -113,6 +113,7 @@ async def _forced_result(
     settings: Settings,
     reasoning_on: bool,
     call_id: str | None = None,
+    cache_replay_len: int = 0,
     raise_errors: bool = False,
     offer_tools: Sequence[str] = OFFER_TOOLS,
 ) -> dict:
@@ -133,6 +134,7 @@ async def _forced_result(
             reasoning_on=reasoning_on,
             offer_tools=offer_tools,
             call_id=call_id,
+            cache_replay_len=cache_replay_len,
             raise_errors=raise_errors,
         ):
             if event.get("type") == "result" and isinstance(event.get("args"), dict):
@@ -390,6 +392,8 @@ async def refine_scene(
         model_name=model_name,
         prefix=prefix,
         tail=[*thread.messages, *turn],
+        # The last assistant call is the previous response. Everything before it was the previous request.
+        cache_replay_len=len(thread.messages) - 1,
         tool_name="refine_image_prompt",
         settings=settings,
         reasoning_on=reasoning_on,

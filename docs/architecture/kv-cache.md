@@ -534,6 +534,15 @@ The system, recap, base and final block take priority. Reuse still depends
 on the provider keeping the calls on the same lane. A change of
 `tool_choice` can invalidate the message cache on Claude.
 
+Forced workflow calls mark the end of their supplied prefix too. A workflow
+with its own tools keeps the system marker at 1 h and uses the final block's
+5 min lifetime for its history and any recap. This gives image selection and
+composition a common breakpoint before their instructions diverge without
+extending the lifetime of the conversation on the image lane. Each review
+uses the spare replay marker at the end of the previous request, just before
+the assistant tool call that produced the render. A voice rewrite has only
+a system message in its prefix, so it keeps the same two markers.
+
 The experimental Claude Code CLI marks its system prompt and the final block of
 its input itself. Orb sends the transcript as JSON data in one CLI user message,
 split into one text block per entry, and marks the last `CachedBase` entry with

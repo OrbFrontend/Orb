@@ -35,11 +35,12 @@ def _last_text(message: Mapping[str, Any]) -> int | None:
 
 
 def mark_cache_breakpoints(
-    messages: Sequence[Mapping[str, Any]], prefix_len: int | None, replay_len: int = 0
+    messages: Sequence[Mapping[str, Any]], prefix_len: int | None, replay_len: int = 0, *, short_prefix: bool = False
 ) -> list[Mapping[str, Any]]:
     """Mark the system, optional internal prefix boundary, base, replay and tail ends.
 
     *prefix_len* is how many leading messages every call on this base shares; ``None`` leaves only the system and tail anchors.
+    *short_prefix* keeps the history and any recap at the tail's TTL for a base shared only within a workflow run.
     *replay_len* counts the additional messages shared by calls within this turn, before their drafts or instructions diverge.
     Each anchor walks back to the nearest message with text, never past the previous anchor, and TTLs only shorten from one
     anchor to the next, as Anthropic requires. A marked string becomes a one-part text list, which renders to the same bytes.
@@ -55,7 +56,10 @@ def mark_cache_breakpoints(
         (i + 1 for i in range(base - 1, system_end - 1, -1) if isinstance(out[i].get("content"), PrefixBoundary)), 0
     )
     # Four breakpoints per request. Reserve the final one for extensions and give the long-lived recap priority over replay.
-    anchors = {end: _LONG for end in (system_end, boundary, base) if end}
+    anchors = {system_end: _LONG} if system_end else {}
+    for end in (boundary, base):
+        if end:
+            anchors.setdefault(end, _SHORT if short_prefix else _LONG)
     if len(anchors) < 3 and prefix_len is not None and 0 < replay_len < len(out) - base:
         anchors.setdefault(base + replay_len, _SHORT)
     anchors.setdefault(len(out), _SHORT)

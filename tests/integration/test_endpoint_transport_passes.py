@@ -209,6 +209,33 @@ async def test_replay_breakpoint_keeps_the_history_and_yields_to_a_recap():
     assert [m["content"][0]["cache_control"].get("ttl") for m in [*rolled[:3], rolled[-1]]] == ["1h", "1h", "1h", None]
 
 
+async def test_workflow_marks_history_without_extending_its_ttl_even_on_tool_retry():
+    from backend.database.seeds import DEFAULT_SETTINGS
+    from backend.workflows.image_gen.composer import compose_scene
+
+    LEDGER.reset()
+    prefix = [
+        {"role": "system", "content": "System"},
+        {"role": "user", "content": PrefixBoundary("Recap")},
+        {"role": "assistant", "content": "Previous reply"},
+    ]
+    transport = _Transport([_openai_tool("read_image_skills"), _openai_tool("compose_image_prompt", {"scene": "rain"})])
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        await compose_scene(
+            client=LLMClient("https://workflow.test/v1", "secret"),
+            model_name="m",
+            prefix=prefix,
+            settings=DEFAULT_SETTINGS,
+            reasoning_on=False,
+        )
+    first, retry = [request["body"] for request in transport.requests]
+    assert len(first["tools"]) == 3 and len(retry["tools"]) == 1
+    assert first["messages"] == retry["messages"]
+    assert not {"cache_prefix_len", "cache_short_prefix", "cache_replay_len"} & (first.keys() | retry.keys())
+    assert [m["content"][0]["cache_control"].get("ttl") for m in first["messages"]] == ["1h", None, None, None]
+    assert prefix[-1]["content"] == "Previous reply"
+
+
 @pytest.mark.parametrize("provider", ["openai", "anthropic"])
 async def test_builtin_tool_order_reaches_raw_http_transport_byte_exact(provider):
     """Pin object-key and tool-array order at the actual HTTP request boundary."""
