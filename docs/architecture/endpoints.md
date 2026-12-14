@@ -106,7 +106,9 @@ refused level is learned per model and the call moves to the nearest level the
 model has not refused, along `none`, `minimal`, `low`, `medium`, `high`, `xhigh`:
 the cheaper one on a tie, and never to `none`, so an off call stays as near off
 as the model allows and an on call stays on. A level with nowhere left to go is
-dropped. Learning is per level, so a
+dropped. A configured effort rides in both `reasoning_effort` and an enabled
+`reasoning.effort`, and a step or drop moves both, so a provider reading the
+nested copy is not asked for the refused level again. Learning is per level, so a
 refused `xhigh` never costs a reasoning-off call a `none` the model takes. A
 refusal counts when the body names `reasoning_effort` as invalid or names the
 thinking budget or level it maps to as unsupported (Google's wording). Providers'
@@ -117,7 +119,10 @@ An endpoint that always reasons refuses a request that turns reasoning off:
 OpenRouter answers "Reasoning is mandatory for this endpoint and cannot be
 disabled", NanoGPT "does not support disabling reasoning" or
 `reasoning_required`. A refusal that names reasoning as mandatory, required, or
-not able to be disabled counts. Some refuse the disabling `reasoning` object
+not able to be disabled counts, and so does one refusing `reasoning_effort`
+`none` when the body carries no `reasoning_effort` of its own: OpenRouter passes
+Mistral's "reasoning_effort none is not supported" through for the level its
+`reasoning` object maps to. Some refuse the disabling `reasoning` object
 alone, others the `thinking: {type: "disabled"}` beside it too; both take the
 template-kwarg switch. Orb then drops both objects from every reasoning-off call
 to the same URL and model for the session, and the call runs, reasoning. A

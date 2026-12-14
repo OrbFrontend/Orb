@@ -477,6 +477,8 @@ async def run_assistant(
     committed: list[str] = []
     made: dict[str, ToolOutput] = {}
     last_call, same_calls = "", 0
+    # Whether the last tool this request ran returned output, so a plain-text reply after it can be taken as the answer.
+    tool_succeeded = False
     # Set when the budget drops the oldest requests, until the browser has been told where the conversation now begins.
     trimmed = False
 
@@ -601,7 +603,12 @@ async def run_assistant(
                 coerced = (forced is None or forced == STEP_TOOL_NAME) and not honors_forced_tool_choice(
                     endpoint, model, thinking
                 )
-                prose = _prose_answer(response) if coerced else ""
+                # Some providers ignore ``required`` silently once a tool result is in (StepFun, Qwen 3.8 thinking on OpenRouter,
+                # measured 2026-12-14): the model writes its final answer as text, and asked again writes it again. A finished
+                # reply after a tool this request ran is that answer. Nothing is learned from it: ignoring ``required`` on a
+                # final answer says nothing about named forcing, which the workflows rely on.
+                answered = forced is None and tool_succeeded and response.get("finish_reason") == "stop"
+                prose = _prose_answer(response) if coerced or answered else ""
                 if prose:
                     return (
                         (response, REPLY, {"message": prose})
@@ -723,6 +730,7 @@ async def run_assistant(
                         output = task.result()
                 except ToolFailure as exc:
                     failure = str(exc)
+            tool_succeeded = output is not None
             last = f"\n\n{_LAST_RUN}" if executions >= MAX_TOOL_EXECUTIONS else ""
             if same_calls == MAX_SAME_CALLS - 1:
                 last += f"\n\n{_SAME_AGAIN}"

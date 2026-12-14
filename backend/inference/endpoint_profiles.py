@@ -303,8 +303,12 @@ def _is_forced_choice_refused_with_reasoning(body: Mapping[str, Any], status: in
 
 
 _THINKING_REFUSAL_RE = re.compile(r"thinking (?:budget|level)\b.*\bnot supported")
+# The last alternative is a refusal of the ``none`` level a reasoning-off object maps to upstream. OpenRouter passes Mistral's
+# "reasoning_effort none is not supported for this model" through for a body that carries no ``reasoning_effort`` of its own;
+# a body that does is handled first by the effort ladder.
 _REASONING_MANDATORY_RE = re.compile(
     r"mandatory|reasoning(?: is|_is)?[ _]required|(?:cannot|can ?not|can't|unable to|not support\w*|not allow\w*)\s+(?:be\s+)?disabl"
+    r"|reasoning_effort\W+none\W+(?:is\s+)?not\s+supported"
 )
 
 
@@ -334,6 +338,13 @@ def _settle_effort(body: dict, refused: set[str]) -> str | None:
         # Nearest first, the cheaper level on a tie; ``none`` (index 0) is never a step.
         steps = sorted(range(1, len(_EFFORT_LEVELS)), key=lambda index: (abs(index - rank), index))
         effort = next((_EFFORT_LEVELS[index] for index in steps if _EFFORT_LEVELS[index] not in refused), None)
+    # A configured effort also rides in ``reasoning.effort`` (see the client's ``_apply_reasoning_effort``), and a provider that
+    # reads that copy would refuse the same level again -- with the top-level value, now a level it never refused, taken for
+    # the culprit. The copy follows the top-level value. Replaced, not mutated: the outbound body shares it with the canonical one.
+    reasoning = body.get("reasoning")
+    if isinstance(reasoning, Mapping) and reasoning.get("enabled") is True and reasoning.get("effort") == original:
+        nested = {key: value for key, value in reasoning.items() if key != "effort"}
+        body["reasoning"] = nested if effort is None else {**nested, "effort": effort}
     if effort is None:
         body.pop("reasoning_effort")
         return f"reasoning_effort {original!r} dropped"

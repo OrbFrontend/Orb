@@ -432,20 +432,60 @@ async def test_googles_bare_400_is_learned_as_a_none_refusal_only_once_the_stepp
     assert efforts == ["none", "minimal", "none", "none", "none", "minimal", "minimal"]
 
 
-async def test_an_always_reasoning_model_learns_to_drop_every_reasoning_off_switch():
-    """Measured on NanoGPT 2026-11-29: Muse Spark refuses ``reasoning.enabled=false`` and ``thinking.type=disabled`` alike, with
-    "does not support disabling reasoning"; the call goes through once both are gone."""
+async def test_a_refused_configured_effort_steps_both_fields_that_carry_it():
+    """A configured effort rides in ``reasoning_effort`` and ``reasoning.effort``. A provider reading the nested one refuses the
+    same level again unless both step together, and the next refusal then teaches a level the model never refused."""
     from backend.inference.client import reasoning_cfg
 
     LEDGER.reset()
+    endpoint, model = "https://openrouter.ai/api/v1", "effort-test"
     transport = _ScriptedTransport(
-        [
-            _Refusal("Muse Spark does not support disabling reasoning. Use reasoning.exclude=true to hide reasoning output."),
-            _openai_text(),
-            _openai_text(),
-        ]
+        [_Refusal("reasoning_effort xhigh is not supported for this model"), _openai_text(), _openai_text()]
     )
-    client = LLMClient("https://nano-gpt.com/api/v1", "secret")
+    client = LLMClient(endpoint, "secret", reasoning_effort="xhigh")
+
+    async def run() -> None:
+        async for _ in client.complete([{"role": "user", "content": "turn"}], model, max_tokens=100, **reasoning_cfg(True)):
+            pass
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        await run()
+        await run()
+
+    bodies = [request["body"] for request in transport.requests]
+    assert [(body["reasoning_effort"], body["reasoning"]["effort"]) for body in bodies] == [
+        ("xhigh", "xhigh"),
+        ("high", "high"),
+        ("high", "high"),
+    ]
+    assert all(body["reasoning"]["enabled"] is True for body in bodies)
+    assert LEDGER.peek(endpoint, model).effort_refused == {"xhigh"}
+
+
+@pytest.mark.parametrize(
+    ("endpoint", "refusal"),
+    [
+        # Measured on NanoGPT 2026-11-29: Muse Spark refuses reasoning.enabled=false and thinking.type=disabled alike.
+        (
+            "https://nano-gpt.com/api/v1",
+            "Muse Spark does not support disabling reasoning. Use reasoning.exclude=true to hide reasoning output.",
+        ),
+        # Measured on OpenRouter 2026-12-14: Mistral Large 4's refusal of the none level reasoning.enabled=false maps to, passed
+        # through as the raw upstream error.
+        (
+            "https://openrouter.ai/api/v1",
+            'Provider returned error: {"object":"error","message":"reasoning_effort none is not supported for this model, '
+            "supported values: [<ReasoningEffort.high: 'high'>, <ReasoningEffort.low: 'low'>]\"}",
+        ),
+    ],
+)
+async def test_an_always_reasoning_model_learns_to_drop_every_reasoning_off_switch(endpoint: str, refusal: str):
+    """An endpoint that always reasons refuses the reasoning-off objects; the call goes through once both are gone."""
+    from backend.inference.client import reasoning_cfg
+
+    LEDGER.reset()
+    transport = _ScriptedTransport([_Refusal(refusal), _openai_text(), _openai_text()])
+    client = LLMClient(endpoint, "secret")
 
     async def run() -> None:
         async for _ in client.complete(

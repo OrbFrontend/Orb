@@ -680,6 +680,10 @@ class _EditLoop:
         if not patches:
             logger.info("Editor iteration %d: empty patches, stopping", n)
             return None
+        if not isinstance(patches, list):
+            # A string here (Ling 3.2 Flash sent "=[{...}]") would be walked a character at a time, one error each.
+            logger.warning("Editor iteration %d: patches is a %s, not a list; stopping", n, type(patches).__name__)
+            return None
         pre_len = len(self.draft)
         # `targets` are the ids that numbered the report this call answered;
         # the re-audit in _after_patches replaces them for the next iteration.

@@ -150,7 +150,18 @@ run ends with `error`; nothing in it runs, and the retry counts toward the
 model-call budget. The retry adds a note to its last message saying what was
 wrong and what to send instead: several calls, a reply cut off at the output
 limit, plain text, an unknown tool, or unreadable arguments. No call from the
-refused reply is replayed. Every assistant call also asks for one call per reply
+refused reply is replayed.
+
+Plain text is the answer, not an unusable reply, in two cases: where the
+endpoint does not honour forced choice, and in the single-call protocol when the
+last tool this request ran returned output and the reply finished
+(`finish_reason=stop`). Some providers ignore `required` once a tool result is
+in and write the final answer as text however often they are asked (StepFun
+Step 3.7 Flash and Qwen 3.8 Flash with thinking on, through OpenRouter,
+2026-12-14). Nothing is learned from that reply. Text before any tool has run,
+after a failed one, or cut off is still refused.
+
+Every assistant call also asks for one call per reply
 where the request carries native tools on an OpenAI-shaped route
 (`parallel_tool_calls: false`). Arguments are validated by a strict pydantic
 model: unknown fields and coerced types are refused and come back as a

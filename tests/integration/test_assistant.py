@@ -465,6 +465,24 @@ async def test_prose_is_the_answer_when_the_endpoint_cannot_force_a_tool_call(cl
     assert events[-1] == ("done", {"reason": "reply", "message": ""})
 
 
+async def test_a_finished_plain_text_reply_after_a_tool_result_is_the_answer(client, library, monkeypatch):
+    # Measured on OpenRouter 2026-12-14: StepFun and Qwen 3.8 ignore ``required`` once a tool result is in, and write the
+    # final answer as text however often they are asked. Before any tool has run, the same text is still a failed step.
+    from backend.inference import LEDGER
+
+    LEDGER.reset()
+    answer = "You have three characters: Ivo, Kestrel and Mara."
+    _script(
+        monkeypatch,
+        _call("query_library", {"sql": "SELECT name FROM characters"}),
+        {"type": "done", "message": {"content": answer, "finish_reason": "stop"}},
+    )
+    events = frames(await client.post_checked(RUN, json=_body("Which characters do I have?")))
+    assert events[-2] == ("assistant_message", {"text": answer, "final": True})
+    assert events[-1] == ("done", {"reason": "reply", "message": ""})
+    assert LEDGER.snapshot() == []
+
+
 async def test_a_failed_model_or_a_missing_endpoint_ends_the_stream_with_one_error(client, db, monkeypatch):
     unreadable = {"type": "done", "message": {"content": "I will look."}}
     _script(monkeypatch, unreadable, unreadable)
