@@ -9,7 +9,13 @@ import {
   setMessages,
   streamBlocks,
 } from "./chat_core.js";
-import { clearInspectedMessage, clearWorkflowPhase, inspectMessage, setWorkflowPhase } from "./chat_inspector.js";
+import {
+  clearInspectedMessage,
+  clearWorkflowPhase,
+  followInspectorToView,
+  inspectMessage,
+  setWorkflowPhase,
+} from "./chat_inspector.js";
 import {
   beginStreamOperation,
   endStreamOperation,
@@ -402,6 +408,7 @@ export function initAutoscroll() {
   if (!ct) return;
   initChatScrollFollow(ct, {
     onScroll: () => {
+      followInspectorToView();
       if (S.renderWindowStart > 0 && ct.scrollTop <= BACKFILL_TRIGGER) {
         S.renderWindowStart = Math.max(0, S.renderWindowStart - RENDER_WINDOW_SIZE);
         renderMessages();

@@ -493,7 +493,7 @@ export function refreshInlineInspector(msgId) {
 }
 
 /** The row whose blocks follow the turn: the streaming bubble, or the reply saved from it. */
-function liveRow() {
+export function liveRow() {
   if (S.turn.liveId == null) return S.turn.bodyEl?.closest(".message");
   return document.querySelector(`#chat-messages .message[data-msg-id="${S.turn.liveId}"]`);
 }

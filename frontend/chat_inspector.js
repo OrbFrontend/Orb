@@ -17,6 +17,7 @@ import {
   injectionHtml,
   liveReasoningPass,
   liveReasoningText,
+  liveRow,
   moodsHtml,
   moodsOf,
   REASONING_BOTTOM_THRESHOLD,
@@ -87,6 +88,64 @@ export function clearInspectedMessage() {
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
   renderInspector();
+}
+
+const READING_LINE = 1 / 3; // the reply crossing this height of the chat is the one being read
+const SCROLL_SETTLE_MS = 150;
+let _viewFollowTimer = null;
+
+/**
+ * The reply row the reader is looking at: the newest one when the chat sits at its bottom, else the one crossing the
+ * reading line, else the visible one nearest it.
+ */
+function replyRowInView() {
+  const ct = $("chat-messages");
+  if (!ct) return null;
+  const live = turnActive() ? liveRow() : null;
+  const rows = [...ct.querySelectorAll(".message.assistant")].filter(
+    (row) => (row === live || Number(row.dataset.msgId)) && row.offsetHeight,
+  );
+  if (!rows.length) return null;
+  if (ct.scrollHeight - ct.scrollTop - ct.clientHeight <= 20) return rows.at(-1);
+  const view = ct.getBoundingClientRect();
+  const line = view.top + view.height * READING_LINE;
+  let best = null;
+  let bestGap = Infinity;
+  for (const row of rows) {
+    const rect = row.getBoundingClientRect();
+    if (rect.bottom <= view.top || rect.top >= view.bottom) continue;
+    const gap = Math.max(0, rect.top - line, line - rect.bottom);
+    if (gap < bestGap) {
+      best = row;
+      bestGap = gap;
+    }
+  }
+  return best;
+}
+
+/** The saved reply in view, or null when none is or it is the live turn's. */
+export function savedReplyIdInView() {
+  const row = replyRowInView();
+  return row && !(turnActive() && row === liveRow()) ? Number(row.dataset.msgId) || null : null;
+}
+
+/** With the Inspector in its panel, show the reply in view: a saved one, or the live turn's. */
+function inspectReplyInView() {
+  if (S.inspectorInline || !S.activeConvId || !isUtilityPanelOpen("inspector")) return;
+  const row = replyRowInView();
+  if (!row) return;
+  if (turnActive() && row === liveRow()) {
+    if (S.inspectedMsgId != null) clearInspectedMessage();
+    return;
+  }
+  const id = Number(row.dataset.msgId);
+  if (id && id !== S.inspectedMsgId) inspectMessage(id);
+}
+
+/** The reader scrolled the chat: once it settles, the panel follows the reply in view. */
+export function followInspectorToView() {
+  clearTimeout(_viewFollowTimer);
+  _viewFollowTimer = setTimeout(inspectReplyInView, SCROLL_SETTLE_MS);
 }
 
 const withReasoningScroll = (mutate) =>
@@ -480,6 +539,7 @@ export function toggleInspector() {
     closeUtilityPanel("inspector");
   } else {
     openUtilityPanel("inspector", () => {
+      inspectReplyInView();
       renderInspector();
       if (S.inspectorTab === "state") renderStatePanel();
     });

@@ -87,6 +87,10 @@ export function initChatScrollFollow(el, { onScroll } = {}) {
   _chatFollow = createScrollFollow(el, { threshold: 20, onScroll });
 }
 
+export function isChatFollowing() {
+  return _chatFollow?.isFollowing() ?? true;
+}
+
 export function setChatFollowing(enabled) {
   _chatFollow?.setFollowing(enabled);
 }
