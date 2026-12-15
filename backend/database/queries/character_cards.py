@@ -429,16 +429,47 @@ async def reroll_unfrozen_greetings(cid: str) -> None:
 
 
 async def update_character_card(
-    card_id: str, data: dict, *, expected: Mapping[str, Any] | None = None
+    card_id: str,
+    data: dict,
+    *,
+    expected: Mapping[str, Any] | None = None,
+    replace_world: bool = False,
+    embedded_world: Mapping[str, Any] | None = None,
 ) -> CharacterCardRow | None:
     """Update the card's allowlisted fields; ``None`` when there is no such card.
 
     With *expected*, the fields it names are compared and the update written in one transaction, and
     :class:`~backend.database.connection.StaleWrite` is raised if any changed since the caller read them.
+    With *replace_world*, replace the linked World's contents only when its name exactly matches *embedded_world*.
+    A missing embedded World, missing link, or different name preserves the existing link and World.
     """
     async with get_db() as db:
+        if replace_world and expected is None:
+            await db.execute("BEGIN IMMEDIATE")
         if expected is not None and not await check_expected(db, "character_cards", card_id, expected):
             return None
+        if replace_world:
+            rows = list(
+                await db.execute_fetchall(
+                    "SELECT c.world_id, w.name FROM character_cards c LEFT JOIN worlds w ON w.id = c.world_id WHERE c.id = ?",
+                    (card_id,),
+                )
+            )
+            if not rows:
+                return None
+            data = dict(data)
+            world_id = rows[0]["world_id"]
+            if world_id and embedded_world and embedded_world.get("name") and embedded_world["name"] == rows[0]["name"]:
+                now = datetime.now(UTC).isoformat()
+                await db.execute(
+                    "UPDATE worlds SET dynamic_enabled = ?, updated_at = ? WHERE id = ?",
+                    (bool(embedded_world.get("dynamic_enabled")), now, world_id),
+                )
+                await db.execute("DELETE FROM lorebook_entries WHERE world_id = ?", (world_id,))
+                for entry in embedded_world.get("entries") or []:
+                    await insert_entry(db, world_id, entry, now)
+                await bump_revision(db, world_id)
+            data["world_id"] = world_id
         allowed = [
             "name",
             "description",
@@ -451,6 +482,7 @@ async def update_character_card(
             "post_history_instructions",
             "creator",
             "character_version",
+            "source_format",
             "world_id",
             "persona_lock_id",
         ]
@@ -493,7 +525,7 @@ async def update_character_card(
                 vals,
             )
             await db.commit()
-        return await get_character_card(card_id)
+    return await get_character_card(card_id)
 
 
 # The stored profile's fields, in render order. One tuple so the writer below and every reader agree on the key set: a field
