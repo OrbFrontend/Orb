@@ -13,6 +13,7 @@ import { CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON } from "./icons.js";
 import { renderInteractiveFragments, renderMoodFragments } from "./library_fragments.js";
 import { chatHeaderAvatarHtml, refreshCharacters, renderCharacters } from "./library_sidebar.js";
 import { reflectConversationWorldActivation, renderWorldsSidebar } from "./lorebooks.js";
+import { closeSidebarDrawer } from "./mobile.js";
 import { closeModal, setModalDismiss, showConfirmModal, showModal, switchTab } from "./modal.js";
 import { begin, beginStream, finish, ownsView, runningFor, settle, streamEvents } from "./operations.js";
 import { updateUserBtn } from "./settings_personas.js";
@@ -388,6 +389,11 @@ function paintConversationView({ reinspect = true } = {}) {
   }
 }
 
+/** Resolves once a frame has been drawn and handed to the compositor: one frame did not always start a slide. */
+function afterNextFrame() {
+  return new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(resolve, 0))));
+}
+
 /** While a cached view waits for the server copy, its rows take no actions: their ids may be about to change. */
 function markRevalidating(on) {
   $("chat-messages").classList.toggle("revalidating", on);
@@ -416,6 +422,15 @@ export async function selectConversation(id) {
   const data = takeConversationData(id);
   // The server builds the State tab from its own copy of the cards, so its read need not wait for the client's.
   refreshState();
+  // Opened with the narrow layout's drawer over the chat: close it, show the chat's header over a blank list, and paint
+  // the rows only once a frame has started the slide, so a long chat's paint runs under the slide rather than holding the
+  // drawer open. The old rows are hidden rather than removed: emptying the list would scroll it to the top and backfill.
+  if (closeSidebarDrawer()) {
+    paintChatHeader(conv);
+    $("chat-messages").classList.add("switching");
+    await afterNextFrame();
+    if (!ownsView(token, id)) return;
+  }
   try {
     if (!turnActive()) {
       S.lastDirectorData = null;

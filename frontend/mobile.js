@@ -189,9 +189,12 @@ function toggleMobileSidebar() {
   armMobileBackIfNeeded();
 }
 
-/** Close the narrow layout's sidebar drawer; the wide layout's column is left as it is. */
+/** Close the narrow layout's sidebar drawer; the wide layout's column is left as it is. Returns whether it was open. */
 export function closeSidebarDrawer() {
-  if (isMobileSidebarViewport()) closeMobileSidebar();
+  if (!isMobileSidebarViewport()) return false;
+  const wasOpen = hasAppState(APP_STATE.sidebarOpen);
+  closeMobileSidebar();
+  return wasOpen;
 }
 
 /** Whether the sidebar column is on screen: the open drawer when narrow, the uncollapsed column otherwise. */

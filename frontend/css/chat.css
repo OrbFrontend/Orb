@@ -25,6 +25,8 @@
 #chat-messages.streaming { scroll-behavior: auto; }
 /* A reopened chat paints from its cached view while the server copy loads: the rows read as normal, but their buttons wait. */
 #chat-messages.revalidating .message :is(button, [data-wf-action]) { pointer-events: none; }
+/* A chat opened from the mobile drawer: the previous chat's rows stay laid out but unseen until the new rows paint. */
+#chat-messages.switching { visibility: hidden; }
 #chat-messages.audio-reserve-animating { transition: padding-bottom 0.25s ease; }
 #chat-messages::-webkit-scrollbar { width: 6px; }
 #chat-messages::-webkit-scrollbar-track { background: transparent; }

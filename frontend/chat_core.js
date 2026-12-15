@@ -502,6 +502,7 @@ function _measureIntrinsicSizes(nodes) {
  */
 export function renderMessages(forceBottom = false, { deferSegments = false } = {}) {
   const ct = $("chat-messages");
+  ct.classList.remove("switching"); // a chat opened from the mobile drawer blanks the list until it paints
   let renderedMsgs = null;
   const avatars = S.showChatAvatars;
   ct.dataset.avatars = avatars ? "on" : "off";
