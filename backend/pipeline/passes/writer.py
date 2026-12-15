@@ -137,6 +137,7 @@ async def writer_pass(
     async for item in base.complete(
         client,
         label="writer",
+        metrics_role="writer",
         trailing=trailing,
         # base.tools is empty in dual-model (Invariant 5) -> no tools, no tool_choice; otherwise the writer ships the shared blob
         # but is barred from calling anything.
@@ -279,6 +280,7 @@ async def continue_pass(
     async for item in base.complete(
         client,
         label="writer",
+        metrics_role="writer",
         trailing=[],
         tool_choice="none" if base.tools else None,
         kv_tracker=kv_tracker,

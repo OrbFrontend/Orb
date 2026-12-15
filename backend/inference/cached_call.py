@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core import mark_call_start, reasoning_delta_event
 from ..core.llm_types import CompletionEvent, CompletionMessage, ReasoningDelta
+from .metrics import GenerationRole
 
 if TYPE_CHECKING:
     from .client import LLMClient
@@ -36,6 +37,7 @@ async def cached_complete(
     client: LLMClient,
     *,
     label: str,
+    metrics_role: GenerationRole | None = None,
     messages: Sequence[Mapping[str, Any]],
     model: str,
     tools: list[dict] | None = None,
@@ -49,14 +51,21 @@ async def cached_complete(
 
     Every pass funnels through here so the tracker sees exactly what was sent. ``record=True`` snapshots before the call, and
     provider usage from ``done`` is attached to the latest entry. The first reasoning delta is marked with the call boundary
-    used by downstream buffers.
+    used by downstream buffers. ``metrics_role`` is explicit attribution, independent of the diagnostic label and model.
     """
     if kv_tracker is not None and record:
         # The client's server is half the lane key: two endpoints have independent
         # KV caches even when they answer to the same model name.
         kv_tracker.record(label, messages, tools, model=model, endpoint=getattr(client, "base_url", ""), shape=shape)
     async for event in mark_call_start(
-        client.complete(messages=messages, model=model, tools=tools, tool_choice=tool_choice, **params)
+        client.complete(
+            messages=messages,
+            model=model,
+            tools=tools,
+            tool_choice=tool_choice,
+            metrics_role=metrics_role,
+            **params,
+        )
     ):
         if event["type"] == "done" and kv_tracker is not None:
             kv_tracker.record_usage(label, event.get("usage"))
@@ -93,6 +102,7 @@ class CachedBase:
         client: LLMClient,
         *,
         label: str,
+        metrics_role: GenerationRole | None = None,
         trailing: Sequence[Mapping[str, Any]],
         tool_choice: dict | str | None = None,
         kv_tracker: KVCacheTracker | None = None,
@@ -115,6 +125,7 @@ class CachedBase:
         return cached_complete(
             client,
             label=label,
+            metrics_role=metrics_role,
             messages=messages,
             model=self.model,
             tools=list(self.tools) or None,
@@ -133,6 +144,7 @@ class CachedBase:
         reply: CompletionMessage,
         *,
         label: str,
+        metrics_role: GenerationRole | None = None,
         trailing: Sequence[Mapping[str, Any]],
         tool_choice: dict | str | None = None,
         kv_tracker: KVCacheTracker | None = None,
@@ -150,6 +162,7 @@ class CachedBase:
             self.complete(
                 client,
                 label=label,
+                metrics_role=metrics_role,
                 trailing=trailing,
                 tool_choice=tool_choice,
                 kv_tracker=kv_tracker,

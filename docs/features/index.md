@@ -68,6 +68,7 @@ out requests across the whole app.
 | [Persona Pinning](persona-pinning.md) | Keep a persona attached to a conversation or character. |
 | [Character Expressions](character-expressions.md) | Change a character avatar based on the reply's emotion. |
 | [Homepage Stats](homepage-stats.md) | View writing and usage totals on the home screen. |
+| [Prometheus Metrics](metrics.md) | Expose aggregate generation counts, durations, and token usage for monitoring. |
 | [Mobile Compatibility](mobile.md) | Use Orb on a mobile-sized screen. |
 | [Text Completion Mode](text-completion.md) | Use llama.cpp's native completion API for supported endpoints. |
 

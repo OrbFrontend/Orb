@@ -624,6 +624,7 @@ class _EditLoop:
                     self.client,
                     resp,
                     label="editor",
+                    metrics_role="editor",
                     trailing=self.trailing,
                     # Flat iterations replace the draft and audit. Structured iterations extend the previous final block.
                     cache_replay_len=0 if self.reasoning_on else len(self.trailing) - 2,

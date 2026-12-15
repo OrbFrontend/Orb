@@ -118,6 +118,13 @@ Orb stores the password, hashed, in its database at `backend/data/app.db`, in th
 
 3. Start Orb. It opens without a password; set a new one in **Settings**.
 
+### Prometheus metrics
+
+Set `ORB_METRICS_ENABLED=1` before starting Orb to expose aggregate generation
+counts, durations, and token usage at `/metrics`. Metrics are disabled by default
+and follow Orb's existing access controls. See [Prometheus Metrics](features/metrics.md)
+for setup, metric definitions, coverage, and scraping limitations.
+
 ## First run
 
 1. Open the **Endpoints** panel and configure the Writer and Agent endpoints.

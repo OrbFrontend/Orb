@@ -18,6 +18,7 @@ from ..features.cards import focus_ready
 from ..features.cards import http_session as card_http_session
 from ..inference.local_models import onnx_runtime
 from ..inference.local_models.llama_server import manager
+from ..inference.metrics import configure_metrics
 from .access_gate import AccessGateMiddleware
 from .admission import DatasetAdmissionMiddleware
 from .assistant import flush_transcripts
@@ -27,6 +28,7 @@ from .deps import FRONTEND_DIR
 from .errors import register_error_handlers
 from .request_guard import RequestGuardMiddleware
 from .routes import ROUTERS
+from .routes.metrics import metrics_router
 from .routes.storage import compact_on_startup
 
 logger = logging.getLogger(__name__)
@@ -89,6 +91,7 @@ async def lifespan(app: FastAPI):
 
 def build_app() -> FastAPI:
     """Construct and return the configured FastAPI application."""
+    metrics = configure_metrics(os.environ.get("ORB_METRICS_ENABLED", "") == "1")
     app = FastAPI(
         title="Orb",
         lifespan=lifespan,
@@ -115,6 +118,9 @@ def build_app() -> FastAPI:
     # dependencies are already in its routes from decoration; the copy would add only app.dependency_overrides, unused here.
     for router in ROUTERS:
         app.router.routes.extend(router.routes)
+
+    if metrics is not None:
+        app.router.routes.extend(metrics_router(metrics).routes)
 
     register_error_handlers(app)
 

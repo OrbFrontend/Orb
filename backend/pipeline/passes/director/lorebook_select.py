@@ -80,6 +80,7 @@ async def lorebook_select_step(
             client,
             resp,
             label="select_lorebook",
+            metrics_role="director",
             trailing=trailing,
             tool_choice=SELECT_LOREBOOK_CHOICE,
             kv_tracker=kv_tracker,
