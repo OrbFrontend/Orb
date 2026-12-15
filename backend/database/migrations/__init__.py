@@ -47,6 +47,9 @@ def run_pending(db_path: str | Path) -> int:
     """
     conn = sqlite3.connect(db_path)
     try:
+        # Rebuild migrations drop whole tables. Where the build defaults secure_delete to ON, every freed page of those tables
+        # would be zero-filled: hundreds of MB of extra writes. Synchronous stays at its default, so migrations keep durability.
+        conn.execute("PRAGMA secure_delete=FAST")
         _ensure_table(conn)
 
         applied = {row[0] for row in conn.execute("SELECT id FROM schema_migrations")}
