@@ -47,10 +47,10 @@
         <div class="sidebar-section-body" id="char-section">
           <div class="btn-row" style="margin-bottom:8px;gap:8px">
             <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="library:create">+ Create</button>
-            <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="library:import">⬆ Import PNG</button>
+            <button class="btn btn-sm" style="flex:1;justify-content:center" data-wf-action="library:import">⬆ Import PNG / JSON</button>
           </div>
           <button class="btn btn-block" style="margin-bottom:8px;padding:6px 0;font-size:var(--fs-sm);font-weight:600;" data-wf-action="browser:open">🔍 Browse</button>
-          <input type="file" id="import-file-input" accept=".png" style="display:none" data-wf-action="library:importFile" data-wf-on="change">
+          <input type="file" id="import-file-input" accept=".png,.json,image/png,application/json" style="display:none" data-wf-action="library:importFile" data-wf-on="change">
           <div id="char-list"></div>
         </div>
       </div>

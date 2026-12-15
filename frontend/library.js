@@ -12,7 +12,7 @@ import {
   showCardMoodFragmentModal,
 } from "./library_fragments.js";
 import { chatHeaderAvatarHtml, loadCharacters } from "./library_sidebar.js";
-import { loadWorlds, renderWorldsSidebar } from "./lorebooks.js";
+import { loadWorlds, refreshWorld, renderWorldsSidebar } from "./lorebooks.js";
 import {
   closeModal,
   setModalCloseGuard,
@@ -27,6 +27,7 @@ import {
   $,
   avatarCell,
   avatarUrl,
+  boolFlag,
   bumpAvatar,
   downloadBlob,
   esc,
@@ -45,6 +46,7 @@ let _pendingImportSourceFormat = null;
 let _pendingTags = null;
 let _pendingCharacterBook = null;
 let _pendingExtensions = null;
+let _pendingReplacement = null;
 let _readCardScripts = null;
 // What the open editor last saved or loaded, so closing it asks before dropping edits.
 let _charEditBaseline = null;
@@ -63,6 +65,57 @@ async function handleImportFile(inp) {
   } catch (e) {
     toast(`Import failed: ${e.message}`, true);
   }
+}
+
+async function handleUpdateFile(inp) {
+  const file = inp.files[0];
+  inp.value = "";
+  if (!file) return;
+  const id = inp.dataset.charId;
+  try {
+    const card = await api.upload("/characters/import", file);
+    const [current, worlds] = await Promise.all([api.get(`/characters/${id}`), api.get("/worlds")]);
+    const lorebookNotice = await importLorebookNotice(current, card, worlds);
+    const message =
+      (card.avatar_b64
+        ? "Replace this character's fields and avatar with this file?"
+        : "Replace this character's fields with this file? The current avatar will be kept.") +
+      " Current unsaved edits will be replaced." +
+      (lorebookNotice ? `\n\n${lorebookNotice}` : "");
+    if (!window.confirm(message)) return;
+    await showCharEditModal(id, card);
+    toast("Character card loaded — review the character, then Save to apply the changes.");
+  } catch (e) {
+    toast(`Update failed: ${e.message}`, true);
+  }
+}
+
+async function importLorebookNotice(character, replacement, worlds) {
+  const name = replacement.character_book?.name;
+  const world = worlds.find((world) => world.id === character.world_id);
+  if (!name || !world || world.name !== name) return "";
+  const [characters, entries] = await Promise.all([
+    api.get("/characters"),
+    api.get(`/worlds/${world.id}/entries?view=all`),
+  ]);
+  const others = characters.filter((card) => card.id !== character.id && card.world_id === world.id).length;
+  const dynamicEntries = entries.filter((entry) => entry.entry_layer === "dynamic");
+  const archivedCount = dynamicEntries.filter((entry) => boolFlag(entry.archived)).length;
+  const notice = [
+    `On Save, the contents${dynamicEntries.length ? " and Dynamic World setting" : ""} of lorebook “${name}” will be replaced by the uploaded card's lorebook.`,
+  ];
+  if (dynamicEntries.length) {
+    notice.push(
+      `This will remove ${plural(dynamicEntries.length, "existing dynamic entry", "existing dynamic entries")}` +
+        (archivedCount ? `, including ${plural(archivedCount, "archived entry", "archived entries")}.` : "."),
+    );
+  }
+  if (others) {
+    notice.push(
+      `This also affects ${plural(others, "other character")} linked to it, and any chats using this lorebook.`,
+    );
+  }
+  return notice.join(" ");
 }
 
 async function deleteCharacter(id) {
@@ -427,15 +480,17 @@ function _charTagsHtml(tags) {
   return (tags || []).map((t) => `<span class="char-tag">${esc(t)}</span>`).join("");
 }
 
-export async function showCharEditModal(idOrData) {
+export async function showCharEditModal(idOrData, replacement = null) {
   _pendingAvatar = null;
+  _pendingReplacement = replacement;
   const isNew = typeof idOrData === "object";
-  const c = isNew ? idOrData : await api.get(`/characters/${idOrData}`);
+  let c = isNew ? idOrData : await api.get(`/characters/${idOrData}`);
+  if (replacement) c = { ...replacement, id: c.id, world_id: c.world_id, has_avatar: c.has_avatar };
   _pendingImportId = isNew ? c.id || null : null;
   _pendingImportSourceFormat = isNew ? c.source_format || null : null;
 
   let av;
-  if (isNew && c.avatar_b64) {
+  if ((isNew || replacement) && c.avatar_b64) {
     _pendingAvatar = { b64: c.avatar_b64, mime: c.avatar_mime || "image/png" };
     av = `<img src="data:${_pendingAvatar.mime};base64,${_pendingAvatar.b64}">`;
   } else {
@@ -453,6 +508,7 @@ export async function showCharEditModal(idOrData) {
   } catch (e) {
     console.error("Failed to load worlds:", e);
   }
+  const lorebookNotice = replacement ? await importLorebookNotice(c, replacement, worlds) : "";
 
   showModal(
     `
@@ -471,10 +527,12 @@ export async function showCharEditModal(idOrData) {
       </div>
     </div>
     ${charFormTabs("ce", c, true, worlds)}
+    ${lorebookNotice ? `<p class="modal-hint">${esc(lorebookNotice)}</p>` : ""}
     <div class="modal-actions">
       ${!isNew ? `<button class="btn btn-danger" data-wf-action="library:delete" data-char-id="${escAttr(c.id)}">Delete</button>` : ""}
       ${!isNew ? `<span id="ce-save-status" class="modal-action-status" role="status" aria-live="polite"></span>` : ""}
       ${!isNew ? `<button class="btn" data-wf-action="library:export" data-char-id="${escAttr(c.id)}">Export PNG</button>` : ""}
+      ${!isNew ? `<button class="btn" data-wf-action="library:updateFromFile">Update from PNG / JSON</button><input type="file" id="ce-update-file" accept=".png,.json,image/png,application/json" hidden data-wf-action="library:updateFile" data-wf-on="change" data-char-id="${escAttr(c.id)}">` : ""}
       <button class="btn" id="ce-cancel-btn" data-wf-action="modal:close">Cancel</button>
       ${
         isNew
@@ -485,6 +543,7 @@ export async function showCharEditModal(idOrData) {
     { size: "wide", tabbed: true },
   );
   _charTagChips.render();
+  if (replacement && $("ce-world-id")) $("ce-world-id").disabled = true;
   _readCardScripts = mountCardScriptsEditor($("ce-scripts-editor"), _pendingExtensions.regex_scripts);
   renderCardFragmentsTab();
   $("ce-tab-frag")?.addEventListener("click", (e) => switchTab(e.currentTarget, "ce-tf"));
@@ -536,7 +595,9 @@ function markCharEditClean(form = _readCharEditForm()) {
 
 function charEditDirty() {
   return (
-    _pendingAvatar !== _charEditBaseline?.avatar || JSON.stringify(_readCharEditForm()) !== _charEditBaseline?.form
+    !!_pendingReplacement ||
+    _pendingAvatar !== _charEditBaseline?.avatar ||
+    JSON.stringify(_readCharEditForm()) !== _charEditBaseline?.form
   );
 }
 
@@ -560,7 +621,11 @@ async function saveCharEdit(id, exportAfter = false) {
   }
   const avatarChanged = !!_pendingAvatar;
   try {
-    const updated = await api.put(`/characters/${id}`, d);
+    const updated = _pendingReplacement
+      ? await api.put(`/characters/${id}/import`, { ..._pendingReplacement, ...d })
+      : await api.put(`/characters/${id}`, d);
+    const replaced = !!_pendingReplacement;
+    _pendingReplacement = null;
     _pendingAvatar = null;
     if (S.activeCharId === id) stashSceneCards(updated);
     else if ((S.groupCast?.members || []).some((member) => member.character_card_id === id)) {
@@ -568,6 +633,11 @@ async function saveCharEdit(id, exportAfter = false) {
     }
     if (avatarChanged) refreshAvatarSurfaces(id);
     await loadCharacters();
+    if (replaced) {
+      await loadWorlds();
+      if (updated.world_id) await refreshWorld(updated.world_id);
+      await showCharEditModal(id);
+    }
     renderWorldsSidebar(); // a changed World link moves the linked World to the top
     await loadConversations();
     renderMessages();
@@ -576,7 +646,7 @@ async function saveCharEdit(id, exportAfter = false) {
       headerTags.innerHTML = _charTagsHtml(updated.tags);
       headerTags.hidden = !updated.tags?.length;
     }
-    markCharEditClean(saved);
+    markCharEditClean(replaced ? _readCharEditForm() : saved);
     setCharEditStatus("Saved");
     if (exportAfter) exportCharacter(id, name);
   } catch (e) {
@@ -622,6 +692,8 @@ registerActions("library", {
   submitCreate: () => createCharacter(),
   import: () => triggerImport(),
   importFile: (el) => handleImportFile(el),
+  updateFromFile: () => $("ce-update-file").click(),
+  updateFile: (el) => handleUpdateFile(el),
   edit: (el) => showCharEditModal(el.dataset.charId),
   save: (el) => saveCharEdit(el.dataset.charId),
   saveImported: () => saveImportedChar(),
