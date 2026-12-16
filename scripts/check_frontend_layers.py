@@ -131,6 +131,8 @@ LAYERS = {
     "library_browser.js": 5,
     # Chub search and card detail, fetched from the browser because Chub blocks server-side clients.
     "library_chub.js": 5,
+    # Datacat's own pages, framed, and the bridge they speak to hand Orb the card picked there.
+    "library_datacat.js": 5,
     "library_sidebar.js": 5,
     "library_manager.js": 5,
     "library_card_generator.js": 5,

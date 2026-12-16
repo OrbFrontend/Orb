@@ -28,6 +28,20 @@ async def test_png_import_ignores_unsafe_embedded_id(client):
     assert (await client.post_json("/api/characters", json=imported))["id"] == imported["id"]
 
 
+async def test_png_import_keys_a_rebuilt_card_by_its_source_id(client):
+    """A site that builds its PNG per download must still relink the same character on re-import."""
+    ids = set()
+    for description in ("first build", "second build"):
+        png = to_png({"name": "Rebuilt", "description": description})
+        imported = await client.post_json(
+            "/api/characters/import",
+            files={"file": ("card.png", png, "image/png")},
+            data={"source_id": "datacat:abc"},
+        )
+        ids.add(imported["id"])
+    assert len(ids) == 1
+
+
 async def test_png_import_rejects_oversized_upload_before_parsing(client, monkeypatch):
     monkeypatch.setattr(characters, "_MAX_CARD_UPLOAD", 64)
     await client.post_checked(

@@ -33,3 +33,11 @@
 .internet-import-btn:hover { opacity: 0.85; }
 .internet-loading { text-align: center; padding: 32px; color: var(--text-muted); }
 .internet-load-more { display: block; margin: 12px auto 0; padding: 6px 24px; }
+.internet-embed-hint { font-size: var(--fs-sm); color: var(--text-muted); }
+.internet-embed-hint strong { color: var(--text-primary); font-weight: 600; }
+.internet-embed-frame { display: block; width: 100%; height: min(72vh, 820px); border: 1px solid var(--border);
+  border-radius: var(--radius); background: var(--bg-deep); }
+.internet-embed-notice { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin-bottom: 8px;
+  font-size: var(--fs-sm); color: var(--text-muted); }
+.internet-embed-notice[hidden] { display: none; }
+.internet-embed-notice span { flex: 1 1 320px; }

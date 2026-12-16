@@ -13,6 +13,7 @@ Open the character browser and select **Internet**.
 | **Bernkastel** (`chararc.bernkastel.pictures`) | JSON cards and separate avatars |
 | **Botbooru** (`botbooru.com`) | Tavern PNG cards |
 | **Wyvern** (`wyvern.chat`) | JSON cards and merged embedded Worlds |
+| **Datacat** (`datacat.run`) | PNG cards built by the site's own pages |
 
 ## Browse
 
@@ -29,6 +30,18 @@ are one batch, so **Load More** is hidden for that view.
 Chub refuses requests from servers, so your browser searches Chub directly. If
 Chub blocks your connection (some regions and VPNs), the browser shows that instead
 of results.
+
+Datacat answers only its own pages and checks each card download with Cloudflare, so
+Orb shows the site itself in place of the search row. Browse it as you would in a
+tab, open a card, and select **Open in SillyTavern**: Datacat runs its check, builds
+the card, and hands it to Orb's character editor. The button keeps that name because
+Orb uses the import bridge Datacat built for SillyTavern. When you close the editor,
+the library returns to the last Datacat list or search page you were on.
+
+Cloudflare sometimes answers a Datacat page with its own check instead, and that
+page cannot be shown inside another app. When the embedded site does not come up,
+Orb says so above it: **Reload** starts again from Datacat's front page, and **Open
+in a new tab** shows the page in a normal browser tab.
 
 Orb reuses the card sites' HTTP connections. Chub, Bernkastel, and Wyvern also
 remember the page counts returned by recent searches, separately for each query
@@ -63,4 +76,5 @@ character editor for preview. Nothing is added until you save it.
 
 The card receives a stable ID. Importing the same card again updates the existing
 character identity and keeps conversations linked to it instead of creating a
-duplicate.
+duplicate. For Datacat the ID comes from the site's character ID, because each
+download builds a new PNG.

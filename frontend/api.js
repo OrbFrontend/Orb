@@ -61,9 +61,10 @@ export const api = {
     }
     return this._req(p, opts);
   },
-  upload(p, file) {
+  upload(p, file, fields = {}) {
     const fd = new FormData();
     fd.append("file", file);
+    for (const [name, value] of Object.entries(fields)) fd.append(name, value);
     return this._req(p, { method: "POST", body: fd });
   },
 };

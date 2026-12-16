@@ -12,7 +12,7 @@ import uuid
 import zipfile
 from typing import Annotated, Any, Literal
 
-from fastapi import APIRouter, File, HTTPException, Request, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import Response
 
 from ...core import scrub_log
@@ -131,8 +131,13 @@ async def api_create_character(data: CharacterCardCreate):
 
 
 @router.post("/api/characters/import")
-async def api_import_character(file: Annotated[UploadFile, File(...)]):
-    """Import a character card PNG (V3 chunk preferred, V2/V1 fallback)."""
+async def api_import_character(
+    file: Annotated[UploadFile, File(...)], source_id: Annotated[str | None, Form(max_length=300)] = None
+):
+    """Import a character card PNG (V3 chunk preferred, V2/V1 fallback).
+
+    *source_id* names the card on the site a browser fetched it from, for a site that builds its PNG on each download.
+    """
     if not file.filename or not file.filename.lower().endswith(".png"):
         raise HTTPException(status_code=400, detail="Only .png character card files are supported")
 
@@ -159,9 +164,10 @@ async def api_import_character(file: Annotated[UploadFile, File(...)]):
     finally:
         os.unlink(tmp_path)
 
-    # Determine stable card ID: prefer the embedded orb_id, fall back to SHA-256
-    # of the raw PNG bytes so that reimporting the exact same file is idempotent.
-    card_id = orb_id or str(uuid.UUID(bytes=hashlib.sha256(content).digest()[:16], version=5))
+    # Determine stable card ID: prefer the embedded orb_id, then the source's own id (its PNG bytes can differ between
+    # downloads), then SHA-256 of the raw PNG bytes so that reimporting the exact same file is idempotent.
+    seed = source_id.encode("utf-8") if source_id else content
+    card_id = orb_id or str(uuid.UUID(bytes=hashlib.sha256(seed).digest()[:16], version=5))
 
     # Store the full PNG as the avatar
     avatar_b64 = base64.b64encode(content).decode("ascii")

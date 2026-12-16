@@ -13,6 +13,7 @@ import {
 } from "./icons.js";
 import { showCharEditModal } from "./library.js";
 import { chubBrowse, chubDetail, chubRandomize } from "./library_chub.js";
+import { mountDatacat } from "./library_datacat.js";
 import { matchesFilter, tagsAttrFor, topTags } from "./library_filter.js";
 import { renderLibraryManager } from "./library_manager.js";
 import { loadCharacters } from "./library_sidebar.js";
@@ -67,6 +68,8 @@ const INTERNET_SOURCES = [
   // `login` names the sign-in field of a site with accounts.
   { id: "botbooru", label: "Botbooru", login: "Username" },
   { id: "wyvern", label: "Wyvern", login: "Email" },
+  // `embedded` shows the site's own pages in place of Orb's search: it hands over cards from there.
+  { id: "datacat", label: "Datacat", embedded: true },
 ];
 const currentSource = () => INTERNET_SOURCES.find((src) => src.id === _internetSource);
 
@@ -498,11 +501,15 @@ function renderCharBrowserListItem(c) {
 function renderInternetPanel() {
   const container = $("char-browser-content");
   if (!container) return;
+  if (currentSource().embedded) {
+    renderEmbeddedSource(container);
+    return;
+  }
   container.innerHTML = `
     <div class="char-browser-internet">
       <div class="internet-controls">
         <select id="internet-source" data-wf-action="browser:source" data-wf-on="change">
-          ${INTERNET_SOURCES.map((src) => `<option value="${src.id}" ${_internetSource === src.id ? "selected" : ""}>${src.label}</option>`).join("")}
+          ${sourceOptionsHtml()}
         </select>
         <input id="internet-search-input" type="text"
                placeholder="Search characters…"
@@ -515,6 +522,35 @@ function renderInternetPanel() {
       <div id="internet-results">${renderInternetResultsBody()}</div>
     </div>`;
   if (!_sourceAccounts.has(_internetSource)) loadSourceAccount(_internetSource);
+}
+
+function sourceOptionsHtml() {
+  return INTERNET_SOURCES.map(
+    (src) => `<option value="${src.id}" ${_internetSource === src.id ? "selected" : ""}>${src.label}</option>`,
+  ).join("");
+}
+
+/** A site browsed in its own pages: the search row gives way to the site, which sends Orb the card picked there. */
+function renderEmbeddedSource(container) {
+  container.innerHTML = `
+    <div class="char-browser-internet">
+      <div class="internet-controls">
+        <select id="internet-source" data-wf-action="browser:source" data-wf-on="change">
+          ${sourceOptionsHtml()}
+        </select>
+        <span class="internet-embed-hint">Open a card, then select <strong>Open in SillyTavern</strong> to import it into Orb.</span>
+      </div>
+      <div id="internet-embed" class="internet-embed"></div>
+    </div>`;
+  mountDatacat($("internet-embed"), {
+    importCard: (png, sourceId) =>
+      api.upload(
+        "/characters/import",
+        new File([png], "datacat.png", { type: "image/png" }),
+        sourceId ? { source_id: sourceId } : {},
+      ),
+    onImported: openImportedDraft,
+  });
 }
 
 /** The sign-in row for a source whose account widens what it lists; empty for the others. */
@@ -768,15 +804,19 @@ async function importInternetChar(fullPath, source) {
     toast("Fetching card…");
     const body = { source, full_path: fullPath };
     if (source === "characterhub") body.detail = await chubDetail(fullPath).catch(() => null);
-    const r = await api.post("/characters/import-url", body);
-    setModalCloseCallback(async () => {
-      _browserViewMode = "internet";
-      await showCharacterBrowserModal();
-    });
-    showCharEditModal(r);
+    openImportedDraft(await api.post("/characters/import-url", body));
   } catch (e) {
     toast(`Import failed: ${e.message}`, true);
   }
+}
+
+/** Preview an imported card in the editor; closing it returns to the Internet view. */
+function openImportedDraft(card) {
+  setModalCloseCallback(async () => {
+    _browserViewMode = "internet";
+    await showCharacterBrowserModal();
+  });
+  showCharEditModal(card);
 }
 
 registerActions("browser", {
