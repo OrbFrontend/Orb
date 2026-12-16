@@ -133,11 +133,13 @@ a character's images together up to 30 MB. If no reference is saved, Orb uses th
 character card's image.
 
 The first image is the default. Select **Make default** to move another image to
-the top. When a character has more than one image, the Agent model picks the
-image whose caption best fits the shot while it writes the prompt. For example,
-it picks the back view for a shot from behind. It reads only the captions, not
-the images, so captions should say what each image shows. If it picks nothing,
-Orb sends the default. The Agent model only picks among images when the style
+the top. When a character has more than one image, the Agent model keeps the
+default unless another image's caption clearly matches what the shot needs. For
+example, it picks the back view for a shot from behind. Make the image the model
+draws the character best from the default, such as a clear face portrait, and
+add the others for the shots it cannot cover. The Agent model reads only the
+captions, not the images, so captions should say what each image shows. If it
+picks nothing, Orb sends the default. The Agent model only picks among images when the style
 sends character references. With **Previous image, else character references**,
 a chat that already has an image sends that image and offers no choice.
 
