@@ -60,7 +60,7 @@ from .engine import (
     recorded_edge,
     resolve_and_generate,
 )
-from .engine.contracts import ImageResult, ResolvedReference
+from .engine.contracts import ImageResult
 from .engine.display_encode import shrink_for_review
 from .prompts import DIRECTION_CHARS
 from .references import (
@@ -327,17 +327,6 @@ def _consumption(
     return payload
 
 
-def _referenced_subjects(subjects: Sequence[Subject], references: Sequence[ResolvedReference]) -> list[tuple[int, str]]:
-    """Return the subjects represented by sent images."""
-    by_card = {subject.card_id: subject.name for subject in subjects if subject.card_id and subject.name}
-    return [
-        (position, name)
-        for position, reference in enumerate(references, 1)
-        for name in (by_card.get(origin_card(reference.origin)),)
-        if name
-    ]
-
-
 def _referenced_cards(sent: Sequence[Mapping[str, Any]]) -> set[str]:
     """Return the cards represented by sent likenesses."""
     return {card for entry in sent for card in (origin_card(str(entry.get("origin") or "")),) if card}
@@ -525,7 +514,7 @@ async def _generate_fresh(
             extra_instructions=str(selected_style.get("extra_instructions") or ""),
             supports_negative=target.supports_negative_prompt,
             has_references=bool(plan.references),
-            referenced_subjects=_referenced_subjects(subjects, plan.references),
+            referenced_subjects=plan.referenced_subjects,
             style_prompt=str(selected_style.get("prompt") or ""),
             style_negative_prompt=str(selected_style.get("negative_prompt") or ""),
             profile_negative_prompt=str(profile.get("negative_prompt") or ""),

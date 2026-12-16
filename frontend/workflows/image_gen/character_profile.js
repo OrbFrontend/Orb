@@ -105,7 +105,7 @@ function memberPickerHtml(cast) {
   return `<label class="ig-profile-member">Cast member
       <select id="ig-profile-member" data-wf-action="image_gen:profileMember" data-wf-on="change">${options}</select>
     </label>
-    <span class="image-gen-note">Each character in the scene has its own appearance, negative prompt, and reference image.</span>`;
+    <span class="image-gen-note">Each character has its own appearance, negative prompt, and reference images.</span>`;
 }
 
 function referenceItemHtml(image, index) {
@@ -222,7 +222,7 @@ export async function populateProfile() {
         <label>Negative prompt<textarea id="ig-profile-negative" placeholder="Describe what to avoid (e.g. 3D, color). Quality and scene-specific negatives are handled automatically.">${esc(res.profile.negative_prompt || "")}</textarea></label>
         <div class="ig-profile-reference">
           <span class="ig-profile-reference-label">Reference images</span>
-          <span class="image-gen-note">Used by workflows with reference image slots. Add separate views, such as back or full body, and caption each one: the prompter sends another view only when its caption matches what a shot needs, and the default otherwise, so make the default the image the model draws this character best from.</span>
+          <span class="image-gen-note">Choose a default that works for most scenes. Caption each image with what it shows, such as an angle, outfit, or distinctive feature. For styles that use character references, the prompter keeps the default unless another caption describes a missing detail the scene needs.</span>
           <div id="ig-reference-host">${referenceImageHtml()}</div>
         </div>
       </div>`;

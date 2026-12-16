@@ -38,8 +38,11 @@ _DIRECTION_CHARS = 1000
 
 _STYLE_ID = "An image style id from list_image_styles, when the user asks for a style; empty: the default style."
 _CHAT_REFERENCE = (
-    "A chat image to work from, by its ref from read_messages images (attachment:<id> or upload:<id>); it fills the "
-    "style's image inputs in place of the chat's previous image. Needs a style list_image_styles marks takes_reference."
+    "For a source image, copy a ref from read_messages (attachment:<id> or upload:<id>). It replaces the previous "
+    "chat image and goes first. Use a style in the takes_reference list from list_image_styles."
+)
+_REVISION_STEPS = (
+    "For complex changes, work in steps. Check each result and use the best version's ref as the next reference_image."
 )
 
 _MEDIA = (
@@ -51,14 +54,10 @@ _MEDIA = (
         "an image",
         "illustrated",
         "Composing the image prompt…",
-        "Make an image of one saved reply in a chat with the Image Generation workflow and save it on that message. With "
-        "direction, the image follows what the user asked for (moment, framing, focus, pose, mood, lighting), the reply "
-        "supplying the scene and who is in it; without, it is composed from the reply alone, as the reply's image button does. "
-        "With reference_image, the image model works from that chat image and direction says what to change (any image of "
-        "the reply itself included, to fix one render); the prompt still describes the whole scene. For a change too large "
-        "for one step, work in steps, checking each version: pass the ref of the best version so far as the next "
-        "reference_image. For a standalone image rather than "
-        "a saved RP reply, use create_image instead.",
+        "Illustrate a saved chat reply and attach the image to that message. Use create_image for standalone images. "
+        "The reply supplies the scene and subjects. Use direction for what the user wants to show or change. "
+        "To revise a chat image, even one on this reply, pass its ref as reference_image and put the "
+        "requested changes in direction. The workflow writes the complete scene. " + _REVISION_STEPS,
         directed=True,
     ),
     _Medium(
@@ -84,7 +83,7 @@ class _ImageArgs(_MediaArgs):
     direction: str = Field(
         default="",
         max_length=_DIRECTION_CHARS,
-        description="What the user wants this image to show, in their words or a faithful paraphrase; empty: from the reply alone.",
+        description="Quote or paraphrase the user's request for this image. Leave empty to illustrate the reply as written.",
     )
     reference_image: str = Field(default="", max_length=TOKEN_CHARS, description=_CHAT_REFERENCE)
     style_id: str = Field(default="", max_length=64, description=_STYLE_ID)
@@ -141,12 +140,11 @@ def build_media_tools(view: ViewContext, run: MediaRun | None, host: AssistantHo
         tools.append(
             AssistantTool(
                 "create_image",
-                "Create a standalone image from a description and show it in this panel; nothing is saved on a chat or a "
-                "card (illustrate_reply is the tool for a saved RP reply). For an image of a character, read the card and describe "
-                "its looks here; the user downloads the image and sets and crops it on the card themselves. To revise an "
-                "earlier image or work from a chat image, pass its ref as reference_image and describe the whole new image, "
-                "changes included. For a change too large for one step, work in steps, checking each version: pass the ref "
-                "of the best version so far as the next reference_image.",
+                "Create a standalone image in this panel. Nothing is saved to a card or chat. "
+                "Use illustrate_reply to attach an image to a saved reply. "
+                "For a saved character, read the card, describe the character and supply character_id. "
+                "The user can download the result and crop it on the card. To revise a panel or chat image, pass its ref "
+                "as reference_image and describe the complete result with the changes applied. " + _REVISION_STEPS,
                 _CreateImageArgs,
                 "write",
                 partial(_create_image, run, host),
@@ -259,20 +257,20 @@ class _CreateImageArgs(ToolArguments):
     description: str = Field(
         min_length=1,
         max_length=8000,
-        description="A complete visual description of the image.",
+        description="Describe the entire image as it should look, including any requested changes.",
     )
     character_id: str = Field(
         default="",
         max_length=64,
-        description="Card whose saved appearance tags and reference image apply. Empty: no character, even with one in view.",
+        description="Use this card's saved appearance tags and exclusions. If the style uses character references, "
+        "the prompter chooses them by caption. Leave empty to use no card, even when one is open.",
     )
     reference_image: str = Field(
         default="",
         max_length=TOKEN_CHARS,
-        description="An image to work from: an earlier create_image result's ref (image:<image_id>), or a chat image's ref from "
-        "read_messages images (attachment:<id> or upload:<id>). Used in place of the character's reference image; needs "
-        "a style list_image_styles marks takes_reference. The description still states the whole image as it should now "
-        "look, the changes the user asked for included.",
+        description="For a source image, copy a ref from create_image (image:<image_id>) or read_messages "
+        "(attachment:<id> or upload:<id>). Use a style in the takes_reference list from list_image_styles. "
+        "The source image goes first. Character references can follow if the style supports them and has room.",
     )
     style_id: str = Field(default="", max_length=64, description=_STYLE_ID)
 

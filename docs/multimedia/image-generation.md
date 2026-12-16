@@ -116,7 +116,7 @@ characters in the scene.[^group-reference-selection]
 |---|---|---|
 | **Previous image, else character references** | One previous image; if none exists, character references up to the provider's capacity | The previous image fills every mapped `Load Image` node; if none exists, available character references fill the mapped nodes |
 | **Previous image in the chat** | One previous image | The previous image fills every mapped `Load Image` node |
-| **Character references** | One image per character up to the provider's capacity | One character reference per mapped node; surplus required nodes reuse a character reference |
+| **Character references** | One image per character first, then extra references if space allows | One image per character first, then extra references or a repeated image for remaining nodes |
 | **Character references and the previous image** | Character references and then the previous image, up to the provider's capacity | Character references and then the previous image fill the mapped nodes while space remains |
 
 ### Character reference images
@@ -132,22 +132,26 @@ A character can have up to six images. Each image can be up to 10 MB, and all of
 a character's images together up to 30 MB. If no reference is saved, Orb uses the
 character card's image.
 
-The first image is the default. Select **Make default** to move another image to
-the top. When a character has more than one image, the Agent model keeps the
-default unless another image's caption clearly matches what the shot needs. For
-example, it picks the back view for a shot from behind. Make the image the model
-draws the character best from the default, such as a clear face portrait, and
-add the others for the shots it cannot cover. The Agent model reads only the
-captions, not the images, so captions should say what each image shows. If it
-picks nothing, Orb sends the default. The Agent model only picks among images when the style
-sends character references. With **Previous image, else character references**,
-a chat that already has an image sends that image and offers no choice.
+The first image is the default. Pick one that works well in most scenes and
+select **Make default** to move it to the top. Save other references as
+separate images. The Agent model sees only the captions, so describe what
+each image shows. A caption can describe a camera angle, an outfit, a
+distinctive marking, or the layout of a place.
 
-Some edit models read a single character sheet with several views poorly.
-Separate images of each view usually work better. When the workflow has more
-reference inputs than characters in the shot, the Agent model can fill an extra
-input with a second image of the same character, such as a full-body image next
-to a face close-up.
+The Agent model writes the scene first, then chooses character references in
+the same call. It keeps the default unless another caption clearly describes
+something the scene needs that the default lacks. For example, a scene that
+shows a character in uniform can use a reference showing that uniform, even
+when the camera angle stays the same. If the model makes no choice for a
+character, Orb sends the default.
+
+Orb gives each character one reference before sending extra references. If
+an input is free, the model can add a second reference that shows a missing
+detail, such as a close-up of the insignia on the uniform.
+
+These choices apply only when the style sends character references. With
+**Previous image, else character references**, an available previous image
+takes precedence and Orb skips character references.
 
 **Render details** shows the caption of each image that was sent. **Reroll**
 sends the same images again. If one has been removed since, Orb sends the

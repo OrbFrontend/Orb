@@ -189,13 +189,19 @@ async def test_a_chosen_chat_image_is_read_by_origin_and_keeps_a_likeness_beside
     from backend.workflows import StandaloneReference
 
     await create_character_card({"id": "iris", "name": "Iris"})
-    likeness, chosen = io.BytesIO(), io.BytesIO()
-    Image.new("RGB", (16, 16), "blue").save(likeness, "PNG")
+    front, back, chosen = io.BytesIO(), io.BytesIO(), io.BytesIO()
+    Image.new("RGB", (16, 16), "blue").save(front, "PNG")
+    Image.new("RGB", (16, 16), "green").save(back, "PNG")
     Image.new("RGB", (16, 16), "red").save(chosen, "PNG")
     await set_workflow_character_state(
         "iris",
         "image_gen",
-        {"reference_image_b64": base64.b64encode(likeness.getvalue()).decode(), "reference_mime": "image/png"},
+        {
+            "reference_images": [
+                {"id": key, "caption": caption, "image_b64": base64.b64encode(image.getvalue()).decode(), "mime": "image/png"}
+                for key, caption, image in (("front", "face portrait", front), ("back", "back view", back))
+            ]
+        },
     )
     await create_conversation("standalone-chat", "Images", "Iris", "")
     mid, _ = await add_message("standalone-chat", "assistant", "She turns.", 0)
@@ -222,10 +228,12 @@ async def test_a_chosen_chat_image_is_read_by_origin_and_keeps_a_likeness_beside
         reference_capacity=capacity,
         reference_template={"slot_prefix": "reference", "required": False},
     )
-    renders = []
+    calls, renders = [], []
 
     async def forced(**kwargs):
-        yield {"type": "result", "args": {"scene": "1girl", "unwanted": "", "visible_subjects": ["Iris"]}}
+        calls.append(kwargs["tail_messages"][0]["content"])
+        args = {"scene": "1girl, from behind, night", "unwanted": "", "visible_subjects": ["Iris"]}
+        yield {"type": "result", "args": {**args, "reference_images": ["ref2"] if capacity == 2 else []}}
 
     async def render(adapter, request, **kwargs):
         renders.append(request)
@@ -241,7 +249,7 @@ async def test_a_chosen_chat_image_is_read_by_origin_and_keeps_a_likeness_beside
     monkeypatch.setattr(composer, "forced_tool_call", forced)
     await standalone(
         StandaloneCtx(
-            description="Iris, the same image at night.",
+            description="Iris from behind at night.",
             settings=await get_settings(),
             agent_client=object(),
             agent_model_name="agent",
@@ -250,7 +258,16 @@ async def test_a_chosen_chat_image_is_read_by_origin_and_keeps_a_likeness_beside
             reference=StandaloneReference(f"attachment:{image}"),
         )
     )
-    # The edited image leads, since an edit model edits its first image; a likeness follows where inputs allow.
+    # Image 1 is fixed. The view IDs belong to Iris only when there is a second input for her.
+    [prompt] = calls
+    assert "image 1 = Iris" not in prompt
+    if capacity == 2:
+        assert "image 2 = Iris" in prompt
+        assert "ref1 | Iris | default | face portrait" in prompt
+        assert "ref2 | Iris | alternate | back view" in prompt
+    else:
+        assert "ref1" not in prompt and "ref2" not in prompt
+        assert "`reference_images` to []" in prompt
     sent = renders[0].references
-    assert [reference.origin.partition("#")[0] for reference in sent] == [f"attachment:{image}", "character:iris"][:capacity]
+    assert [reference.origin for reference in sent] == [f"attachment:{image}", "character:iris#back"][:capacity]
     assert sent[0].source_digest == hashlib.sha256(chosen.getvalue()).hexdigest()

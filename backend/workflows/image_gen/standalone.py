@@ -69,7 +69,7 @@ async def standalone(ctx: StandaloneCtx) -> StandaloneResult:
             profile=profile,
             subjects=subjects,
             supports_negative=target.supports_negative_prompt,
-            has_references=bool(plan.references),
+            referenced_subjects=plan.referenced_subjects,
             reasoning_on=bool(config.get("prompter_reasoning")),
             chosen=previous is not None,
             shows=shows,

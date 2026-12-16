@@ -505,6 +505,20 @@ class ReferencePlan:
     room: int
     memo: dict
 
+    @property
+    def referenced_subjects(self) -> list[tuple[int, str]]:
+        """Map each character's first resolved image to its name for the composer.
+
+        A spare input can repeat the first image until the composer picks an extra view. Only the primary positions
+        are fixed when we write the prompt.
+        """
+        names = {subject.card_id: subject.name for subject in self.subjects if subject.card_id and subject.name}
+        primary = []
+        for position, reference in enumerate(self.references, 1):
+            if name := names.pop(origin_card(reference.origin), None):
+                primary.append((position, name))
+        return primary
+
     async def repick(self, picks: Sequence[str]) -> dict[int, list[str]]:
         """Re-plan around the prompter's picks and answer them by subject; nothing changes when it picked nothing usable."""
         views = _picked_views(self.choices, picks, self.room)

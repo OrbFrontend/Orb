@@ -742,11 +742,10 @@ back. The transcript draws the opened chat as a view separator.
 
 `create_image(description, character_id?, reference_image?, style_id?)` makes a standalone image shown in
 this panel, separate from saved RP reply illustration. The assistant reads a
-card and writes the visual description itself; an explicit optional character
-id applies its saved appearance tags and exclusions, plus one of its saved reference
-images when the rendering style enables references. The image prompter picks that
-image by caption in the same compose call. An
-empty id means no character, even with a character in view. Nothing is assigned
+card and writes the visual description itself. A character id applies the card's
+saved appearance tags and exclusions. When the style uses character references,
+the prompter selects them by caption in the same call that writes the
+scene. An empty id means no character, even with a character in view. Nothing is assigned
 to a card or chat. The user saves the image from the browser, sets it on a card and
 crops it themselves. `illustrate_reply` directs requests unrelated to saved
 replies to this tool.
@@ -863,17 +862,16 @@ both between calls. A style without an input refuses before composing and names
 the styles that take one, or says none does and that a backend with image inputs
 is chosen in Image Generation. The image workflow repeats the check.
 
-The image fills the `previous` role. It goes to the style's image inputs even
-where the style leaves its reference off, without changing saved settings. A
-`character` or `character_and_previous` style keeps its likeness slot when a
-character is in the render: `character_id` for `create_image`, the chat's characters for a
-reply. The image takes the first input, since an edit model edits its first
-image, and the likenesses fill the rest; a backend with too few inputs cuts a
-likeness, never the image. For `create_image` the image replaces the character's reference
-image; saved appearance tags and exclusions still apply. For
-`illustrate_reply` it replaces the chat's previous image, and with
-`prompter_reference` on the prompter is shown it in place of the last reply's
-image.
+The source image fills the `previous` role and takes the first input, even if the
+style normally leaves references off. Saved settings stay unchanged. With
+`character` or `character_and_previous`, remaining inputs can carry references
+of the card named by `character_id` or the characters in the reply. Appearance
+tags and exclusions still apply when only the source image fits.
+
+For both tools the prompter describes the complete scene with the requested
+changes applied. Its `reference_images` field takes only the character reference IDs
+offered for that shot. For `illustrate_reply`, enabling `prompter_reference` or
+review turns also shows the prompter the source image.
 
 A panel image cannot be a reply's reference. Reroll replays a saved render's
 references strictly from their recorded origins, the image workflow cannot read

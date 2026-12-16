@@ -861,7 +861,7 @@ async def test_the_prompter_picks_a_saved_view_and_a_reroll_sends_the_same_one(c
     async def fake_compose(**kwargs):
         captured["compose"] = kwargs
         # A small model may copy the whole catalog row rather than the id alone.
-        return "1girl, from behind", "", "single_call", ("ref2", "ref3 | Iris | nude, body proportions")
+        return "1girl, from behind", "", "single_call", ("ref2", "ref3 | Iris | alternate | nude, body proportions")
 
     async def fake_render(adapter, request, **kwargs):
         captured["request"] = request
@@ -879,6 +879,7 @@ async def test_the_prompter_picks_a_saved_view_and_a_reroll_sends_the_same_one(c
         ("ref3", "bare", False),
     ]
     assert captured["compose"]["reference_room"] == 1
+    assert captured["compose"]["referenced_subjects"] == [(1, "Iris")]
     sent = [(r.slot, r.origin) for r in captured["request"].references]
     assert sent == [(("r", "image"), "character:ig-views#back"), (("r2", "image"), "character:ig-views#bare")]
     assert captured["request"].references[0].data != base64.b64decode(views[0]["image_b64"])

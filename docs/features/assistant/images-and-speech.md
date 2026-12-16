@@ -10,14 +10,14 @@ Ask for an image that is not of a reply: "create an image of this
 character", "draw the tavern from her description". The assistant writes the
 description itself and the image appears in the log. Click it to zoom.
 
-- Name a character and its saved appearance tags and exclusions apply, plus its
-  reference image when the style uses references.
+- Name a character to apply its saved appearance tags and exclusions. When the
+  style uses character references, the prompter chooses them by caption.
 - Ask for a change to an image ("same, but at night") and the assistant renders
   again from it.
 - Point at an image in a chat ("the image on #12, but at night") and the
-  assistant renders again from it. The image goes to the image model as a
-  reference, and the prompt describes the whole new image with your change. The
-  style must take reference images; the assistant says which do.
+  assistant renders again from it. The source image goes first. The style can
+  also send character references if it has room. The assistant can tell you
+  which styles accept a source image.
 - Name a style, or leave it to the default. "Which styles do I have?" lists them.
 
 Nothing is attached to a card or chat. To use an image on a card, save it

@@ -379,7 +379,7 @@ async def test_a_chosen_chat_image_is_the_reply_render_reference_and_a_reroll_re
     listed, illustrated = _results(frames(await client.post_checked(RUN, json=_body(chat))))
 
     assert listed["ok"] and illustrated["ok"], illustrated
-    # The chosen image is edited, not redrawn: the prompter states the change and knows what the image was drawn from.
+    # The prompter can use the chosen image's original prompt for continuity.
     assert composed[0]["chosen"] is True and composed[0]["shows"] == "1girl"
     [sent] = renders[0].references
     assert sent.origin == f"attachment:{chosen}" and sent.source_digest == hashlib.sha256(chosen_bytes).hexdigest()

@@ -179,14 +179,14 @@ attachment.
 
 Image Generation's on-demand `generate` body is `{action, message_id}` with an
 optional `direction`, `style_id`, `excerpt` and `reference`. `reference` is an
-origin, `attachment:<id>` or `upload:<message id>:<id>`, naming the image the
-render edits in place of the chat's previous image: the compose request asks
-for the change alone, quoting the image's own prompt when it is a whole-scene
-render, and reviews keep revisions as edits; a missing, cleared or
-unsupported image fails the stream with its cause, and a style whose backend
-has no image input fails it before composing. Its `styles` query marks each
-style `takes_reference`. Its `describe` query takes `{origin}` for one chat image
-and answers `{facts, preview_url}`.
+origin, `attachment:<id>` or `upload:<message id>:<id>`, naming an image to use
+in place of the chat's previous image. It takes the first input. Composition
+and review describe the complete scene with the changes applied. The composer
+can use the source image's original prompt for continuity when available.
+A missing, cleared or unsupported image fails the stream with its cause.
+If the style has no image input, the stream fails before composition.
+The `styles` query marks each style `takes_reference`. The `describe` query takes
+`{origin}` for one chat image and answers `{facts, preview_url}`.
 
 ## Enablement
 

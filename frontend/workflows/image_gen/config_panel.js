@@ -490,7 +490,7 @@ function cloudStyleFields(style, connection) {
   const slots = maxCloudReferences(preset);
   const capacityNote =
     source && providerTakesReferences(preset)
-      ? `<div class="image-gen-note">${esc(connection.label)} accepts ${slots === 1 ? "one reference image" : `up to ${slots} reference images`}, one for each character in the scene. If the scene has more characters than available reference slots, the rest are described in the prompt.</div>`
+      ? `<div class="image-gen-note">${esc(connection.label)} accepts ${slots === 1 ? "one reference image" : `up to ${slots} reference images`}. The prompt describes any characters without a reference.</div>`
       : "";
   const referenceSizeNote =
     preset?.reference_drives_size && source && providerTakesReferences(preset)
