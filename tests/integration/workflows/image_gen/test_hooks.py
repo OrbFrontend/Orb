@@ -139,7 +139,7 @@ def _stub(monkeypatch, render=None, scene="1girl, standing", seen: dict | None =
     async def fake_compose(**kwargs):
         if seen is not None:
             seen.update(kwargs)
-        return scene, "", "single_call"
+        return scene, "", "single_call", ()
 
     async def fake_render(adapter, request, **kwargs):
         return _image()
@@ -632,7 +632,7 @@ async def test_an_edit_under_review_shows_the_prompter_the_image_it_edits(client
     )
 
     assert any(name == "image_gen_render" for name, _ in events)
-    assert seen["edit"] is True
+    assert seen["chosen"] is True
     assert seen["prompter_reference_url"].startswith("data:image/") is bool(refine_turns)
 
 

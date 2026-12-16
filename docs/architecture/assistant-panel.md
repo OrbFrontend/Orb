@@ -743,8 +743,9 @@ back. The transcript draws the opened chat as a view separator.
 `create_image(description, character_id?, reference_image?, style_id?)` makes a standalone image shown in
 this panel, separate from saved RP reply illustration. The assistant reads a
 card and writes the visual description itself; an explicit optional character
-id applies its saved appearance tags and exclusions, plus its reference image
-when the rendering style enables references. An
+id applies its saved appearance tags and exclusions, plus one of its saved reference
+images when the rendering style enables references. The image prompter picks that
+image by caption in the same compose call. An
 empty id means no character, even with a character in view. Nothing is assigned
 to a card or chat. The user saves the image from the browser, sets it on a card and
 crops it themselves. `illustrate_reply` directs requests unrelated to saved

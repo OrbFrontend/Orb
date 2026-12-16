@@ -11,25 +11,55 @@ import {
 
 const WORKFLOW_ID = "image_gen";
 
+// Mirrors MAX_REFERENCE_IMAGES, MAX_REFERENCE_IMAGE_B64 and MAX_REFERENCE_IMAGES_B64 in backend/workflows/image_gen/config.py.
+const MAX_REFERENCE_IMAGES = 6;
 const MAX_REFERENCE_IMAGE_BYTES = 10_000_000;
+const MAX_REFERENCE_TOTAL_BYTES = 30_000_000;
+const REFERENCE_CAPTION_CHARS = 200;
 const REFERENCE_IMAGE_MIMES = ["image/png", "image/jpeg", "image/webp"];
 
-let referenceImage = { reference_image_b64: "", reference_mime: "" };
+// Each `{id, caption, image_b64, mime}`, the default first.
+let referenceImages = [];
 let loadedProfile = null;
 let memberId = null;
 
 export function initCharacterProfile() {
-  registerAction(WORKFLOW_ID, "referenceFile", (el) => pickReferenceImage(el));
-  registerAction(WORKFLOW_ID, "referenceClear", () =>
-    setReferenceImage({ reference_image_b64: "", reference_mime: "" }),
-  );
+  registerAction(WORKFLOW_ID, "referenceFile", (el) => addReferenceImages(el));
+  registerAction(WORKFLOW_ID, "referenceRemove", (el) => {
+    referenceImages = referenceImages.filter((image) => image.id !== el.dataset.refId);
+    renderReferenceImages();
+  });
+  registerAction(WORKFLOW_ID, "referenceDefault", (el) => {
+    const picked = referenceImages.find((image) => image.id === el.dataset.refId);
+    if (!picked) return;
+    referenceImages = [picked, ...referenceImages.filter((image) => image !== picked)];
+    renderReferenceImages();
+  });
+  registerAction(WORKFLOW_ID, "referenceCaption", (el) => {
+    const image = referenceImages.find((entry) => entry.id === el.dataset.refId);
+    if (image) image.caption = el.value;
+  });
   registerAction(WORKFLOW_ID, "profileMember", (el) => selectMember(el));
 }
 
 export function resetCharacterProfile() {
-  referenceImage = { reference_image_b64: "", reference_mime: "" };
+  referenceImages = [];
   loadedProfile = null;
   memberId = null;
+}
+
+// getRandomValues rather than randomUUID: the latter exists only in a secure context, and Orb is often served over plain http.
+function newImageId() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(6)), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function storedImages(profile) {
+  return (Array.isArray(profile?.reference_images) ? profile.reference_images : []).map((image) => ({
+    id: image.id,
+    caption: image.caption || "",
+    image_b64: image.image_b64,
+    mime: image.mime,
+  }));
 }
 
 function castWithCards() {
@@ -44,7 +74,7 @@ function currentProfile() {
   return {
     appearance_prompt: document.getElementById("ig-appearance")?.value || "",
     negative_prompt: document.getElementById("ig-profile-negative")?.value || "",
-    ...referenceImage,
+    reference_images: referenceImages.map((image) => ({ ...image })),
   };
 }
 
@@ -78,49 +108,88 @@ function memberPickerHtml(cast) {
     <span class="image-gen-note">Each character in the scene has its own appearance, negative prompt, and reference image.</span>`;
 }
 
-function referenceImageHtml() {
-  const stored = !!referenceImage.reference_image_b64;
-  return `<div class="ig-reference-image">
-      ${stored ? `<div class="ig-reference-preview"><img class="ig-reference-thumb" alt="Character reference image" src="data:${escAttr(referenceImage.reference_mime || "image/png")};base64,${escAttr(referenceImage.reference_image_b64)}"></div>` : ""}
+function referenceItemHtml(image, index) {
+  const id = escAttr(image.id);
+  return `<li class="ig-reference-item">
+      <img class="ig-reference-thumb" alt="${escAttr(image.caption || "Character reference image")}" src="data:${escAttr(image.mime || "image/png")};base64,${escAttr(image.image_b64)}">
       <div class="ig-reference-controls">
-        <input type="file" accept="image/png,image/jpeg,image/webp" data-wf-action="image_gen:referenceFile" data-wf-on="change">
-        ${
-          stored
-            ? `<button class="btn btn-sm" data-wf-action="image_gen:referenceClear">Clear</button>`
-            : `<span class="image-gen-note ig-reference-empty">No reference image — the character card's avatar is used.</span>`
-        }
+        <input type="text" class="ig-reference-caption" maxlength="${REFERENCE_CAPTION_CHARS}" value="${escAttr(image.caption)}"
+          placeholder="Caption, e.g. front view, full body" aria-label="Caption"
+          data-wf-action="image_gen:referenceCaption" data-wf-on="input" data-ref-id="${id}">
+        <div class="ig-reference-actions">
+          ${
+            index === 0
+              ? `<span class="image-gen-note">Default</span>`
+              : `<button class="btn btn-sm" data-wf-action="image_gen:referenceDefault" data-ref-id="${id}">Make default</button>`
+          }
+          <button class="btn btn-sm" data-wf-action="image_gen:referenceRemove" data-ref-id="${id}">Remove</button>
+        </div>
       </div>
+    </li>`;
+}
+
+function referenceImageHtml() {
+  const items = referenceImages.map(referenceItemHtml).join("");
+  const full = referenceImages.length >= MAX_REFERENCE_IMAGES;
+  return `${items ? `<ul class="ig-reference-list">${items}</ul>` : ""}
+    <div class="ig-reference-add">
+      ${full ? "" : `<input type="file" multiple accept="image/png,image/jpeg,image/webp" data-wf-action="image_gen:referenceFile" data-wf-on="change">`}
+      ${
+        items
+          ? ""
+          : `<span class="image-gen-note ig-reference-empty">No reference image — the character card's avatar is used.</span>`
+      }
     </div>`;
 }
 
-function setReferenceImage(next) {
-  referenceImage = next;
+function renderReferenceImages() {
   const host = document.getElementById("ig-reference-host");
   if (host) host.innerHTML = referenceImageHtml();
 }
 
-async function pickReferenceImage(input) {
-  const file = input.files?.[0];
-  if (!file) return;
-  if (file.size > MAX_REFERENCE_IMAGE_BYTES) {
-    toast("That image is too large — use one under 10 MB", "error");
-    input.value = "";
-    return;
-  }
-  if (!REFERENCE_IMAGE_MIMES.includes((file.type || "").toLowerCase())) {
-    toast("Orb accepts PNG, JPEG and WebP reference images", "error");
-    input.value = "";
-    return;
-  }
-  try {
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    let binary = "";
-    for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-    setReferenceImage({ reference_image_b64: btoa(binary), reference_mime: file.type.toLowerCase() });
-  } catch {
-    toast("Could not read that image", "error");
-  }
+function storedBytes() {
+  return referenceImages.reduce((total, image) => total + Math.floor((image.image_b64.length * 3) / 4), 0);
+}
+
+async function readImage(file) {
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(binary);
+}
+
+async function addReferenceImages(input) {
+  const files = Array.from(input.files || []);
   input.value = "";
+  for (const file of files) {
+    if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
+      toast(`A character holds up to ${MAX_REFERENCE_IMAGES} reference images`, "error");
+      break;
+    }
+    if (!REFERENCE_IMAGE_MIMES.includes((file.type || "").toLowerCase())) {
+      toast(`${file.name}: Orb accepts PNG, JPEG and WebP reference images`, "error");
+      continue;
+    }
+    if (file.size > MAX_REFERENCE_IMAGE_BYTES) {
+      toast(`${file.name} is too large — use one under 10 MB`, "error");
+      continue;
+    }
+    if (storedBytes() + file.size > MAX_REFERENCE_TOTAL_BYTES) {
+      toast(`${file.name} would take this character's images past 30 MB together`, "error");
+      continue;
+    }
+    try {
+      referenceImages.push({
+        id: newImageId(),
+        caption: "",
+        image_b64: await readImage(file),
+        mime: file.type.toLowerCase(),
+      });
+    } catch {
+      toast(`Could not read ${file.name}`, "error");
+    }
+  }
+  renderReferenceImages();
 }
 
 export async function populateProfile() {
@@ -146,17 +215,14 @@ export async function populateProfile() {
       return;
     }
     el.classList.remove("image-gen-note");
-    referenceImage = {
-      reference_image_b64: res.profile.reference_image_b64 || "",
-      reference_mime: res.profile.reference_mime || "",
-    };
+    referenceImages = storedImages(res.profile);
     el.innerHTML = `<div class="ig-profile-fields">
         ${cast ? memberPickerHtml(cast) : ""}
         <label>Positive prompt<textarea id="ig-appearance" placeholder="Permanent tags, fill with permanent traits (e.g. long silver hair, black and white). {{char}} means this character.">${esc(res.profile.appearance_prompt || "")}</textarea></label>
         <label>Negative prompt<textarea id="ig-profile-negative" placeholder="Describe what to avoid (e.g. 3D, color). Quality and scene-specific negatives are handled automatically.">${esc(res.profile.negative_prompt || "")}</textarea></label>
         <div class="ig-profile-reference">
-          <span class="ig-profile-reference-label">Reference image</span>
-          <span class="image-gen-note">Used by workflows with reference image slots.</span>
+          <span class="ig-profile-reference-label">Reference images</span>
+          <span class="image-gen-note">Used by workflows with reference image slots. Add separate views, such as front, back, or full body, and caption each one: the prompter reads the captions to send the view that fits each shot. Otherwise the default is sent.</span>
           <div id="ig-reference-host">${referenceImageHtml()}</div>
         </div>
       </div>`;
@@ -176,9 +242,6 @@ export async function saveProfile() {
   });
   if (res?.warning) {
     toast(res.warning, "error");
-    referenceImage = {
-      reference_image_b64: res.profile?.reference_image_b64 || "",
-      reference_mime: res.profile?.reference_mime || "",
-    };
+    referenceImages = storedImages(res.profile);
   }
 }

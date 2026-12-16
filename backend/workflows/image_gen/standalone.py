@@ -18,12 +18,10 @@ from .engine import ImageGenerationError, ImageRequest, get_adapter, resolve_and
 from .hooks import render_progress, review_image_url
 from .macros import expand_profile, expand_style
 from .references import (
-    NO_REFERENCE_INPUTS,
     Fetched,
     explicit_reference,
     explicit_source,
-    plan_slots,
-    resolve_references,
+    plan_references,
     unsupported_reference,
 )
 from .subjects import Subject
@@ -59,13 +57,10 @@ async def standalone(ctx: StandaloneCtx) -> StandaloneResult:
     style = {**style, "reference_source": source}
     adapter = get_adapter(config, style)
     target = adapter.resolve_target(None)
-    slots = plan_slots(target, subjects, previous=previous, chosen=previous is not None)
-    if previous is not None and not slots:
-        raise ImageGenerationError(NO_REFERENCE_INPUTS)
-    references = await resolve_references(slots, subjects=subjects, previous=previous)
+    plan = await plan_references(target, subjects, previous=previous, chosen=previous is not None)
     ctx.phase("Composing the image prompt…")
     try:
-        prompt, negative = await compose_standalone(
+        prompt, negative, picks = await compose_standalone(
             client=ctx.agent_client,
             model_name=ctx.agent_model_name,
             settings=ctx.settings,
@@ -74,13 +69,16 @@ async def standalone(ctx: StandaloneCtx) -> StandaloneResult:
             profile=profile,
             subjects=subjects,
             supports_negative=target.supports_negative_prompt,
-            has_references=bool(references),
+            has_references=bool(plan.references),
             reasoning_on=bool(config.get("prompter_reasoning")),
-            edit=previous is not None,
+            chosen=previous is not None,
             shows=shows,
+            reference_choices=plan.choices,
+            reference_room=plan.room,
         )
     except (PrompterCallError, ValueError) as exc:
         raise ImageGenerationError(f"Could not compose the standalone image: {exc}") from exc
+    await plan.repick(picks)
     result = await resolve_and_generate(
         adapter,
         ImageRequest(
@@ -89,7 +87,7 @@ async def standalone(ctx: StandaloneCtx) -> StandaloneResult:
             seed=secrets.randbits(64),
             style_id=style["id"],
             timeout_seconds=config["timeout_seconds"],
-            references=references,
+            references=plan.references,
         ),
         target=target,
         progress=render_progress(ctx.phase),

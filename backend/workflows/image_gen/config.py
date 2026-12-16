@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import hashlib
 import json
 import re
 from collections.abc import Mapping, Sequence
@@ -36,9 +37,15 @@ MAX_GRAPH_BYTES = 512_000
 # The most images one render will ever carry: the ceiling on a cloud provider's
 # reference array, and the most image inputs Orb tracks on an imported graph.
 MAX_REFERENCE_SLOTS = 4
-# The picker's 10 MB raw cap plus base64's 4/3. Bounded because the profile lives
-# on `character_cards.workflow_state` and is read on every generate.
+# A character's reference images. Several, each captioned, because many edit models read one character sheet holding every
+# view poorly: separate front, back and detail images do better, and the prompter picks the one a shot needs by its caption.
+MAX_REFERENCE_IMAGES = 6
+# The picker's 10 MB raw cap plus base64's 4/3, for one image; and for all of a character's images together. Bounded because
+# the profile lives on `character_cards.workflow_state` and is read on every generate.
 MAX_REFERENCE_IMAGE_B64 = 13_400_000
+MAX_REFERENCE_IMAGES_B64 = 40_000_000
+REFERENCE_CAPTION_CHARS = 200
+_IMAGE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 MAX_SEED = 2**64 - 1
 # How many times the prompter may review a render and revise its prompt. Each turn
 # is one vision call plus, unless the model accepts the image, one more render.
@@ -695,20 +702,49 @@ def style_reference_source(style: Mapping[str, Any]) -> str:
     return _text(style.get("reference_source"), 32)
 
 
+def _reference_images(raw: Mapping[str, Any]) -> list[dict]:
+    """The character's reference images, default first, for slots resolving to `character`.
+
+    An image is dropped rather than truncated when oversized (half a base64 payload is not a smaller image), and bytes and mime
+    ride together: bytes with no mime cannot be read. A profile saved before there could be several carries its one image as
+    `reference_image_b64`, which reads as the first, uncaptioned. An id is kept when valid and unique, since a render's record
+    names the image by it; otherwise it derives from the bytes, so it stays put however the list is reordered.
+    """
+    entries = raw.get("reference_images")
+    if not isinstance(entries, (list, tuple)):
+        entries = [{"image_b64": raw.get("reference_image_b64"), "mime": raw.get("reference_mime")}]
+    images: list[dict] = []
+    taken: set[str] = set()
+    budget = MAX_REFERENCE_IMAGES_B64
+    for entry in entries:
+        if len(images) >= MAX_REFERENCE_IMAGES:
+            break
+        if not isinstance(entry, Mapping):
+            continue
+        data_raw = entry.get("image_b64")
+        data = data_raw.strip() if isinstance(data_raw, str) else ""
+        mime = _text(entry.get("mime"), 64).lower()
+        if not data or len(data) > min(MAX_REFERENCE_IMAGE_B64, budget) or mime not in REFERENCE_MIMES:
+            continue
+        budget -= len(data)
+        image_id = _text(entry.get("id"), 32)
+        if not _IMAGE_ID_RE.match(image_id) or image_id in taken:
+            stem = hashlib.sha256(data.encode("ascii", "replace")).hexdigest()[:12]
+            image_id, copy_number = stem, 1
+            while image_id in taken:
+                copy_number += 1
+                image_id = f"{stem}-{copy_number}"
+        taken.add(image_id)
+        images.append(
+            {"id": image_id, "caption": _text(entry.get("caption"), REFERENCE_CAPTION_CHARS), "image_b64": data, "mime": mime}
+        )
+    return images
+
+
 def normalize_profile(raw: Mapping[str, Any] | None) -> dict:
     raw = raw if isinstance(raw, Mapping) else {}
-    # The per-character reference, for slots resolving to `character`. Dropped rather than truncated when oversized (half a
-    # base64 payload is not a smaller image), and both halves ride together: bytes with no mime cannot be read.
-    image_raw = raw.get("reference_image_b64")
-    image = image_raw.strip() if isinstance(image_raw, str) else ""
-    mime = _text(raw.get("reference_mime"), 64).lower()
-    if len(image) > MAX_REFERENCE_IMAGE_B64 or mime not in REFERENCE_MIMES:
-        image, mime = "", ""
-    if not image:
-        mime = ""
     return {
         "appearance_prompt": _text(raw.get("appearance_prompt"), 2_000),
         "negative_prompt": _text(raw.get("negative_prompt"), 2_000),
-        "reference_image_b64": image,
-        "reference_mime": mime,
+        "reference_images": _reference_images(raw),
     }

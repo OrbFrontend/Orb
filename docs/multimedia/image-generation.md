@@ -123,11 +123,33 @@ characters in the scene.[^group-reference-selection]
 
 1. Open a conversation that contains the character.
 2. Open **Image Generation** settings and select **This Character Only**.
-3. Choose a PNG, JPEG, or WebP under **Reference image**.
-4. Select **Save**.
+3. Choose one or more PNG, JPEG, or WebP files under **Reference images**.
+4. Give each image a short caption, such as `front view, full body` or
+   `back view`.
+5. Select **Save**.
 
-The limit is 10 MB. If no reference is saved, Orb uses the character card's
-image.
+A character can have up to six images. Each image can be up to 10 MB, and all of
+a character's images together up to 30 MB. If no reference is saved, Orb uses the
+character card's image.
+
+The first image is the default. Select **Make default** to move another image to
+the top. When a character has more than one image, the Agent model picks the
+image whose caption best fits the shot while it writes the prompt. For example,
+it picks the back view for a shot from behind. It reads only the captions, not
+the images, so captions should say what each image shows. If it picks nothing,
+Orb sends the default. The Agent model only picks among images when the style
+sends character references. With **Previous image, else character references**,
+a chat that already has an image sends that image and offers no choice.
+
+Some edit models read a single character sheet with several views poorly.
+Separate images of each view usually work better. When the workflow has more
+reference inputs than characters in the shot, the Agent model can fill an extra
+input with a second image of the same character, such as a full-body image next
+to a face close-up.
+
+**Render details** shows the caption of each image that was sent. **Reroll**
+sends the same images again. If one has been removed since, Orb sends the
+default.
 
 ### ComfyUI reference inputs
 

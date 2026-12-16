@@ -13,8 +13,8 @@ from .pov import THIRD
 from .prompts import (
     DIRECTION_CHARS,
     OFFER_TOOLS,
+    ReferenceChoice,
     compose_ooc,
-    edit_ooc,
     refine_ooc,
     render_result,
     select_skills_ooc,
@@ -43,6 +43,20 @@ class PrompterCallError(RuntimeError):
     """
 
 
+class Composed(NamedTuple):
+    """A composed prompt: the scene, its unwanted list, how it was composed, and the reference images the prompter picked."""
+
+    scene: str
+    unwanted: str
+    mode: str
+    reference_picks: tuple[str, ...] = ()
+
+
+def _picks(args: Mapping[str, Any]) -> tuple[str, ...]:
+    picked = args.get("reference_images")
+    return tuple(value for value in picked if isinstance(value, str)) if isinstance(picked, list) else ()
+
+
 class SkillSelection(NamedTuple):
     """A validated selector result and whether its visibility answer is usable."""
 
@@ -59,8 +73,7 @@ class RefineThread:
     under review. `call_id` names the call the next render answers. `prompter_reference` says the compose tail carried the
     chat's earlier image, so each review checks against it too. `directed` says the compose tail carried the user's direction
     for this image, so each review holds the render to it first rather than pulling it back to the reply. `excerpted` says it
-    quoted the passage the user selected, so each review holds the render to where that passage ends. `edit` says the prompt edits
-    a chosen image, so each revision stays an edit.
+    quoted the passage the user selected, so each review holds the render to where that passage ends.
     """
 
     messages: list[dict] = field(default_factory=list)
@@ -69,7 +82,6 @@ class RefineThread:
     prompter_reference: bool = False
     directed: bool = False
     excerpted: bool = False
-    edit: bool = False
 
 
 @dataclass
@@ -171,6 +183,7 @@ async def read_image_skills(
     reasoning_on: bool,
     subjects: Sequence[Subject] = (),
     excerpt: str = "",
+    direction: str = "",
 ) -> SkillSelection:
     """Select up to four skills; degrade every selector failure to no selection."""
     catalog = _enabled_scene_skills(skills)
@@ -181,7 +194,7 @@ async def read_image_skills(
             client=client,
             model_name=model_name,
             prefix=prefix,
-            tail=[{"role": "user", "content": select_skills_ooc(pov, _sheets(subjects), catalog, excerpt)}],
+            tail=[{"role": "user", "content": select_skills_ooc(pov, _sheets(subjects), catalog, excerpt, direction)}],
             tool_name="read_image_skills",
             settings=settings,
             reasoning_on=reasoning_on,
@@ -256,50 +269,43 @@ async def compose_scene(
     prompter_reference_sent: bool = False,
     direction: str = "",
     excerpt: str = "",
-    edit: bool = False,
+    chosen: bool = False,
     shows: str = "",
-) -> tuple[str, str, str]:
-    """Compose scene text as ``(scene, unwanted, mode)``.
+    reference_choices: Sequence[ReferenceChoice] = (),
+    reference_room: int = 0,
+) -> Composed:
+    """Compose scene text, and pick among `reference_choices` -- the saved views of the referenced persons.
 
     A `thread` is filled with the call as the model made it, so a review can follow. `prompter_reference_url` is the chat's
     earlier image, sent ahead of the request in the same shape a review sends its render; `prompter_reference_sent` says the
     image model receives that image as well. A provider that rejects the image raises rather than composing blind.
     `direction` is the user's own ask for this one image, which outranks the reply on what the shot shows. `excerpt` is the
-    passage the user selected, which the reply in `prefix` ends with. `edit` says the reference is a chosen image the image
-    model edits: the prompt states the change alone, and `shows` is the prompt that image was drawn from, when known.
+    passage the user selected, which the reply in `prefix` ends with. `chosen` says an image was chosen for this render, and
+    `prompter_reference_url` is then that image: the prompt still states the whole latest scene, with `shows`, the prompt the
+    image was drawn from when known, only for continuity.
     """
     sheets = _sheets(subjects)
-    if edit:
-        request = edit_ooc(
-            subjects=sheets,
-            shows=shows,
-            seen=bool(prompter_reference_url),
-            supports_negative=supports_negative,
-            style_prompt=style_prompt,
-            style_negative_prompt=style_negative_prompt,
-            profile_negative_prompt=profile_negative_prompt,
-            extra_instructions=extra_instructions,
-            direction=direction,
-            excerpt=excerpt,
-        )
-    else:
-        request = compose_ooc(
-            prompt_format,
-            pov,
-            subjects=sheets,
-            selected_skills=selected_skills,
-            extra_instructions=extra_instructions,
-            supports_negative=supports_negative,
-            has_references=has_references,
-            referenced_subjects=referenced_subjects,
-            style_prompt=style_prompt,
-            style_negative_prompt=style_negative_prompt,
-            profile_negative_prompt=profile_negative_prompt,
-            prompter_reference=bool(prompter_reference_url),
-            prompter_reference_sent=prompter_reference_sent,
-            direction=direction,
-            excerpt=excerpt,
-        )
+    request = compose_ooc(
+        prompt_format,
+        pov,
+        subjects=sheets,
+        selected_skills=selected_skills,
+        extra_instructions=extra_instructions,
+        supports_negative=supports_negative,
+        has_references=has_references,
+        referenced_subjects=referenced_subjects,
+        style_prompt=style_prompt,
+        style_negative_prompt=style_negative_prompt,
+        profile_negative_prompt=profile_negative_prompt,
+        prompter_reference=bool(prompter_reference_url),
+        prompter_reference_sent=prompter_reference_sent,
+        direction=direction,
+        excerpt=excerpt,
+        reference_choices=reference_choices,
+        reference_room=reference_room,
+        chosen=chosen,
+        shows=shows,
+    )
     content: str | list[dict] = (
         [{"type": "image_url", "image_url": {"url": prompter_reference_url}}, {"type": "text", "text": request}]
         if prompter_reference_url
@@ -326,9 +332,6 @@ async def compose_scene(
     visible = _matching_subjects(sheets, names, "composition") if isinstance(names, (list, tuple)) else []
     if sheets and sheets[0] not in visible:
         visible = [sheets[0], *visible]
-    if edit:
-        # The image carries every likeness already; fixed tags would restate the scene the edit leaves alone.
-        visible = []
     if thread is not None and isinstance(result.get("replay"), Mapping):
         thread.messages = [*tail, dict(result["replay"])]
         thread.visible = visible
@@ -336,10 +339,9 @@ async def compose_scene(
         thread.prompter_reference = bool(prompter_reference_url)
         thread.directed = bool(bounded(direction, DIRECTION_CHARS))
         thread.excerpted = bool(bounded(excerpt))
-        thread.edit = edit
     scene = inject_profile_appearance(scene, visible, prompt_format)
-    mode = "edit" if edit else "scene_skills" if visible_subjects is not None else "single_call"
-    return scene, bounded(args.get("unwanted")), mode
+    mode = "scene_skills" if visible_subjects is not None else "single_call"
+    return Composed(scene, bounded(args.get("unwanted")), mode, _picks(args))
 
 
 async def refine_scene(
@@ -377,7 +379,6 @@ async def refine_scene(
         prompter_reference=thread.prompter_reference,
         directed=thread.directed,
         excerpted=thread.excerpted,
-        edit=thread.edit,
     )
     turn = [
         {"role": "tool", "tool_call_id": thread.call_id, "content": render_result(render, reseeded=reseeded)},
@@ -448,12 +449,14 @@ async def compose_standalone(
     supports_negative: bool,
     has_references: bool,
     reasoning_on: bool,
-    edit: bool = False,
+    chosen: bool = False,
     shows: str = "",
-) -> tuple[str, str]:
+    reference_choices: Sequence[ReferenceChoice] = (),
+    reference_room: int = 0,
+) -> tuple[str, str, tuple[str, ...]]:
     """One prompter call for a standalone image; no skills, scene prefix, camera resolution, or review.
 
-    `edit` says the render edits a chosen image, so the description is its change; `shows` is that image's prompt, if known.
+    `chosen` says an image was chosen for this render; `shows` is that image's prompt, if known. Answers the prompt pair and the ids of the `reference_choices` the prompter picked.
     """
     sheets = _sheets(subjects)
     result = await _forced_result(
@@ -470,8 +473,10 @@ async def compose_standalone(
                     sheets,
                     supports_negative=supports_negative,
                     has_references=has_references,
-                    edit=edit,
+                    chosen=chosen,
                     shows=shows,
+                    reference_choices=reference_choices,
+                    reference_room=reference_room,
                 ),
             }
         ],
@@ -485,6 +490,6 @@ async def compose_standalone(
     scene = bounded(result["args"].get("scene"))
     if not scene:
         raise ValueError("couldn't compose an image prompt for this description")
-    if not edit:
-        scene = inject_profile_appearance(scene, sheets, style["prompt_format"])
-    return assemble_prompts(style, profile, scene, bounded(result["args"].get("unwanted")))
+    scene = inject_profile_appearance(scene, sheets, style["prompt_format"])
+    positive, negative = assemble_prompts(style, profile, scene, bounded(result["args"].get("unwanted")))
+    return positive, negative, _picks(result["args"])

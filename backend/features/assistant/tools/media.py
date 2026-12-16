@@ -54,9 +54,10 @@ _MEDIA = (
         "Make an image of one saved reply in a chat with the Image Generation workflow and save it on that message. With "
         "direction, the image follows what the user asked for (moment, framing, focus, pose, mood, lighting), the reply "
         "supplying the scene and who is in it; without, it is composed from the reply alone, as the reply's image button does. "
-        "With reference_image, the image model edits that chat image and direction says only what to change (any image of "
-        "the reply itself included, to fix one render). For a change too large for one edit, edit in steps, checking each "
-        "version: pass the ref of the best version so far as the next reference_image. For a standalone image rather than "
+        "With reference_image, the image model works from that chat image and direction says what to change (any image of "
+        "the reply itself included, to fix one render); the prompt still describes the whole scene. For a change too large "
+        "for one step, work in steps, checking each version: pass the ref of the best version so far as the next "
+        "reference_image. For a standalone image rather than "
         "a saved RP reply, use create_image instead.",
         directed=True,
     ),
@@ -143,9 +144,9 @@ def build_media_tools(view: ViewContext, run: MediaRun | None, host: AssistantHo
                 "Create a standalone image from a description and show it in this panel; nothing is saved on a chat or a "
                 "card (illustrate_reply is the tool for a saved RP reply). For an image of a character, read the card and describe "
                 "its looks here; the user downloads the image and sets and crops it on the card themselves. To revise an "
-                "earlier image or work from a chat image, pass its ref as reference_image with the changes. For a change "
-                "too large for one edit, edit in steps, checking each version: pass the ref of the best version so far as the "
-                "next reference_image.",
+                "earlier image or work from a chat image, pass its ref as reference_image and describe the whole new image, "
+                "changes included. For a change too large for one step, work in steps, checking each version: pass the ref "
+                "of the best version so far as the next reference_image.",
                 _CreateImageArgs,
                 "write",
                 partial(_create_image, run, host),
@@ -270,8 +271,8 @@ class _CreateImageArgs(ToolArguments):
         max_length=TOKEN_CHARS,
         description="An image to work from: an earlier create_image result's ref (image:<image_id>), or a chat image's ref from "
         "read_messages images (attachment:<id> or upload:<id>). Used in place of the character's reference image; needs "
-        "a style list_image_styles marks takes_reference. The description then states the changes the user asked for, not "
-        "what the image already shows.",
+        "a style list_image_styles marks takes_reference. The description still states the whole image as it should now "
+        "look, the changes the user asked for included.",
     )
     style_id: str = Field(default="", max_length=64, description=_STYLE_ID)
 

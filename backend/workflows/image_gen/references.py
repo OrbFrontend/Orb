@@ -6,8 +6,10 @@ import asyncio
 import base64
 import hashlib
 import json
+import re
 from collections.abc import Mapping, Sequence
-from typing import Any
+from dataclasses import dataclass, replace
+from typing import Any, NamedTuple
 
 from ..toolkit import (
     EVICTED_MARKER,
@@ -20,10 +22,27 @@ from .config import REFERENCE_MIMES, REFERENCE_SOURCES, WORKFLOW_ID, SourcePolic
 from .engine import ImageGenerationError
 from .engine.contracts import RenderTarget, ResolvedReference, reference_slot_key
 from .engine.display_encode import normalize_reference
+from .prompts import ReferenceChoice
 from .subjects import Subject
 
 # Bytes, mime and the origin they can be re-fetched by -- what every fetch here answers.
 Fetched = tuple[bytes, str, str]
+# A fetch plus the caption of the saved character image it is, "" for any other image.
+Captioned = tuple[bytes, str, str, str]
+
+
+class Draw(NamedTuple):
+    """One candidate image for a slot: the chat's previous image, or one of a subject's images.
+
+    `subject` indexes the render's subjects; `view` names one of that subject's saved images, "" for their default.
+    """
+
+    kind: str
+    subject: int = 0
+    view: str = ""
+
+
+_PREVIOUS = Draw("previous")
 
 # How each source reads in an error message. The names the import picker uses.
 SOURCE_LABELS = {"previous": "the previous image in the chat", "character": "the character reference image"}
@@ -114,12 +133,36 @@ def _previous_image(history: Sequence[Mapping[str, Any]], anchor_id: int) -> tup
     return None
 
 
-async def _subject_image(subject: Subject | None) -> tuple[bytes, str, str] | None:
-    """The subject's likeness: their per-character reference, falling back to the card image -- a genuine likeness, always
-    present, so this source works before anything is uploaded.
+def saved_views(subject: Subject | None) -> list[Mapping[str, Any]]:
+    """The subject's saved reference images, default first, as `normalize_profile` keeps them."""
+    images = (subject.profile or {}).get("reference_images") if subject is not None else None
+    return [image for image in images if isinstance(image, Mapping)] if isinstance(images, (list, tuple)) else []
 
-    The origin is keyed by card id, which is what lets a replay re-fetch it years later with no conversation in hand --
-    `_origin_bytes` reads `character:<card id>` back.
+
+def _character_origin(origin: str) -> tuple[str, str]:
+    """The card and saved image a `character:<card id>[#<view>]` origin names; ("", "") for any other origin.
+
+    The view is "" for the card image, or for a record made before a character could have several images.
+    """
+    kind, _, ident = origin.partition(":")
+    if kind != "character":
+        return "", ""
+    card, mark, view = ident.rpartition("#")
+    return (card, view) if mark else (ident, "")
+
+
+def origin_card(origin: str) -> str:
+    """The card a `character:` origin draws from, or "" for any other origin."""
+    return _character_origin(origin)[0]
+
+
+async def _subject_image(subject: Subject | None, view: str = "") -> Captioned | None:
+    """The subject's likeness: the saved image *view* names, else their default one, falling back to the card image -- a
+    genuine likeness, always present, so this source works before anything is uploaded.
+
+    The origin is keyed by card id and view, which is what lets a replay re-fetch it years later with no conversation in hand
+    -- `_origin_bytes` reads `character:<card id>#<view>` back. A view since deleted reads as the default, like any other
+    change to this setting.
 
     A subject with no card -- a narrator, or a render whose primary card was deleted -- is a missing source, and the caller
     falls through to the next name in the list.
@@ -127,15 +170,16 @@ async def _subject_image(subject: Subject | None) -> tuple[bytes, str, str] | No
     character_id = subject.card_id if subject is not None else None
     if not character_id:
         return None
-    profile = normalize_profile(subject.profile if subject is not None else None)
-    payload, mime = profile.get("reference_image_b64"), profile.get("reference_mime")
-    if isinstance(payload, str) and payload and isinstance(mime, str) and mime:
+    images = saved_views(subject)
+    image = next((image for image in images if view and image.get("id") == view), images[0] if images else None)
+    if image is not None:
         try:
-            data = base64.b64decode(payload, validate=True)
+            data = base64.b64decode(str(image.get("image_b64") or ""), validate=True)
         except (ValueError, TypeError):
             data = b""
         if data:
-            return data, mime, f"character:{character_id}"
+            origin = f"character:{character_id}#{image.get('id')}"
+            return data, str(image.get("mime") or "image/png"), origin, str(image.get("caption") or "")
     try:
         avatar = await get_character_avatar(character_id)
     except (ValueError, TypeError):
@@ -143,7 +187,7 @@ async def _subject_image(subject: Subject | None) -> tuple[bytes, str, str] | No
         # not a failed render: the walk-back has other candidates to try.
         return None
     if avatar and avatar[0]:
-        return avatar[0], avatar[1] or "image/png", f"character:{character_id}"
+        return avatar[0], avatar[1] or "image/png", f"character:{character_id}", ""
     return None
 
 
@@ -173,7 +217,9 @@ def _required(entry: Mapping[str, Any]) -> bool:
     return entry.get("required") is not False
 
 
-async def _resolved(slot: Any, source: str, data: bytes, mime: str, origin: str, **limits: Any) -> ResolvedReference:
+async def _resolved(
+    slot: Any, source: str, data: bytes, mime: str, origin: str, label: str = "", **limits: Any
+) -> ResolvedReference:
     # Bounding is PIL work, so it goes off-thread like the display re-encode does.
     source_digest = hashlib.sha256(data).hexdigest()
     data, mime = await asyncio.to_thread(normalize_reference, data, mime, **limits)
@@ -185,11 +231,12 @@ async def _resolved(slot: Any, source: str, data: bytes, mime: str, origin: str,
         origin=origin,
         digest=hashlib.sha256(data).hexdigest(),
         source_digest=source_digest,
+        label=label,
     )
 
 
-def _unresolved(label: str, draw: Sequence[tuple[str, int]]) -> ImageGenerationError:
-    tried = " or ".join(SOURCE_LABELS.get(kind, kind) for kind, _ in draw) or "any configured source"
+def _unresolved(label: str, draw: Sequence[Draw]) -> ImageGenerationError:
+    tried = " or ".join(SOURCE_LABELS.get(element.kind, element.kind) for element in draw) or "any configured source"
     return ImageGenerationError(
         f"This workflow needs a reference image for {label}, but {tried} is not available. "
         "Generate or upload an image in this chat first, or set a character reference image in settings."
@@ -302,12 +349,20 @@ def last_reply_image(history: Sequence[Mapping[str, Any]], anchor_id: int) -> Fe
 
 
 def plan_slots(
-    target: RenderTarget, subjects: Sequence[Subject], *, previous: Fetched | None, chosen: bool = False
+    target: RenderTarget,
+    subjects: Sequence[Subject],
+    *,
+    previous: Fetched | None,
+    chosen: bool = False,
+    views: Mapping[int, Sequence[str]] | None = None,
 ) -> tuple[dict, ...]:
     """Plan the reference slots for a render.
 
-    *chosen* says `previous` is an image picked for this render: it keeps a slot when likenesses would fill them all.
+    *chosen* says `previous` is an image picked for this render: it keeps a slot when likenesses would fill them all. *views*
+    maps a subject's index to the saved images the prompter picked for it, first one first: the first fills the subject's slot
+    in place of its default, and the rest fill slots that are left over.
     """
+    views = views or {}
     source = target.reference_source
     policy = REFERENCE_SOURCES.get(source)
     if policy is None:
@@ -317,9 +372,9 @@ def plan_slots(
         # the reply speaker first and then assigns one distinct in-frame character per remaining slot. A graph may still declare
         # more required inputs than a solo round can fill, so surplus slots deliberately reuse the first image instead of
         # submitting the stale filenames exported with the workflow.
-        draws = _derived_draw(policy, subjects, len(target.reference_slots), previous is not None, chosen)
+        draws = _derived_draw(policy, subjects, len(target.reference_slots), previous is not None, chosen, views)
         return tuple(
-            {**dict(entry), "draw": draws[index] if index < len(draws) else draws[0]}
+            {**dict(entry), "draw": draws[index]} if index < len(draws) else {**dict(entry), "draw": draws[0], "surplus": True}
             for index, entry in enumerate(target.reference_slots)
         )
     template = target.reference_template
@@ -335,59 +390,198 @@ def plan_slots(
             "label": "Reference image" if index == 0 else f"Reference image {index + 1}",
             "draw": draw,
         }
-        for index, draw in enumerate(_derived_draw(policy, subjects, capacity, previous is not None, chosen))
+        for index, draw in enumerate(_derived_draw(policy, subjects, capacity, previous is not None, chosen, views))
     )
 
 
 def _derived_draw(
-    policy: SourcePolicy, subjects: Sequence[Subject], capacity: int, has_previous: bool, chosen: bool = False
-) -> list[tuple[tuple[str, int], ...]]:
-    """Return distinct images for a homogeneous reference array."""
+    policy: SourcePolicy,
+    subjects: Sequence[Subject],
+    capacity: int,
+    has_previous: bool,
+    chosen: bool,
+    views: Mapping[int, Sequence[str]],
+) -> list[tuple[Draw, ...]]:
+    """Return distinct images for a homogeneous reference array.
+
+    Every in-frame subject gets one image before any gets a second, so a picked extra view only ever takes a slot that would
+    otherwise be empty or repeat the first image.
+    """
     drawable = [index for index, subject in enumerate(subjects) if subject.card_id]
-    planned: list[tuple[tuple[str, int], ...]] = []
+    planned: list[tuple[Draw, ...]] = []
     for kind in policy.kinds:
         if kind == "previous":
             if has_previous:
-                planned.append((("previous", 0),))
+                planned.append((_PREVIOUS,))
         else:
-            planned.extend((("character", index),) for index in drawable)
+            planned.extend((Draw("character", index, (views.get(index) or ("",))[0]),) for index in drawable)
         if not policy.all_of and planned:
             break
     if not planned:
-        return [tuple((kind, 0) for kind in policy.kinds)]
-    picked = (("previous", 0),)
+        return [tuple(Draw(kind) for kind in policy.kinds)]
+    picked = (_PREVIOUS,)
     if chosen and picked in planned:
         # The render edits this image, and an edit model edits its first image: the image leads, likenesses follow, and
         # a short array cuts a likeness rather than the image.
-        return [picked, *(draw for draw in planned if draw != picked)][:capacity]
-    return planned[:capacity]
+        planned = [picked, *(draw for draw in planned if draw != picked)]
+    planned = planned[:capacity]
+    pictured = [draw[0].subject for draw in planned if draw[0].kind == "character"]
+    extras = [(Draw("character", index, view),) for index in pictured for view in views.get(index, ())[1:]]
+    return [*planned, *extras][:capacity]
+
+
+def _reference_choices(slots: Sequence[Mapping[str, Any]], subjects: Sequence[Subject]) -> tuple[ReferenceChoice, ...]:
+    """The saved images the prompter may pick from: every image of each person a slot pictures, when they have several.
+
+    A person with one image has nothing to choose, so is left out, and a render with no such person offers nothing.
+    """
+    pictured: list[int] = []
+    for entry in slots:
+        draw = entry.get("draw")
+        first = draw[0] if draw else None
+        if first is not None and first.kind == "character" and first.subject < len(subjects) and first.subject not in pictured:
+            pictured.append(first.subject)
+    choices: list[ReferenceChoice] = []
+    for index in pictured:
+        images = saved_views(subjects[index])
+        if len(images) < 2:
+            continue
+        for rank, image in enumerate(images):
+            key = f"ref{len(choices) + 1}"
+            choices.append(
+                ReferenceChoice(key, index, subjects[index].name, str(image["id"]), str(image.get("caption") or ""), rank == 0)
+            )
+    return tuple(choices)
+
+
+def _reference_room(target: RenderTarget, slots: Sequence[Mapping[str, Any]]) -> int:
+    """How many slots a second view of a person could take: a graph's surplus inputs, or a provider's unused capacity."""
+    if target.reference_slots:
+        return sum(1 for entry in slots if entry.get("surplus"))
+    return max(0, int(target.reference_capacity) - len(slots))
+
+
+# A pick is the id at the start of what the prompter wrote: a small model often copies the whole catalog row.
+_PICK_RE = re.compile(r"\s*(ref\d+)\b", re.IGNORECASE)
+
+
+def _picked_views(choices: Sequence[ReferenceChoice], picks: Sequence[str], room: int) -> dict[int, list[str]]:
+    """The prompter's picks, as each subject's chosen views in order; unknown ids, repeats and extras past *room* drop."""
+    by_key = {choice.key: choice for choice in choices}
+    views: dict[int, list[str]] = {}
+    extras = 0
+    for pick in picks:
+        matched = _PICK_RE.match(pick) if isinstance(pick, str) else None
+        choice = by_key.get(matched.group(1).lower()) if matched else None
+        if choice is None:
+            continue
+        subject_views = views.setdefault(choice.subject, [])
+        if choice.view in subject_views:
+            continue
+        if subject_views:
+            if extras >= room:
+                continue
+            extras += 1
+        subject_views.append(choice.view)
+    return views
+
+
+@dataclass
+class ReferencePlan:
+    """A fresh render's references, before and after the prompter picks among the saved views it is offered.
+
+    The prompter picks while it composes: it is deciding the framing there anyway, so the pick costs no call of its own. Until
+    it answers, each person's default image stands in, which is what the prompt is written around. `memo` keeps every image
+    as bounded, so a re-plan bounds only the images it adds.
+    """
+
+    target: RenderTarget
+    subjects: Sequence[Subject]
+    previous: Fetched | None
+    chosen: bool
+    slots: tuple[dict, ...]
+    references: tuple[ResolvedReference, ...]
+    choices: tuple[ReferenceChoice, ...]
+    room: int
+    memo: dict
+
+    async def repick(self, picks: Sequence[str]) -> dict[int, list[str]]:
+        """Re-plan around the prompter's picks and answer them by subject; nothing changes when it picked nothing usable."""
+        views = _picked_views(self.choices, picks, self.room)
+        if views:
+            self.slots = plan_slots(self.target, self.subjects, previous=self.previous, chosen=self.chosen, views=views)
+            self.references = await resolve_references(
+                self.slots, subjects=self.subjects, previous=self.previous, memo=self.memo
+            )
+        return views
+
+
+async def plan_references(
+    target: RenderTarget, subjects: Sequence[Subject], *, previous: Fetched | None, chosen: bool
+) -> ReferencePlan:
+    """Plan and resolve a fresh render's references, each person's default image first.
+
+    *chosen* says `previous` is an image picked for this render, which a target with no image inputs cannot take.
+    """
+    slots = plan_slots(target, subjects, previous=previous, chosen=chosen)
+    if chosen and not slots:
+        raise ImageGenerationError(NO_REFERENCE_INPUTS)
+    memo: dict = {}
+    references = await resolve_references(slots, subjects=subjects, previous=previous, memo=memo)
+    return ReferencePlan(
+        target,
+        subjects,
+        previous,
+        chosen,
+        slots,
+        references,
+        _reference_choices(slots, subjects),
+        _reference_room(target, slots),
+        memo,
+    )
 
 
 async def resolve_references(
-    entries: Sequence[Mapping[str, Any]], *, subjects: Sequence[Subject] = (), previous: Fetched | None = None
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    subjects: Sequence[Subject] = (),
+    previous: Fetched | None = None,
+    memo: dict | None = None,
 ) -> tuple[ResolvedReference, ...]:
-    """Resolve bytes for a fresh render."""
+    """Resolve bytes for a fresh render.
+
+    *memo* keeps each image as bounded for a slot's limits, keyed by origin: bounding a large image takes most of a second, and
+    neither a graph input that repeats an image nor a re-plan after the prompter's picks should pay for it again.
+    """
     if not entries:
         return ()
-    cache: dict[tuple[str, int], Fetched | None] = {}
+    memo = {} if memo is None else memo
+    cache: dict[Draw, Captioned | None] = {}
     resolved: list[ResolvedReference] = []
     for entry in entries:
         slot = entry.get("slot")
-        draw: Sequence[tuple[str, int]] = entry.get("draw") or ()
-        found: Fetched | None = None
-        for kind, index in draw:
-            if (kind, index) not in cache:
-                cache[(kind, index)] = (
-                    previous if kind == "previous" else await _subject_image(subjects[index] if index < len(subjects) else None)
-                )
-            found = cache[(kind, index)]
+        draw: Sequence[Draw] = entry.get("draw") or ()
+        found: Captioned | None = None
+        for element in draw:
+            if element not in cache:
+                if element.kind == "previous":
+                    cache[element] = (*previous, "") if previous is not None else None
+                else:
+                    subject = subjects[element.subject] if element.subject < len(subjects) else None
+                    cache[element] = await _subject_image(subject, element.view)
+            found = cache[element]
             if found is not None:
                 break
         if found is None:
             if _required(entry):
                 raise _unresolved(str(entry.get("label") or (slot[0] if slot else "this workflow")), draw)
             continue
-        resolved.append(await _resolved(slot, str(entry.get("source") or ""), *found, **_constraints(entry)))
+        pair = (str(slot[0]), str(slot[1])) if slot else ("", "")
+        limits = _constraints(entry)
+        key = (found[2], tuple(sorted(limits.items())))
+        if key not in memo:
+            memo[key] = await _resolved(pair, "", *found, **limits)
+        resolved.append(replace(memo[key], slot=pair, source=str(entry.get("source") or "")))
     return tuple(resolved)
 
 
@@ -418,17 +612,21 @@ def replay_slots(target: RenderTarget, recorded: Sequence[Mapping[str, Any]]) ->
     )
 
 
-async def _origin_bytes(origin: str) -> tuple[bytes, str] | None:
-    kind, _, ident = origin.partition(":")
+async def _origin_bytes(origin: str) -> tuple[bytes, str, str] | None:
+    """The bytes an origin names now, their mime, and the caption of the saved view it names, if any."""
+    kind = origin.partition(":")[0]
     if kind in ("attachment", "upload"):
         found = await _chat_row(origin)
-        return _bytes_from_row(found[0]) if found is not None else None
-    if kind == "character" and ident:
+        data = _bytes_from_row(found[0]) if found is not None else None
+        return (*data, "") if data is not None else None
+    card, view = _character_origin(origin)
+    if card:
         # The card's *current* image, not a snapshot: this origin addresses a
         # setting rather than a chat message, so changing it and rerolling applies.
-        profile = await get_workflow_character_state(ident, WORKFLOW_ID)
-        current = await _subject_image(Subject(member_id="", card_id=ident, name="", profile=normalize_profile(profile)))
-        return (current[0], current[1]) if current else None
+        profile = await get_workflow_character_state(card, WORKFLOW_ID)
+        subject = Subject(member_id="", card_id=card, name="", profile=normalize_profile(profile))
+        current = await _subject_image(subject, view)
+        return (current[0], current[1], current[3]) if current else None
     return None
 
 
@@ -494,7 +692,7 @@ async def refetch_references(recorded: Any, *, slots: Sequence[Mapping[str, Any]
                 "Regenerate the image instead of rerolling it."
             )
         limits = _constraints(target) if target is not None else {}
-        reference = await _resolved(slot, str(entry.get("source") or ""), found[0], found[1], origin, **limits)
+        reference = await _resolved(slot, str(entry.get("source") or ""), found[0], found[1], origin, label=found[2], **limits)
         _verify_unchanged(entry, reference)
         resolved.append(reference)
     _require_all_filled(slots, resolved)

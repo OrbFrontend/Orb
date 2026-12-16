@@ -15,9 +15,9 @@ description itself and the image appears in the log. Click it to zoom.
 - Ask for a change to an image ("same, but at night") and the assistant renders
   again from it.
 - Point at an image in a chat ("the image on #12, but at night") and the
-  assistant edits it. The prompt says only what changes, so this works best
-  with an edit model. The style must take reference images; the assistant says
-  which do.
+  assistant renders again from it. The image goes to the image model as a
+  reference, and the prompt describes the whole new image with your change. The
+  style must take reference images; the assistant says which do.
 - Name a style, or leave it to the default. "Which styles do I have?" lists them.
 
 Nothing is attached to a card or chat. To use an image on a card, save it
@@ -29,13 +29,13 @@ images until it restarts, so save the ones you want.
 "Illustrate this reply" renders an image for a reply, as its image button does.
 Add what you want it to show ("from her side of the room, at dusk") and the
 image follows your direction over the reply's moment, framing, and mood. The
-image is saved on the reply and shown in the log. It can also edit an image in
-a chat, as above. An image from the panel cannot be used for a reply; the
+image is saved on the reply and shown in the log. It can also work from an
+image in a chat, as above. An image from the panel cannot be used for a reply; the
 assistant renders the reply again with what the image shows as its direction.
 
 To fix one render ("same image, but her skin is honey-colored"), the assistant
-edits that image. The prompt says only what changes, so this works best with an
-edit model.
+renders again from that image. The prompt describes the whole latest scene with
+the fix applied, not only the change.
 
 ## Read a reply aloud
 

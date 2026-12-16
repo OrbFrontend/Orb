@@ -41,6 +41,8 @@ from .composer import (
 )
 from .config import (
     MAX_REFERENCE_IMAGE_B64,
+    MAX_REFERENCE_IMAGES,
+    MAX_REFERENCE_IMAGES_B64,
     MIME_EXTENSIONS,
     REFERENCE_MIMES,
     WORKFLOW_ID,
@@ -62,16 +64,15 @@ from .engine.contracts import ImageResult, ResolvedReference
 from .engine.display_encode import shrink_for_review
 from .prompts import DIRECTION_CHARS
 from .references import (
-    NO_REFERENCE_INPUTS,
     Fetched,
     explicit_reference,
     explicit_source,
     last_reply_image,
-    plan_slots,
+    origin_card,
+    plan_references,
     previous_image,
     refetch_references,
     replay_slots,
-    resolve_references,
 )
 from .scrub import bounded
 from .subjects import Subject
@@ -267,6 +268,14 @@ def _metadata(
     return record
 
 
+def _shown_reference(entry: Mapping[str, Any]) -> dict:
+    """What render details show of one sent reference: where it came from, and the caption of a saved view."""
+    shown = {key: entry.get(key) for key in ("slot", "source", "origin")}
+    if entry.get("label"):
+        shown["label"] = entry["label"]
+    return shown
+
+
 def _consumption(
     style: Mapping[str, Any],
     prompt: str,
@@ -312,9 +321,7 @@ def _consumption(
         ]
     references = record.get("references")
     if isinstance(references, (list, tuple)) and references:
-        payload["references"] = [
-            {key: entry.get(key) for key in ("slot", "source", "origin")} for entry in references if isinstance(entry, Mapping)
-        ]
+        payload["references"] = [_shown_reference(entry) for entry in references if isinstance(entry, Mapping)]
     if notes:
         payload["notes"] = notes
     return payload
@@ -326,22 +333,14 @@ def _referenced_subjects(subjects: Sequence[Subject], references: Sequence[Resol
     return [
         (position, name)
         for position, reference in enumerate(references, 1)
-        if reference.origin.startswith("character:")
-        for name in (by_card.get(reference.origin.partition(":")[2]),)
+        for name in (by_card.get(origin_card(reference.origin)),)
         if name
     ]
 
 
 def _referenced_cards(sent: Sequence[Mapping[str, Any]]) -> set[str]:
     """Return the cards represented by sent likenesses."""
-    return {
-        card
-        for entry in sent
-        for origin in (entry.get("origin"),)
-        if isinstance(origin, str) and origin.startswith("character:")
-        for card in (origin.partition(":")[2],)
-        if card
-    }
+    return {card for entry in sent for card in (origin_card(str(entry.get("origin") or "")),) if card}
 
 
 def _names_phrase(names: Sequence[str]) -> str:
@@ -437,8 +436,8 @@ async def _generate_fresh(
     `direction` is the user's own ask for this image; the composer follows it over the reply on what the shot shows. `excerpt`
     is the span of the reply the user selected: every step reads the reply cut at its end, and the prompter is quoted it.
     `reference` is an image chosen for this render: it fills the style's image inputs in place of the chat's previous image,
-    even where the style leaves them off, and is what the prompter is shown. The render edits it: the prompt states the change,
-    and `shows` is the prompt the image was drawn from, when known.
+    even where the style leaves them off, and is what the prompter is shown. The prompt still states the whole latest scene; `shows`,
+    the prompt the image was drawn from when known, only fills in continuity.
 
     With refinement on, every revision is kept too, as it lands: the prompter's pick is only the last one, and the user may
     prefer an earlier render or stop the run once one is good enough. Review reasons appear only in live progress.
@@ -482,6 +481,7 @@ async def _generate_fresh(
             reasoning_on=bool(config.get("prompter_reasoning")),
             subjects=subjects,
             excerpt=picked,
+            direction=direction,
         )
         if config.get("scene_skills_enabled")
         else SkillSelection()
@@ -491,20 +491,19 @@ async def _generate_fresh(
     # there is one -- `previous_or_character` asks for one slot when the chat has an image and one per character when it does
     # not.
     selected_visible = selection.visible_subjects if selection.valid else None
+    # A chosen image already sets the composition; a skill picked from the reply alone would reframe it, such as a close-up of
+    # whatever the reply ends on in place of "the same image, at night".
+    skills = () if reference is not None else selection.skills
     addressable = addressable_subjects(subjects, selected_visible)
     previous = reference if reference is not None else previous_image(history, int(message["id"]))
-    slots = plan_slots(target, addressable, previous=previous, chosen=reference is not None)
-    if reference is not None and not slots:
-        raise ImageGenerationError(NO_REFERENCE_INPUTS)
-    references = await resolve_references(slots, subjects=addressable, previous=previous)
-    unfilled = len(slots) - len(references)
+    plan = await plan_references(target, addressable, previous=previous, chosen=reference is not None)
     prompter_reference, prompter_reference_url = "", ""
     shown = None
     refine_turns = int(config.get("refine_turns") or 0)
     if config.get("prompter_reference"):
         shown = reference if reference is not None else last_reply_image(history, int(message["id"]))
     elif reference is not None and refine_turns > 0:
-        # A review holds an edit to the image it edits, so it must have seen that image; review already needs vision.
+        # A review checks continuity against the chosen image, so it must have seen that image; review already needs vision.
         shown = reference
     if shown is not None:
         shown_bytes, shown_mime, prompter_reference = shown
@@ -512,7 +511,7 @@ async def _generate_fresh(
         logger.info("[image_gen] prompter reference: %s", prompter_reference)
     thread = RefineThread() if refine_turns > 0 else None
     try:
-        scene, unwanted, composer_mode = await compose_scene(
+        scene, unwanted, composer_mode, picks = await compose_scene(
             client=ctx.agent_client,
             model_name=ctx.agent_model_name,
             prefix=prefix,
@@ -521,22 +520,24 @@ async def _generate_fresh(
             pov=pov,
             reasoning_on=bool(config.get("prompter_reasoning")),
             subjects=subjects,
-            selected_skills=selection.skills,
+            selected_skills=skills,
             visible_subjects=selected_visible,
             extra_instructions=str(selected_style.get("extra_instructions") or ""),
             supports_negative=target.supports_negative_prompt,
-            has_references=bool(references),
-            referenced_subjects=_referenced_subjects(subjects, references),
+            has_references=bool(plan.references),
+            referenced_subjects=_referenced_subjects(subjects, plan.references),
             style_prompt=str(selected_style.get("prompt") or ""),
             style_negative_prompt=str(selected_style.get("negative_prompt") or ""),
             profile_negative_prompt=str(profile.get("negative_prompt") or ""),
             thread=thread,
             prompter_reference_url=prompter_reference_url,
-            prompter_reference_sent=any(reference.origin == prompter_reference for reference in references),
+            prompter_reference_sent=any(sent.origin == prompter_reference for sent in plan.references),
             direction=direction,
             excerpt=picked,
-            edit=reference is not None,
+            chosen=reference is not None,
             shows=shows,
+            reference_choices=plan.choices,
+            reference_room=plan.room,
         )
     except PrompterCallError as exc:
         # Only a compose that carried the image raises; composing blind instead would
@@ -545,6 +546,10 @@ async def _generate_fresh(
             f"The prompter call with the earlier chat image failed: {exc}. "
             "Prompter reference needs a prompter model that accepts images."
         ) from exc
+    if views := await plan.repick(picks):
+        logger.info("[image_gen] prompter picked reference views: %s", views)
+    slots, references = plan.slots, plan.references
+    unfilled = len(slots) - len(references)
     prompt, negative = assemble_prompts(selected_style, profile, scene, unwanted)
     if not prompt.strip():
         raise ImageGenerationError("the composed image prompt came out empty; try generating again")
@@ -580,7 +585,7 @@ async def _generate_fresh(
             composer_mode=composer_mode,
             pov=pov,
             pov_source=pov_source,
-            composition_skills=[{"id": skill["id"], "label": skill["label"]} for skill in selection.skills],
+            composition_skills=[{"id": skill["id"], "label": skill["label"]} for skill in skills],
             prompter_reference=prompter_reference,
             direction=direction,
             reference=reference[2] if reference is not None else "",
@@ -775,12 +780,20 @@ async def _set_profile(ctx: OnDemandCtx, body: dict) -> dict:
     normalized = normalize_profile(profile)
     await set_workflow_character_state(ctx.character_id, WORKFLOW_ID, normalized)
     result: dict[str, Any] = {"ok": True, "profile": normalized}
-    sent = profile.get("reference_image_b64")
-    if isinstance(sent, str) and sent.strip() and not normalized["reference_image_b64"]:
+    sent = profile.get("reference_images")
+    sent_count = sum(
+        1
+        for entry in (sent if isinstance(sent, list) else [])
+        if isinstance(entry, Mapping) and isinstance(entry.get("image_b64"), str) and entry["image_b64"].strip()
+    )
+    dropped = sent_count - len(normalized["reference_images"])
+    if dropped > 0:
         accepted = ", ".join(mime.removeprefix("image/").upper() for mime in REFERENCE_MIMES)
         result["warning"] = (
-            f"That reference image was not saved: Orb accepts {accepted} files up to "
-            f"{MAX_REFERENCE_IMAGE_B64 * 3 // 4 // (1024 * 1024)} MB."
+            f"{dropped} reference image{' was' if dropped == 1 else 's were'} not saved: Orb accepts up to "
+            f"{MAX_REFERENCE_IMAGES} {accepted} images per character, each up to "
+            f"{MAX_REFERENCE_IMAGE_B64 * 3 // 4 // (1024 * 1024)} MB and "
+            f"{MAX_REFERENCE_IMAGES_B64 * 3 // 4 // (1024 * 1024)} MB together."
         )
     return result
 

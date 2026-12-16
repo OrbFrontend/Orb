@@ -63,7 +63,7 @@ def _stub(monkeypatch, scene: str = "1girl, standing", negative: str = "", **ima
 
     async def fake_compose(**kwargs):
         captured["compose"] = kwargs
-        return scene, negative, "single_call"
+        return scene, negative, "single_call", ()
 
     async def fake_render(adapter, request, **kwargs):
         captured["request"] = request
@@ -253,7 +253,7 @@ async def test_composition_skill_prose_resolves_but_its_id_stays_addressable(cli
 
     async def fake_compose(**kwargs):
         captured["compose"] = kwargs
-        return "1girl, from behind", "", "scene_skills"
+        return "1girl, from behind", "", "scene_skills", ()
 
     async def fake_render(adapter, request, **kwargs):
         return _image(backend_model="anime.safetensors")
@@ -262,8 +262,10 @@ async def test_composition_skill_prose_resolves_but_its_id_stays_addressable(cli
     monkeypatch.setattr("backend.workflows.image_gen.hooks.compose_scene", fake_compose)
     monkeypatch.setattr("backend.workflows.image_gen.hooks.resolve_and_generate", fake_render)
 
-    response = await _generate(client, "skill-conv", mid, style_id="anime")
+    response = await _generate(client, "skill-conv", mid, style_id="anime", direction="From behind, full body.")
 
+    # The picker reads the user's ask too: picked from the reply alone, a skill can fight the framing the user asked for.
+    assert captured["select"]["direction"] == "From behind, full body."
     offered = captured["select"]["skills"][0]
     assert offered["id"] == "over_shoulder"
     assert offered["description"] == "Use when someone stands behind Iris."
@@ -436,17 +438,24 @@ async def test_a_reference_image_the_normalizer_drops_is_reported_not_swallowed(
         )
         return response.json()
 
-    # A GIF is `image/*` and is not one of the three mimes Orb declares.
+    # A GIF is `image/*` and is not one of the three mimes Orb declares; the PNG beside it still saves.
     rejected = await save(
-        {"appearance_prompt": "silver hair", "reference_image_b64": "Ym9ndXM=", "reference_mime": "image/gif"}
+        {
+            "appearance_prompt": "silver hair",
+            "reference_images": [
+                {"id": "gif", "caption": "front", "image_b64": "Ym9ndXM=", "mime": "image/gif"},
+                {"id": "back", "caption": "back view", "image_b64": "Ym9ndXM=", "mime": "image/png"},
+            ],
+        }
     )
-    assert rejected["profile"]["reference_image_b64"] == ""
-    assert "not saved" in rejected["warning"]
+    assert [image["id"] for image in rejected["profile"]["reference_images"]] == ["back"]
+    assert "1 reference image was not saved" in rejected["warning"]
     # The rest of the profile still saved, so the warning is about the image alone.
     assert rejected["profile"]["appearance_prompt"] == "silver hair"
 
-    accepted = await save({"reference_image_b64": "Ym9ndXM=", "reference_mime": "image/png"})
-    assert accepted["profile"]["reference_image_b64"] == "Ym9ndXM="
+    accepted = await save({"reference_images": [{"caption": "back view", "image_b64": "Ym9ndXM=", "mime": "image/png"}]})
+    assert accepted["profile"]["reference_images"][0]["image_b64"] == "Ym9ndXM="
+    assert accepted["profile"]["reference_images"][0]["caption"] == "back view"
     assert "warning" not in accepted
     # And a save that carries no image at all is not accused of losing one.
     assert "warning" not in await save({"appearance_prompt": "silver hair"})
@@ -812,3 +821,72 @@ async def test_a_cloud_style_is_never_probed(client, monkeypatch):
 
     monkeypatch.setattr(ExternalComfyAdapter, "validate_bound_style", forbidden)
     assert (await _probe(client, "grok"))["failure"] is None
+
+
+async def test_the_prompter_picks_a_saved_view_and_a_reroll_sends_the_same_one(client, monkeypatch):
+    """A character with several captioned images is offered them while the prompt is composed; the pick replaces the default
+    in the character's slot, a second pick takes the graph's surplus input instead of a repeat, and a reroll replays both
+    views by their recorded ids rather than falling back to the default."""
+    import base64
+
+    views = [
+        {"id": "front", "caption": "front view, full body", "image_b64": _avatar(10), "mime": "image/png"},
+        {"id": "back", "caption": "back view", "image_b64": _avatar(120), "mime": "image/png"},
+        {"id": "bare", "caption": "nude, body proportions", "image_b64": _avatar(200), "mime": "image/png"},
+    ]
+    graph = {
+        "id": "g",
+        "label": "Two inputs",
+        "graph": {
+            "0": {"class_type": "CLIPTextEncode", "inputs": {"text": ""}},
+            "s": {"class_type": "KSampler", "inputs": {"seed": 0}},
+            "o": {"class_type": "SaveImage", "inputs": {"images": ["0", 0]}},
+            "r": {"class_type": "LoadImage", "inputs": {"image": "a.png"}},
+            "r2": {"class_type": "LoadImage", "inputs": {"image": "b.png"}},
+        },
+        "slots": {
+            "positive": ["0", "text"],
+            "seed": ["s", "seed"],
+            "output": ["o", "images"],
+            "references": [{"slot": ["r", "image"], "label": "Load Image (#r)"}, {"slot": ["r2", "image"], "label": "B"}],
+        },
+    }
+    style = {"id": "s", "label": "S", "connection": "comfy", "workflow": "g", "reference_source": "character"}
+    mid = await _solo(
+        "ig-views", {"default_style": "s", "styles": [style], "external_comfy": {"user_graphs": [graph]}}, card="ig-views"
+    )
+    await set_workflow_character_state("ig-views", "image_gen", {"reference_images": views})
+    captured: dict = {}
+
+    async def fake_compose(**kwargs):
+        captured["compose"] = kwargs
+        # A small model may copy the whole catalog row rather than the id alone.
+        return "1girl, from behind", "", "single_call", ("ref2", "ref3 | Iris | nude, body proportions")
+
+    async def fake_render(adapter, request, **kwargs):
+        captured["request"] = request
+        return _image(references=[reference.record() for reference in request.references])
+
+    monkeypatch.setattr("backend.workflows.image_gen.hooks.compose_scene", fake_compose)
+    monkeypatch.setattr("backend.workflows.image_gen.hooks.resolve_and_generate", fake_render)
+
+    attachment = await _attachment_from(await _generate(client, "ig-views", mid))
+
+    offered = captured["compose"]["reference_choices"]
+    assert [(choice.key, choice.view, choice.default) for choice in offered] == [
+        ("ref1", "front", True),
+        ("ref2", "back", False),
+        ("ref3", "bare", False),
+    ]
+    assert captured["compose"]["reference_room"] == 1
+    sent = [(r.slot, r.origin) for r in captured["request"].references]
+    assert sent == [(("r", "image"), "character:ig-views#back"), (("r2", "image"), "character:ig-views#bare")]
+    assert captured["request"].references[0].data != base64.b64decode(views[0]["image_b64"])
+    shown = json.loads(attachment["consumption_metadata"])["references"]
+    assert [entry.get("label") for entry in shown] == ["back view", "nude, body proportions"]
+
+    captured.clear()
+    await client.post_checked(
+        f"/api/conversations/ig-views/messages/{mid}/workflow-attachments/{attachment['id']}/reroll-gen", json={}
+    )
+    assert [r.origin for r in captured["request"].references] == ["character:ig-views#back", "character:ig-views#bare"]

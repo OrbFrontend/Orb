@@ -108,16 +108,21 @@ class ResolvedReference:
     origin: str
     digest: str
     source_digest: str = ""
+    # The caption of the saved character image this is, when it has one: display only, never read back by a replay.
+    label: str = ""
 
     def record(self) -> dict:
         """The replay record, in the shape `refetch_references` reads back."""
-        return {
+        record = {
             "slot": list(self.slot),
             "source": self.source,
             "origin": self.origin,
             "digest": self.digest,
             "source_digest": self.source_digest,
         }
+        if self.label:
+            record["label"] = self.label
+        return record
 
 
 @dataclass(frozen=True)

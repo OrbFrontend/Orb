@@ -119,7 +119,8 @@ async def test_standalone_composes_once_with_default_style_and_character_referen
     request = renders[0]
     assert "silver hair" in request.prompt and "Iris portrait style" in request.prompt
     assert "glasses" in request.negative_prompt and "blurry" in request.negative_prompt
-    assert len(request.references) == 1 and request.references[0].origin == "character:iris"
+    # A profile saved before there could be several images reads as one default image, which the origin names.
+    assert len(request.references) == 1 and request.references[0].origin.startswith("character:iris#")
     assert request.style_id == "portrait"
     assert phases == ["Composing the image prompt…", "Rendering on test..."]
 
@@ -251,5 +252,5 @@ async def test_a_chosen_chat_image_is_read_by_origin_and_keeps_a_likeness_beside
     )
     # The edited image leads, since an edit model edits its first image; a likeness follows where inputs allow.
     sent = renders[0].references
-    assert [reference.origin for reference in sent] == [f"attachment:{image}", "character:iris"][:capacity]
+    assert [reference.origin.partition("#")[0] for reference in sent] == [f"attachment:{image}", "character:iris"][:capacity]
     assert sent[0].source_digest == hashlib.sha256(chosen.getvalue()).hexdigest()

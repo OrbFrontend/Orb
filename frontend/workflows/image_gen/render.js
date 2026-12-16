@@ -36,7 +36,8 @@ function referenceRows(cm, esc) {
   return (Array.isArray(cm.references) ? cm.references : [])
     .map((ref) => {
       const kind = String(ref?.origin || "").split(":")[0];
-      return `<dt>Reference</dt><dd>${esc(REFERENCE_ORIGIN_LABELS[kind] || kind)}</dd>`;
+      const label = REFERENCE_ORIGIN_LABELS[kind] || kind;
+      return `<dt>Reference</dt><dd>${esc(ref?.label ? `${label} — ${ref.label}` : label)}</dd>`;
     })
     .join("");
 }
