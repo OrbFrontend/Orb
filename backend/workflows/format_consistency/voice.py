@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -55,6 +56,9 @@ _ADDRESSEE_PHRASE = {
 # The labels' precedence order. A message's POV is its highest-ranked pronoun anywhere in the narration, and so is its addressee.
 _POV_RANK = {"third": 1, "second": 2, "first": 3}
 _ADDRESSEE_RANK = {"other": 1, "you": 2}
+
+_HE = re.compile(r"\b(?:he|him|his|himself)\b", re.I)
+_SHE = re.compile(r"\b(?:she|her|hers|herself)\b", re.I)
 
 
 def _content_digest(text: str) -> str:
@@ -147,6 +151,31 @@ def target(window_labels: list[VoiceLabels]) -> VoiceLabels:
         stable_label([tense for _, tense, _ in window_labels], UNKNOWN),
         stable_label([addressee for _, _, addressee in window_labels], NO_ADDRESSEE),
     )
+
+
+def names_only_the_character(narration: str, user_name: str) -> bool:
+    """Whether third-person *narration* shows no sign of the user: neither their name nor both "he" and "she".
+
+    A user who shares the character's pronoun and goes unnamed reads as absent.
+    """
+    if "{{user}}" in narration:
+        return False
+    # A persona's first name alone still names the user; a leading article does not.
+    names = {user_name.strip(), *user_name.split()[:1]} - {""}
+    if any(n.lower() not in ("the", "a", "an") and re.search(rf"(?<!\w){re.escape(n)}(?!\w)", narration, re.I) for n in names):
+        return False
+    return not (_HE.search(narration) and _SHE.search(narration))
+
+
+def excuse_absent_user(source: VoiceLabels, target_labels: VoiceLabels, narration: str, user_name: str) -> VoiceLabels:
+    """Drop *source*'s POV when it reads `third` against a `second` target only because the user is not in the scene.
+
+    Both POVs narrate the character in third person and differ by whether "you" appears, so a scene without the user has
+    nothing to restate, and asking for "you" anyway can turn another character into the user. Tense still compares.
+    """
+    if source[0] == "third" and target_labels[0] == "second" and names_only_the_character(narration, user_name):
+        return UNKNOWN, source[1], source[2]
+    return source
 
 
 def drift(source: VoiceLabels, target_labels: VoiceLabels) -> list[str]:
