@@ -3,6 +3,7 @@
 import json
 from dataclasses import replace
 
+import httpx
 import pytest
 
 from backend.core import Macros
@@ -17,6 +18,7 @@ from backend.database import (
     set_active_leaf,
 )
 from backend.inference.client import LLMClient, reasoning_cfg
+from backend.inference.errors import LLMCallError
 from backend.inference.reasoning_format import ReasoningControls, ReasoningFormat
 from backend.pipeline.context import build_turn_prefix, load_pipeline_context
 from backend.prompting import (
@@ -460,6 +462,47 @@ async def test_text_mode_continues_an_assistant_opening_in_the_span_it_leaves_op
     assert server.prompt.endswith(f"<|im_start|>assistant\n{opens}{opening}")
     assert "".join(e["delta"] for e in events if e["type"] == "reasoning") == reasoning
     assert "".join(e["delta"] for e in events if e["type"] == "content") == content
+
+
+class _RefusingServer(_TextServer):
+    """Refuses like a real template: an open reply with no user turn before it (Qwen's), or every render."""
+
+    def __init__(self, *, always: bool = False) -> None:
+        super().__init__("", [" away."])
+        self.always = always
+
+    async def _apply_template(self, server_root, messages, chat_template_kwargs, *, model):
+        if self.always or not any(m["role"] == "user" for m in messages):
+            request = httpx.Request("POST", f"{server_root}/apply-template")
+            error = {"error": {"message": "Jinja Exception: No user query found in messages."}}
+            httpx.Response(400, json=error, request=request).raise_for_status()
+        return await super()._apply_template(server_root, messages, chat_template_kwargs, model=model)
+
+    async def _complete_chat(self, *args, **kwargs):
+        raise AssertionError("a continued reply must never become a chat call")
+        yield
+
+
+async def test_continuing_a_greeting_renders_it_as_the_next_turn_will():
+    greeting = [{"role": "system", "content": "Scene"}]
+    server = _RefusingServer()
+
+    events = [e async for e in server._complete_text(greeting, "m", prefill="She turned", **reasoning_cfg(False))]
+
+    assert server.prompt == "<|im_start|>system\nScene<|im_end|>\n<|im_start|>assistant\nShe turned"
+    assert "".join(e["delta"] for e in events if e["type"] == "content") == " away."
+
+
+async def test_a_reply_no_template_will_render_stops_with_the_servers_reason():
+    server = _RefusingServer(always=True)
+
+    with pytest.raises(LLMCallError) as failed:
+        async for _ in server._complete_text(
+            [{"role": "user", "content": "Hi"}], "m", prefill="She turned", **reasoning_cfg(False)
+        ):
+            pass
+
+    assert "No user query found" in failed.value.sentence
 
 
 async def test_text_mode_asks_the_server_to_render_the_think_tags():

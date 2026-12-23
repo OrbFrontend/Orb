@@ -652,3 +652,29 @@ def test_anthropic_strict_tools_stay_inside_the_request_caps():
     large = anthropic.build_request_body({"tools": tools, "messages": []}, "https://api.anthropic.com", "claude")
     assert not any("strict" in tool for tool in large["tools"])
     assert all(tool["input_schema"] == params for tool in large["tools"])
+
+
+def test_an_error_that_only_lists_preserve_thinking_refuses_the_field_it_names():
+    from backend.inference.endpoint_profiles import _refused_body_field
+
+    body = {"min_p": 0.1, "chat_template_kwargs": {"enable_thinking": False, "preserve_thinking": True}}
+    listed = "Unknown field `min_p`, expected one of `temperature`, `top_p`, `seed`, `stop`, `preserve_thinking`"
+    assert _refused_body_field(body, 400, listed) == "min_p"
+
+
+@pytest.mark.parametrize(
+    "wording", ["Unknown field: chat_template_kwargs.preserve_thinking", "preserve_thinking is not supported"]
+)
+async def test_a_refused_preserve_thinking_leaves_the_thinking_switch_in_place(wording):
+    LEDGER.reset()
+    transport = _ScriptedTransport([_Refusal(wording), _openai_text(), _openai_text()])
+    client = LLMClient("https://strict.test/v1", "secret")
+    sent = {"enable_thinking": False, "thinking": False, "preserve_thinking": True}
+
+    with patch.object(llm_mod.httpx, "AsyncClient", lambda *args, **kwargs: transport):
+        for _ in range(2):
+            async for _event in client.complete([{"role": "user", "content": "turn"}], "m", chat_template_kwargs=sent):
+                pass
+
+    kwargs = [request["body"]["chat_template_kwargs"] for request in transport.requests]
+    assert kwargs == [sent, *[{"enable_thinking": False, "thinking": False}] * 2]

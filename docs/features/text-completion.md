@@ -36,6 +36,9 @@ rebuilds that reply's prompt rather than replaying it.
   cache reuse.
 - Grammar-constrained decoding keeps forced JSON tool calls within their schema.
 - Prefill lets Orb provide part of a response and generate only the remainder.
+- It can turn reasoning off for models whose template has no switch for it. In
+  Chat mode, Muse Glimmer still thinks with reasoning off, about 900 tokens per
+  Editor call; in Text mode it does not.
 
 The mode applies to Director and Editor calls as well as normal writing. Director
 steps constrain each fragment to the field being filled. The Editor's rewrite

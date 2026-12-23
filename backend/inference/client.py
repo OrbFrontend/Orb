@@ -6,6 +6,7 @@ import json
 import logging
 import re
 from collections.abc import AsyncIterator, Callable, Mapping, Sequence
+from types import MappingProxyType
 from typing import Any, TypeVar, cast
 
 import httpx
@@ -27,6 +28,10 @@ logger = logging.getLogger(__name__)
 
 
 _M = TypeVar("_M", bound=Mapping[str, Any])
+
+
+# Marks where an open reply ends in a render that had to close it (see ``LLMClient._render_prompt``).
+_REPLY_END = "[[orb-reply-end]]"
 
 
 def reasoning_cfg(on: bool, prefill: str = "", *, preserve: bool = False) -> dict:
@@ -54,6 +59,19 @@ def reasoning_cfg(on: bool, prefill: str = "", *, preserve: bool = False) -> dic
             "thinking": {"type": "disabled"},
         }
     )
+
+
+def lane_history_params(params: Mapping[str, Any], *, template_thinking: bool) -> dict[str, Any]:
+    """*params* with the template told how the lane renders earlier replies.
+
+    A reasoning-off reply opens with an empty thought that Qwen3.6 drops once a newer request follows, so a pass that replays
+    the Writer's draft re-reads all of it. On a lane where no pass reasons (*template_thinking* off, see
+    :func:`lane_template_thinking`) every call keeps it, a call with its own reasoning on included, so they share one history.
+    """
+    kwargs = params.get("chat_template_kwargs")
+    if template_thinking or not isinstance(kwargs, Mapping):
+        return dict(params)
+    return {**params, "chat_template_kwargs": {**kwargs, "preserve_thinking": True}}
 
 
 def lane_template_thinking(reasoning_passes: Mapping[str, Any], *, lane: AgentLane, separate_agent_lane: bool) -> bool:
@@ -748,6 +766,16 @@ class LLMClient:
         if acc.finish_reason:
             message["finish_reason"] = acc.finish_reason
 
+        switches = params.get("chat_template_kwargs")
+        turned_off = isinstance(switches, Mapping) and switches.get("enable_thinking") is False
+        if turned_off and "".join(acc.reasoning_parts).strip():
+            if endpoint_profiles.note_reasoning_off_ignored(self.base_url, model):
+                logger.warning(
+                    "%s reasoned although reasoning is off for this call, which makes it slower. The model may have no off "
+                    "switch in Chat Completions; on llama.cpp, Text Completion mode can turn it off.",
+                    model,
+                )
+
         yield _done("", message, acc.usage)
 
     async def _iter_sse_payloads(self, resp: httpx.Response, *, include_done: bool = False) -> AsyncIterator[str]:
@@ -940,10 +968,12 @@ class LLMClient:
         reasoning: bool,
         fmt: rf.ReasoningFormat | None,
         template_thinking: bool,
-        preserve: bool = False,
+        history: Mapping[str, Any] = MappingProxyType({}),
         prefill_thinking: bool | None = None,
     ) -> str:
         """:meth:`render_prompt` without the GPU lease, for the text transport's own call inside its lease.
+
+        *history* holds the call's template switches for the thoughts of earlier replies.
 
         *prefill_thinking* renders a prefilled call with that thinking flag, so it keeps the lane's first bytes; None leaves the
         template's default.
@@ -957,9 +987,7 @@ class LLMClient:
         ctk: dict[str, Any] | None = None
         thinking = prefill_thinking if prefill else reasoning
         if thinking is not None:
-            ctk = {"enable_thinking": thinking, "thinking": thinking}
-            if preserve and thinking and not prefill:
-                ctk.update(preserve_thinking=True, clear_thinking=False)
+            ctk = {"enable_thinking": thinking, "thinking": thinking, **history}
             # Text mode's only seam for the per-model effort level: the chat transport's _apply_reasoning_effort writes a request
             # body this transport never sends. Reasoning-off calls are skipped for the same reason _apply_reasoning_effort skips
             # them; a prefilled call rendering thinking on carries it, so it keeps the lane's first bytes. Read off self rather
@@ -968,7 +996,19 @@ class LLMClient:
             effort = self._template_effort() if thinking else ""
             if effort:
                 ctk["reasoning_effort"] = effort
-        prompt = await self._render_with_effort_fallback(server_root, render_msgs, ctk, model=model)
+        try:
+            prompt = await self._render_with_effort_fallback(server_root, render_msgs, ctk, model=model)
+        except httpx.HTTPStatusError as e:
+            if not prefill or reasoning or e.response.status_code == httpx.codes.NOT_FOUND:
+                raise
+            logger.info("text mode: /apply-template refused an open reply (%s); cutting it from a finished turn", e)
+            # Qwen refuses a chat with no user message (a greeting), and llama.cpp two assistant turns at the end. As history
+            # both render, with the bytes the next turn sends, so the reply is cut from there. The user turn never leaves here.
+            closed = [*messages, {"role": "assistant", "content": prefill + _REPLY_END}, {"role": "user", "content": "."}]
+            rendered = await self._render_with_effort_fallback(server_root, closed, ctk, model=model)
+            prompt, cut, _ = rendered.rpartition(_REPLY_END)
+            if not cut:
+                raise
         if close_thought:
             return rf.select_reply(prompt, fmt or await self._reasoning_format(server_root, model=model))
         if not reasoning and not prefill:
@@ -989,8 +1029,8 @@ class LLMClient:
         """llama.cpp native text-completion transport (``/apply-template`` + ``/completion``).
 
         Preserves the ``complete()`` event contract. Falls back to the chat transport on any ``/apply-template`` HTTP error (odd
-        templates/shapes), and for images on a build that cannot take them in a text prompt. See text_completion.py for the pure
-        helpers.
+        templates/shapes), and for images on a build that cannot take them in a text prompt; a raw prefill, which chat would
+        drop and answer afresh, raises instead. See text_completion.py for the pure helpers.
         """
         prefill = params.pop("prefill", None)
         grammar = params.pop("grammar", None)
@@ -1012,7 +1052,11 @@ class LLMClient:
         server_root = self.server_root()
         reasoning_on = text_completion.reasoning_enabled(params)
         sent_kwargs = params.get("chat_template_kwargs")
-        preserve = isinstance(sent_kwargs, Mapping) and bool(sent_kwargs.get("preserve_thinking"))
+        history = {
+            key: sent_kwargs[key]
+            for key in ("preserve_thinking", "clear_thinking")
+            if isinstance(sent_kwargs, Mapping) and key in sent_kwargs
+        }
         fmt = await self._reasoning_format(server_root, model=model)
         render_msgs: Sequence[Mapping[str, Any]] = messages
         # A caller's prefill is raw prose (Continue, Document mode); a request's own trailing assistant text may open a thought.
@@ -1048,10 +1092,17 @@ class LLMClient:
                 reasoning=reasoning_on,
                 fmt=fmt,
                 template_thinking=template_thinking,
-                preserve=preserve,
+                history=history,
                 prefill_thinking=prefill_thinking,
             )
         except httpx.HTTPError as e:
+            if raw_prefill:
+                if isinstance(e, httpx.HTTPStatusError):
+                    url = f"{server_root}/apply-template"
+                    raise llm_call_error(
+                        response=e.response, body=e.response.text, url=url, model=model, api_key=self.api_key
+                    ) from e
+                raise
             logger.warning("text mode: /apply-template failed (%r); falling back to chat transport", e)
             async for event in self._complete_chat(messages, model, tools, tool_choice, tools_in_prompt=False, **params):
                 yield event

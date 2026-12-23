@@ -11,7 +11,14 @@ from ..core import ChatMessage
 from ..core.settings import Settings
 from ..database.models import WorldRow
 from ..features.lorebook import dynamic_enabled, split_by_world
-from ..inference import CachedBase, KVCacheTracker, agent_lane_from_settings, client_from_settings
+from ..inference import (
+    CachedBase,
+    KVCacheTracker,
+    agent_lane_from_settings,
+    client_from_settings,
+    lane_template_thinking,
+    separate_agent_lane_configured,
+)
 from ..prompting import pass_reasoning
 from ..prompting.tool_catalog import enabled_schemas
 from ..workflows.toolkit import build_offturn_prefix
@@ -175,6 +182,11 @@ async def reevaluate_changeset(changeset: Mapping[str, Any]):
         tools=tuple(enabled_schemas({**(settings.get("enabled_tools") or {}), "propose_world_changes": True})),
         model=model,
         resolve_trailing=macros.resolve_prompt_messages,
+        template_thinking=lane_template_thinking(
+            settings.get("reasoning_enabled_passes") or {},
+            lane="agent",
+            separate_agent_lane=separate_agent_lane_configured(settings),
+        ),
     )
 
     editor = pass_reasoning(settings, "editor", macros)

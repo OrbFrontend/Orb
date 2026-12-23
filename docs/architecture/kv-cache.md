@@ -423,11 +423,24 @@ Templates such as Gemma 4's and Qwen3.8's render an assistant turn's reasoning
 only after the latest user message unless `preserve_thinking` is set, and GLM's
 unless `clear_thinking` is false. Without them a replayed turn loses its
 reasoning once a newer request follows, and the prefix changes at that turn.
-llama.cpp sets both by default (`--reasoning-preserve`); most other servers do
-not. The assistant's thinking runs send both, and the request's own value wins
-over the server's default. On Gemma 4 31B a thinking follow-up re-read 235–306
-tokens with them and 462–1,071 without. Toggling Think still moves the first
-bytes, as above.
+Recent llama.cpp builds set both by default (seen in b13494); older ones, such as
+9960, follow the template unless started with `--reasoning-preserve`. The
+assistant's thinking runs send both, and the request's own value wins over the
+server's default. On Gemma 4 31B a thinking
+follow-up re-read 235–306 tokens with them and 462–1,071 without. Toggling Think
+still moves the first bytes, as above.
+
+Qwen3.6 also drops the empty thought that opens a reasoning-off reply, so the
+Editor would re-read the whole draft. `lane_history_params` sends
+`preserve_thinking` on every call of a lane where no pass reasons, in chat and
+text mode. With Qwen3.6's template on build 9960, the Editor's first call after
+a 300-token draft re-read 21 tokens instead of 360; a build that preserves by
+default needs no help. On a lane where some pass
+reasons, no call sends it: the reasoning-off calls would render a different
+history from the others. Turning reasoning on for the first pass, or off for the
+last, therefore re-reads the history once on Qwen3.6. Gemma 4 and Qwen3.5 have
+no switch for the empty thought, and still re-read the draft. An endpoint that
+refuses `preserve_thinking` loses that key alone for the session.
 
 ## Continue resends the Writer's bytes
 
@@ -451,6 +464,14 @@ prefix with the reply as an open assistant turn. That render uses the lane's
 thinking flag, so its first bytes match the lane's other calls. The prompt it
 sent before the reply becomes the reply's record, so later continues on it send
 the same bytes.
+
+Some servers refuse that open turn: Qwen's template when the chat has no user
+message, llama.cpp when two assistant turns end it. Orb then renders the reply
+as a finished turn with a placeholder user message after it and cuts the prompt
+where the reply ends, which gives the bytes the next turn sends. If that is
+refused too, Continue stops with the server's error. It never falls back to
+Chat Completions, which would answer afresh. Document mode follows the same
+rules.
 
 ## A summary extends the turn that followed its history
 

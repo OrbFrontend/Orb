@@ -15,6 +15,7 @@ from ..inference import (
     KVCacheTracker,
     LLMClient,
     honors_forced_tool_choice,
+    lane_history_params,
     lane_template_thinking,
     note_forced_tool_choice_ignored,
     parse_tool_calls,
@@ -161,7 +162,7 @@ async def forced_tool_call(
                 # A workflow's own tools put it on a separate lane. Keep its history at the existing short write TTL.
                 cache_short_prefix=offer_tools is not None or enabled_tools is None,
                 cache_replay_len=cache_replay_len,
-                **reasoning_params,
+                **lane_history_params(reasoning_params, template_thinking=template_thinking),
             )
         ):
             etype = event.get("type")

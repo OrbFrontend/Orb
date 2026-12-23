@@ -172,6 +172,17 @@ def note_forced_tool_choice_ignored(endpoint_url: str, model: str) -> None:
     LEDGER.facts(endpoint_url, model).forced_choice_ignored = True
 
 
+def note_reasoning_off_ignored(endpoint_url: str, model: str) -> bool:
+    """Record that *model* reasoned on a call that turned reasoning off. True the first time, so the caller warns once.
+
+    An endpoint that refused the off switch was already reported by :func:`recover_from_error`.
+    """
+    facts = LEDGER.facts(endpoint_url, model)
+    first = not (facts.reasoning_off_ignored or facts.reasoning_mandatory)
+    facts.reasoning_off_ignored = True
+    return first
+
+
 def note_structured_output_ignored(endpoint_url: str, model: str) -> None:
     """Record that *model* ignored a strict ``response_format`` schema.
 
@@ -251,6 +262,9 @@ _ESSENTIAL_BODY_FIELDS = frozenset({"model", "messages", "stream", "tools", "too
 # How close a key must sit to the refusal wording to be the key it refuses. A schema error that goes on to list every accepted
 # field (serde's "unknown field `min_p`, expected one of ...") names several body keys; the refused one is next to the marker.
 _REFUSAL_WINDOW = 48
+
+# The one nested key a refusal sheds by itself: shedding all of ``chat_template_kwargs`` would take the thinking switch too.
+_PRESERVE_THINKING = "chat_template_kwargs.preserve_thinking"
 
 # Substrings, as in errors.FIELD_REFUSAL_MARKERS: a trailing word boundary would miss ``unsupported_parameter``.
 _REFUSAL_RE = re.compile("|".join(re.escape(marker) for marker in FIELD_REFUSAL_MARKERS))
@@ -413,8 +427,22 @@ def _refused_replay_fields(body: dict, status: int, text: str) -> set[str]:
     return {field for field in carried if re.search(rf"(?<!\w){field}(?!\w)", low)}
 
 
+def _asks_to_preserve_thinking(body: Mapping[str, Any]) -> bool:
+    kwargs = body.get("chat_template_kwargs")
+    return isinstance(kwargs, Mapping) and "preserve_thinking" in kwargs
+
+
+def _refusable_keys(body: Mapping[str, Any]) -> dict[str, str]:
+    """Every key of *body* a refusal may name, with the pattern that finds it in the error text."""
+    keys = {key: rf"(?<![\w.]){re.escape(key.lower())}(?!\w)" for key in body if key not in _ESSENTIAL_BODY_FIELDS}
+    if not _asks_to_preserve_thinking(body):
+        return keys
+    # First, so an error that spells the whole path is not read as refusing the parent.
+    return {_PRESERVE_THINKING: r"(?<!\w)(?:chat_template_kwargs\W{1,6})?preserve_thinking(?!\w)", **keys}
+
+
 def _refused_body_field(body: Mapping[str, Any], status: int, text: str) -> str | None:
-    """Return the one top-level body key a rejection refuses, or ``None``.
+    """Return the one body key a rejection refuses, or ``None``: a top-level key, or :data:`_PRESERVE_THINKING`.
 
     Only a 400/422 with refusal wording counts, and only a key the body carries and can shed. A key the error's ``param`` names
     wins; otherwise the key named nearest that wording, within :data:`_REFUSAL_WINDOW` characters. A key spelled as a path
@@ -427,14 +455,13 @@ def _refused_body_field(body: Mapping[str, Any], status: int, text: str) -> str 
     if not markers:
         return None
     params = error_params(text)
-    named = next((key for key in body if key not in _ESSENTIAL_BODY_FIELDS and key.lower() in params), None)
+    keys = _refusable_keys(body)
+    named = next((key for key in keys if key.lower() in params), None)
     if named is not None:
         return named
     best: tuple[int, str] | None = None
-    for key in body:
-        if key in _ESSENTIAL_BODY_FIELDS:
-            continue
-        for found in re.finditer(rf"(?<![\w.]){re.escape(key.lower())}(?!\w)", low):
+    for key, pattern in keys.items():
+        for found in re.finditer(pattern, low):
             gap = min(max(0, start - found.end(), found.start() - end) for start, end in markers)
             if gap <= _REFUSAL_WINDOW and (best is None or gap < best[0]):
                 best = (gap, key)
@@ -481,6 +508,10 @@ def prepare_request_body(endpoint_url: str, model: str, body: dict, route: Endpo
     refused_fields = sorted(key for key in facts.body_fields_refused if key in body)
     for key in refused_fields:
         body.pop(key)
+    if _PRESERVE_THINKING in facts.body_fields_refused and _asks_to_preserve_thinking(body):
+        # A copy: the caller's body keeps the nested object.
+        body["chat_template_kwargs"] = {k: v for k, v in body["chat_template_kwargs"].items() if k != "preserve_thinking"}
+        refused_fields.append(_PRESERVE_THINKING)
     if refused_fields:
         actions.append(f"{refused_fields} dropped (session-learned unsupported)")
 

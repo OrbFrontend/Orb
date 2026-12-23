@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from ..core import mark_call_start, reasoning_delta_event
 from ..core.llm_types import CompletionEvent, CompletionMessage, ReasoningDelta
+from .client import lane_history_params
 from .metrics import GenerationRole
 
 if TYPE_CHECKING:
@@ -135,7 +136,7 @@ class CachedBase:
             shape=self.shape,
             cache_prefix_len=len(self.prefix),
             **({"template_thinking": True} if self.template_thinking else {}),
-            **params,
+            **lane_history_params(params, template_thinking=self.template_thinking),
         )
 
     def complete_into(

@@ -38,6 +38,8 @@ class PairFacts:
     effort_acquitted: bool = False
     # The endpoint always reasons and refuses a reasoning-off object.
     reasoning_mandatory: bool = False
+    # The model reasoned on a call that turned reasoning off; warned about once.
+    reasoning_off_ignored: bool = False
     # Reasoning fields refused on replayed assistant messages.
     replay_refused: set[str] = field(default_factory=set)
     # The endpoint refused Orb's prompt-cache markers.

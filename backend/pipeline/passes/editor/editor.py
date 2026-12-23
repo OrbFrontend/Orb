@@ -715,11 +715,10 @@ class _EditLoop:
         await self.audit()
         logger.info("Editor iteration %d: post-audit — %d issues", n, self.report.total_issues)
         self.debug_parts.append(f"Post-iteration {n} audit ({self.report.total_issues} issues):\n{self.request.report_text}")
-        explain_rejection = self._explain_rejection(errors, n)
-        if self.report.is_clean and not explain_rejection:
+        if self.report.is_clean or self._none_addressable():
             return False
-        if self._none_addressable():
-            return False
+        # A call recovered from plain text has no result to carry the rejection.
+        explain_rejection = bool(resp.get("tool_calls")) and self._explain_rejection(errors, n)
         if self.report.total_issues >= self.prev_issues and not explain_rejection:
             logger.info("Editor: no progress (%d → %d issues), stopping", self.prev_issues, self.report.total_issues)
             return False
@@ -758,11 +757,12 @@ class _EditLoop:
         report, so the result states the renumbering rather than leaving it to be inferred. The flat recap swaps the draft and
         the request in place so the message list stays flat.
         """
-        if not self.reasoning_on:
+        tool_calls = resp.get("tool_calls") or []
+        # A call recovered from plain text has no id to answer, so its re-audit can only ride a fresh request.
+        if not self.reasoning_on or not tool_calls:
             self.start()
             return
         self.prev_issues = self.report.total_issues
-        tool_calls = resp.get("tool_calls", [])
         recap: AssistantToolMessage = {
             "role": "assistant",
             "content": resp.get("content") or "",
@@ -770,8 +770,6 @@ class _EditLoop:
             **replay_reasoning(resp),
         }
         self.trailing.append(recap)
-        if not tool_calls:
-            return
         rules, self.rules_shown = _owed_patch_rules(self.request.ruled, self.rules_shown)
         result = _tool_result_text(errors, self.request.report_text, renumbered=bool(self.targets), rules=rules)
         for tc in tool_calls:
