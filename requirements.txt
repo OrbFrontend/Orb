@@ -1,11 +1,11 @@
-fastapi==0.142.2
-starlette==1.7.0
-uvicorn[standard]==0.54.0
+fastapi==0.168.4
+starlette==1.11.2
+uvicorn[standard]==0.58.0
 aiosqlite==0.22.1
-httpx[socks]==0.28.1
-pydantic==2.13.5
+httpx[socks]==0.29.0
+pydantic==2.14.4
 Pillow==13.0.0
-python-multipart==0.0.32
+python-multipart==0.0.37
 edge-tts>=7.2.8
 regex>=2026.9.10
 jsonschema>=4.23,<5

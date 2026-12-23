@@ -93,10 +93,11 @@ def build_skill_tools(switches: Mapping[str, bool]) -> list[AssistantTool]:
         return []
     tools = ToolSet()
 
+    skill_names: Any = Literal[tuple(available)]
     _SkillArgs = create_model(
         "_SkillArgs",
         __base__=ToolArguments,
-        name=(Literal[tuple(available)], Field(description="The skill to read.")),
+        name=(skill_names, Field(description="The skill to read.")),
     )
     listed = " ".join(skill.entry for skill in available.values())
     description = (

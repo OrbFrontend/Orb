@@ -1,12 +1,12 @@
 -r requirements.txt
-pytest==9.1.1
-pytest-asyncio==1.4.0
-pytest-mock==3.16.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-mock==3.17.0
 pytest-cov==7.1.0
 bandit==1.9.4
 pip-audit==2.10.1
 pyright==1.1.414
-ruff==0.16.10
-pytest-xdist==3.8.0
+ruff==0.17.8
+pytest-xdist==3.9.0
 # Voice clip tests; at run time numpy arrives with onnxruntime.
 numpy>=1.26

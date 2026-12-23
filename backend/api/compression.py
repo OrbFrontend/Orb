@@ -21,14 +21,16 @@ def compressible(status: int, headers: Headers) -> bool:
 
 
 class _TextGZipResponder(GZipResponder):
+    passthrough = False
+
     async def send_with_compression(self, message: Message) -> None:
-        if message["type"] == "http.response.start" and not compressible(message["status"], Headers(raw=message["headers"])):
-            # Starlette's own pass-through switch for SSE; setting it here routes
-            # every other excluded response down the same untouched path.
+        if message["type"] == "http.response.start":
+            self.passthrough = not compressible(message["status"], Headers(raw=message["headers"]))
+        # Excluded responses skip Starlette's responder entirely: when it forwards the start message is its own detail.
+        if self.passthrough:
+            await self.send(message)
+        else:
             await super().send_with_compression(message)
-            self.content_type_is_excluded = True
-            return
-        await super().send_with_compression(message)
 
 
 class TextGZipMiddleware(GZipMiddleware):

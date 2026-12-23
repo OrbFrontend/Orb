@@ -110,11 +110,11 @@ def build_toggle_tools(host: WorkflowSwitches) -> list[AssistantTool]:
     tools = ToolSet()
 
     table = _switch_table(host)
-    toggle_names = tuple(table)
+    toggle_names: Any = Literal[tuple(table)]
     _ToggleArgs = create_model(
         "_ToggleArgs",
         __base__=ToolArguments,
-        toggle=(Literal[toggle_names], ...),
+        toggle=(toggle_names, ...),
         enabled=(bool, Field(description="true to turn it on, false to turn it off.")),
     )
 

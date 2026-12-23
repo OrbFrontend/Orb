@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "devDependencies": {
-    "@biomejs/biome": "2.5.15",
-    "@evilmartians/lefthook": "2.1.17"
+    "@biomejs/biome": "2.6.12",
+    "@evilmartians/lefthook": "2.3.3"
   },
   "scripts": {
     "prepare": "lefthook install",
