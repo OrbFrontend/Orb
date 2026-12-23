@@ -340,6 +340,12 @@ addressee of nobody never compares. A window whose `someone else` holds
 less than 0.8 of the classifier's mass reads as nobody. The rewrite is shown the newest reply that
 already carries all three target labels, which is what tells it who `you` is.
 
+A third-person draft against a `you` target can mean the user was renamed to
+`he` or `she`, or that the user is not in the scene. The POV is compared only
+when the narration names the persona or uses both `he` and `she`; otherwise
+there is nobody to restate as `you`, and only the tense is compared. A user who
+shares the character's pronoun and goes unnamed is missed.
+
 With the image workflow's GPU swap option on, every turn holds the GPU from
 start to `done`, and a ComfyUI render waits for it. Image renders run from
 on-demand, regenerate and reroll hooks, outside any turn. A post-hook that

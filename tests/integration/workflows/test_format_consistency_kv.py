@@ -37,9 +37,9 @@ def voice_on(monkeypatch):
     monkeypatch.setattr(voice, "classify_pov_tense_chunks", classify_chunks)
 
 
-async def _seed(client) -> str:
+async def _seed(client, first_mes: str = BASELINE) -> str:
     card = await client.post_json(
-        "/api/characters", json={"name": "Aria", "description": "An elf ranger.", "first_mes": BASELINE}
+        "/api/characters", json={"name": "Aria", "description": "An elf ranger.", "first_mes": first_mes}
     )
     conv = await client.post_json("/api/conversations", json={"character_card_id": card["id"]})
 
@@ -231,3 +231,29 @@ async def test_the_rewrite_prompt_does_not_grow_with_history(client, llm_mock, v
     # Turn one's repaired reply is now the newest in-voice row and replaces the greeting.
     assert second["messages"][1]["content"] == first["messages"][1]["content"].replace(BASELINE, REWRITTEN)
     assert _wire(second["tools"]) == _wire(first["tools"])
+
+
+@pytest.mark.parametrize(
+    ("draft", "rewrites"),
+    [
+        ("She walked the empty corridor. Her hand found the last door locked.", 0),
+        ("She pushed the cup back to him. Her hand brushed his.", 1),
+    ],
+)
+async def test_a_you_chat_rewrites_a_renamed_user_but_not_an_absent_one(
+    client, llm_mock, voice_on, monkeypatch, draft, rewrites
+):
+    async def classify_chunks(text: str) -> list[tuple[str, str, str]]:
+        return [("second", "past", "you") if "you" in text else ("third", "past", "other")]
+
+    monkeypatch.setattr(voice, "classify_pov_tense_chunks", classify_chunks)
+    cid = await _seed(client, "She smiled and took your hand. The woods were quiet that evening.")
+    llm_mock.enqueue_director([{"id": "c1", "type": "function", "function": {"name": "direct_scene", "arguments": "{}"}}])
+    llm_mock.enqueue_writer(draft)
+    if rewrites:
+        llm_mock.enqueue_workflow({"tool_calls": []})
+
+    _ = (await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "and then?", "attachments": []})).text
+
+    assert sum(c["pass"] == "workflow" for c in llm_mock.captured) == rewrites
+    assert (await get_messages(cid))[-1]["content"] == draft

@@ -16,6 +16,7 @@ from ..toolkit import (
     get_workflow_config,
     local_feature_ready,
     markup_axes,
+    narration_only,
     pass_reasoning,
 )
 from . import capture
@@ -27,7 +28,7 @@ from .config import (
 )
 from .guard import rejection, unwrap
 from .normalization import normalize_to_baseline, vote_axes
-from .voice import FEATURE, UNKNOWN_LABELS, VoiceLabels, drift, labels_for, read, target
+from .voice import FEATURE, UNKNOWN_LABELS, VoiceLabels, drift, excuse_absent_user, labels_for, read, target
 
 logger = logging.getLogger(__name__)
 
@@ -133,6 +134,8 @@ async def _hold_voice(ctx: PostCtx, text: str, window: list[Mapping[str, Any]], 
     source = await read(text, style)
     if source is None:
         return text
+    user_name = (await conversation_macros(ctx.conversation_id, ctx.settings)).user
+    source = excuse_absent_user(source, baseline, narration_only(text, style.dialogue), user_name)
     phrases = drift(source, baseline)
     if not phrases:
         return text

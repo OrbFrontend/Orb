@@ -68,3 +68,32 @@ def test_combine_takes_the_addressee_from_every_window():
     # A `second` window addresses "you" whatever the first-person windows say.
     windows = [("first", "past", "other"), ("first", "past", "none"), ("second", "past", "you")]
     assert voice.combine(windows) == ("first", "past", "you")
+
+
+_YOU_TARGET = ("second", "past", "you")
+
+
+@pytest.mark.parametrize(
+    ("narration", "user_name"),
+    [
+        ("Mira pushed the cup back to him and watched. Her knee brushed his.", "Daniel"),
+        ("Mira pushed the cup back to Daniel. Her knee brushed the table.", "Daniel Reyes"),
+        ("Mira pushed the cup back to {{user}}. Her knee brushed the table.", "Daniel"),
+    ],
+)
+def test_a_renamed_user_still_drifts(narration, user_name):
+    source = voice.excuse_absent_user(("third", "past", "other"), _YOU_TARGET, narration, user_name)
+    assert len(voice.drift(source, _YOU_TARGET)) == 1
+
+
+def test_an_absent_user_is_not_pov_drift_but_tense_still_is():
+    alone = "Mira walked the corridor. She tried the last door."
+    assert voice.drift(voice.excuse_absent_user(("third", "past", "other"), _YOU_TARGET, alone, "Daniel"), _YOU_TARGET) == []
+    source = voice.excuse_absent_user(("third", "present", "other"), _YOU_TARGET, alone, "Daniel")
+    assert voice.drift(source, _YOU_TARGET) == [voice._TENSE_PHRASE["past"]]
+
+
+@pytest.mark.parametrize("target_pov", ["first", "third"])
+def test_only_a_you_target_excuses_an_absent_user(target_pov):
+    source = ("third", "past", "other")
+    assert voice.excuse_absent_user(source, (target_pov, "past", "other"), "She walked alone.", "Daniel") == source
