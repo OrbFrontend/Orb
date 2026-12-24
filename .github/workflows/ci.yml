@@ -122,8 +122,10 @@ jobs:
       - name: Install pip-audit
         run: python -m pip install pip-audit==2.10.1
 
+      # CVE-2026-137940: Pillow ImageMath crash with no fixed release yet; Orb never uses ImageMath.
+      # Drop the ignore here and in scripts/security_check.sh once Pillow is bumped to a fixed version.
       - name: Audit runtime dependencies
-        run: python -m pip_audit -r requirements.txt
+        run: python -m pip_audit -r requirements.txt --ignore-vuln CVE-2026-137940
 
   backend-checks:
     name: Backend Lint & Types

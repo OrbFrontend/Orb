@@ -7,7 +7,8 @@ FAILED=0
 
 echo ""
 echo "=== Dependency CVE scan (pip-audit) ==="
-if ! pip-audit -r requirements.txt; then
+# CVE-2026-137940: see the audit step in .github/workflows/ci.yml; keep the two in sync.
+if ! pip-audit -r requirements.txt --ignore-vuln CVE-2026-137940; then
     FAILED=1
 fi
 
