@@ -4,7 +4,81 @@ import io
 import json
 import zipfile
 
+import pytest
 from PIL import Image
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+async def test_import_json_character_card(client, db, version):
+    data = {"name": "Líra", "description": "A wandering bard.", "first_mes": "Hello!"}
+    if version > 1:
+        data.update(
+            alternate_greetings=["Welcome!"],
+            extensions={"custom": {"value": 42}},
+            character_book={"name": "Bard lore", "entries": [{"keys": ["lute"], "content": "A silver lute."}]},
+        )
+    if version == 3:
+        data["nickname"] = "Bard"
+    payload = data if version == 1 else {"spec": f"chara_card_v{version}", "spec_version": f"{version}.0", "data": data}
+    content = json.dumps(payload, ensure_ascii=False).encode("utf-8-sig")
+    upload = {"file": ("card.JSON", content, "application/json")}
+    parsed = await client.post_json("/api/characters/import", files=upload)
+    assert parsed["name"] == data["name"]
+    assert parsed["description"] == data["description"]
+    assert parsed["first_mes"] == data["first_mes"]
+    assert parsed["source_format"] == f"tavern_v{version}"
+    assert not parsed.get("avatar_b64")
+    assert (await client.post_json("/api/characters/import", files=upload))["id"] == parsed["id"]
+    assert await db.one("SELECT id FROM character_cards WHERE id = ?", (parsed["id"],)) is None
+    if version > 1:
+        assert parsed["alternate_greetings"] == data["alternate_greetings"]
+        assert parsed["extensions"]["custom"] == {"value": 42}
+    if version == 3:
+        assert parsed["extensions"]["orb"]["v3"]["nickname"] == "Bard"
+    saved = await client.post_json("/api/characters", json=parsed)
+    assert saved["id"] == parsed["id"]
+    if version > 1:
+        assert saved["world_id"]
+        entries = await client.get_json(f"/api/worlds/{saved['world_id']}/entries")
+        assert entries[0]["content"] == "A silver lute."
+
+
+@pytest.mark.parametrize("version", [1, 2, 3])
+async def test_json_update_preserves_avatar_and_identity_until_save(client, db, version):
+    original = await client.post_json(
+        "/api/characters",
+        json={
+            "name": "Original",
+            "personality": "Old personality",
+            "avatar_b64": _PNG_1x1_B64,
+            "avatar_mime": "image/png",
+            "character_book": {"name": "Shared lore", "entries": [{"name": "Old", "content": "Old lore"}]},
+        },
+    )
+    card_id, world_id = original["id"], original["world_id"]
+    conversation = await client.create("/api/conversations", json={"character_card_id": card_id})
+    data = {"name": "Replacement", "description": "New description"}
+    if version > 1:
+        data["character_book"] = {"name": "Shared lore", "entries": [{"name": "New", "content": "New lore"}]}
+    payload = data if version == 1 else {"spec": f"chara_card_v{version}", "spec_version": f"{version}.0", "data": data}
+    parsed = await client.post_json(
+        "/api/characters/import", files={"file": ("replacement.JSON", json.dumps(payload).encode(), "application/json")}
+    )
+    assert (await client.get_json(f"/api/characters/{card_id}"))["name"] == "Original"
+    assert (await client.get_json(f"/api/worlds/{world_id}/entries"))[0]["name"] == "Old"
+    updated = await client.put_json(f"/api/characters/{card_id}/import", json=parsed)
+    assert (updated["id"], updated["world_id"]) == (card_id, world_id)
+    assert (updated["name"], updated["description"], updated["personality"]) == ("Replacement", "New description", "")
+    assert (await client.get_checked(f"/api/characters/{card_id}/avatar")).content == base64.b64decode(_PNG_1x1_B64)
+    assert (await db.one("SELECT character_card_id FROM conversations WHERE id = ?", (conversation,)))[0] == card_id
+    assert (await client.get_json(f"/api/worlds/{world_id}/entries"))[0]["name"] == ("New" if version > 1 else "Old")
+
+
+@pytest.mark.parametrize("content", [b"{broken", b"[]", b"null", b"{}", b'{"name": 123}', b"\xff"])
+async def test_import_invalid_json_character_card(client, content):
+    await client.post_checked(
+        "/api/characters/import", files={"file": ("card.json", content, "application/json")}, expected_status=400
+    )
 
 
 async def test_character_create_read_and_validation(client, db):
@@ -50,7 +124,8 @@ async def test_character_update_persists_and_validates(client, db):
     await client.put_checked("/api/characters/no-such-id", json={"name": "Ghost"}, expected_status=404)
 
 
-async def test_character_updates_sync_to_linked_conversations(client, db):
+@pytest.mark.parametrize("update_suffix", ["", "/import"], ids=["edit", "replacement"])
+async def test_character_updates_sync_to_linked_conversations(client, db, update_suffix):
     card_id = await client.create(
         "/api/characters", json={"name": "Old Name", "scenario": "Original scenario", "post_history_instructions": "Original"}
     )
@@ -58,8 +133,8 @@ async def test_character_updates_sync_to_linked_conversations(client, db):
     custom = await client.create("/api/conversations", json={"character_card_id": card_id, "title": "Custom Title"})
     assert (await db.one("SELECT title FROM conversations WHERE id = ?", (cid,)))["title"] == "Chat I"
 
-    await client.put(
-        f"/api/characters/{card_id}",
+    await client.put_checked(
+        f"/api/characters/{card_id}{update_suffix}",
         json={"name": "New Name", "scenario": "Updated scenario", "post_history_instructions": "New instructions"},
     )
 
@@ -68,8 +143,11 @@ async def test_character_updates_sync_to_linked_conversations(client, db):
     )
     assert tuple(row) == ("Chat I", "New Name", "Updated scenario", "New instructions")
     # A custom title is left alone; the character name still follows.
-    row = await db.one("SELECT title, character_name FROM conversations WHERE id = ?", (custom,))
-    assert tuple(row) == ("Custom Title", "New Name")
+    row = await db.one(
+        "SELECT title, character_name, character_scenario, post_history_instructions FROM conversations WHERE id = ?",
+        (custom,),
+    )
+    assert tuple(row) == ("Custom Title", "New Name", "Updated scenario", "New instructions")
 
 
 async def test_delete_character_keeps_conversations_unless_asked(client, db):
@@ -459,6 +537,136 @@ async def test_embedded_book_creates_entries_and_reuses_world(client, db):
     assert [world["name"] for world in await client.get_json("/api/worlds")] == ["Shared lore"]
     entries = await client.get_json(f"/api/worlds/{first['world_id']}/entries")
     assert [(entry["name"], entry["content"]) for entry in entries] == [("A clue", "A hidden detail")]
+
+
+@pytest.mark.parametrize("dynamic_enabled", [True, False], ids=["enable-dynamic", "disable-dynamic"])
+async def test_png_update_replaces_character_and_shared_lorebook_in_place(client, db, dynamic_enabled):
+    from backend.features.cards.parsing import to_png
+
+    original = await client.post_json(
+        "/api/characters",
+        json={
+            "name": "Original",
+            "personality": "Old personality",
+            "extensions": {"old": True},
+            "character_book": {
+                "name": "Old lore",
+                "entries": [{"name": "Old", "content": "Old lore"}],
+                "extensions": {"orb": {"dynamic_enabled": not dynamic_enabled}},
+            },
+        },
+    )
+    card_id, world_id = original["id"], original["world_id"]
+    world_before = dict(await db.one("SELECT * FROM worlds WHERE id = ?", (world_id,)))
+    assert bool(world_before["dynamic_enabled"]) is not dynamic_enabled
+    # Duplicate names elsewhere must not broaden the replacement beyond the linked World.
+    unrelated = await client.create("/api/worlds", json={"name": "Old lore"})
+    await client.post_checked(f"/api/worlds/{unrelated}/entries", json={"name": "Unrelated", "content": "Keep this lore"})
+    unrelated_before = dict(await db.one("SELECT * FROM worlds WHERE id = ?", (unrelated,)))
+    unrelated_entries_before = await client.get_json(f"/api/worlds/{unrelated}/entries")
+    other = await client.create("/api/characters", json={"name": "Other", "world_id": world_id})
+    conversation = await client.create("/api/conversations", json={"character_card_id": card_id})
+    png = to_png(
+        {
+            "name": "Replacement",
+            "description": "New description",
+            "creator": "New author",
+            "character_version": "2.0",
+            "tags": ["new"],
+            "avatar_b64": _PNG_1x1_B64,
+            "avatar_mime": "image/png",
+            "character_book": {
+                "name": "Old lore",
+                "entries": [{"name": "New", "content": "New lore", "keys": ["clue"]}],
+                "extensions": {"orb": {"dynamic_enabled": dynamic_enabled}},
+            },
+        },
+    )
+    parsed = await client.post_json("/api/characters/import", files={"file": ("replacement.png", png, "image/png")})
+    updated = await client.put_json(f"/api/characters/{card_id}/import", json=parsed)
+    assert (updated["id"], updated["world_id"]) == (card_id, world_id)
+    assert (updated["name"], updated["description"], updated["personality"]) == ("Replacement", "New description", "")
+    assert (updated["creator"], updated["character_version"], updated["tags"]) == ("New author", "2.0", ["new"])
+    assert not (updated.get("extensions") or {}).get("old")
+    assert (await client.get_checked(f"/api/characters/{card_id}/avatar")).content == png
+    assert (await client.get_json(f"/api/characters/{other}"))["world_id"] == world_id
+    assert (await db.one("SELECT character_card_id FROM conversations WHERE id = ?", (conversation,)))[0] == card_id
+    entries = await client.get_json(f"/api/worlds/{world_id}/entries")
+    assert [(entry["name"], entry["content"], entry["keywords"]) for entry in entries] == [("New", "New lore", ["clue"])]
+    world_after = await db.one("SELECT name, dynamic_enabled, content_revision FROM worlds WHERE id = ?", (world_id,))
+    assert world_after["name"] == "Old lore"
+    assert bool(world_after["dynamic_enabled"]) is dynamic_enabled
+    assert world_after["content_revision"] == world_before["content_revision"] + 1
+    assert dict(await db.one("SELECT * FROM worlds WHERE id = ?", (unrelated,))) == unrelated_before
+    assert await client.get_json(f"/api/worlds/{unrelated}/entries") == unrelated_entries_before
+
+
+@pytest.mark.parametrize("book", [None, {"name": "Different lore"}, {"name": "old lore"}, {"name": "Old lore "}, {}])
+async def test_character_replacement_preserves_unmatched_lorebook(client, db, book):
+    original = await client.post_json(
+        "/api/characters",
+        json={"name": "Original", "character_book": {"name": "Old lore", "entries": [{"name": "Old"}]}},
+    )
+    world_id = original["world_id"]
+    before = await client.get_json(f"/api/worlds/{world_id}/entries")
+    world_before = dict(await db.one("SELECT * FROM worlds WHERE id = ?", (world_id,)))
+    # A same-named World elsewhere must never become an update target.
+    unrelated = await client.create("/api/worlds", json={"name": (book or {}).get("name") or "Unrelated"})
+    updated = await client.put_json(
+        f"/api/characters/{original['id']}/import", json={"name": "Replacement", "character_book": book}
+    )
+    assert (updated["name"], updated["world_id"]) == ("Replacement", world_id)
+    assert await client.get_json(f"/api/worlds/{world_id}/entries") == before
+    assert dict(await db.one("SELECT * FROM worlds WHERE id = ?", (world_id,))) == world_before
+    assert await client.get_json(f"/api/worlds/{unrelated}/entries") == []
+
+
+async def test_character_replacement_preserves_missing_link(client):
+    card_id = await client.create("/api/characters", json={"name": "Original"})
+    worlds_before = await client.get_json("/api/worlds")
+    updated = await client.put_json(
+        f"/api/characters/{card_id}/import",
+        json={"name": "Replacement", "character_book": {"name": "Empty lore", "entries": []}},
+    )
+    assert updated["world_id"] is None
+    assert await client.get_json("/api/worlds") == worlds_before
+    await client.put_checked("/api/characters/missing/import", json={"name": "Missing"}, expected_status=404)
+
+
+async def test_character_replacement_clears_exactly_matched_empty_lorebook(client):
+    original = await client.post_json(
+        "/api/characters",
+        json={"name": "Original", "character_book": {"name": "Old lore", "entries": [{"name": "Old"}]}},
+    )
+    updated = await client.put_json(
+        f"/api/characters/{original['id']}/import",
+        json={"name": "Replacement", "character_book": {"name": "Old lore", "entries": []}},
+    )
+    assert updated["world_id"] == original["world_id"]
+    assert await client.get_json(f"/api/worlds/{original['world_id']}/entries") == []
+
+
+async def test_character_replacement_rolls_back_lorebook_on_failure(client, db, monkeypatch):
+    from backend.database.queries import character_cards
+
+    original = await client.post_json(
+        "/api/characters",
+        json={"name": "Original", "character_book": {"name": "Old lore", "entries": [{"name": "Old"}]}},
+    )
+
+    async def fail_insert(*args, **kwargs):
+        raise RuntimeError("simulated insert failure")
+
+    monkeypatch.setattr(character_cards, "insert_entry", fail_insert)
+    with pytest.raises(RuntimeError, match="simulated insert failure"):
+        await client.put_json(
+            f"/api/characters/{original['id']}/import",
+            json={"name": "Replacement", "character_book": {"name": "Old lore", "entries": [{"name": "New"}]}},
+        )
+    assert (await client.get_json(f"/api/characters/{original['id']}"))["name"] == "Original"
+    assert (await db.one("SELECT name FROM worlds WHERE id = ?", (original["world_id"],)))[0] == "Old lore"
+    entries = await client.get_json(f"/api/worlds/{original['world_id']}/entries")
+    assert [entry["name"] for entry in entries] == ["Old"]
 
 
 async def test_expression_upload_uses_expression_limit(client, db, monkeypatch):

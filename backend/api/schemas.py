@@ -681,6 +681,7 @@ class CharacterCardCreate(BaseModel):
     # relinks its conversation history instead of creating an orphan.
     id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     source_format: str | None = None
+    character_version: str = ""
     name: str
     description: str = ""
 

@@ -4,10 +4,13 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import io
 import json
 import logging
 import re
+import tempfile
+import uuid
 from typing import Any, Literal
 
 from PIL import Image, PngImagePlugin
@@ -214,8 +217,30 @@ def _decode_chunk(key: str, raw: str) -> dict[str, Any]:
     return jobj
 
 
-def parse(image_path: str) -> TavernCard:
-    """Parses Tavern Card data from an image file's metadata. Prefers the V3 ``ccv3`` chunk and falls back to the legacy
+def parse(card_path: str) -> TavernCard:
+    """Parse a PNG or JSON character-card file into a V1–V3 card."""
+    if card_path.lower().endswith(".json"):
+        return _parse_json(card_path)
+    return _parse_png(card_path)
+
+
+def _parse_json(card_path: str) -> TavernCard:
+    try:
+        with open(card_path, "rb") as fh:
+            payload = json.loads(fh.read().decode("utf-8-sig"))
+        if not isinstance(payload, dict):
+            raise ValueError("Character card JSON must contain an object")
+        card = from_json_obj(payload)
+        name = card.name if isinstance(card, TavernCardV1) else card.data.name
+        if not name.strip():
+            raise ValueError("Character card JSON must contain a character name")
+        return card
+    except ValueError as e:
+        raise ValueError(f"Invalid character card JSON: {e}") from e
+
+
+def _parse_png(image_path: str) -> TavernCard:
+    """Parse an image file's metadata. Prefers the V3 ``ccv3`` chunk and falls back to the legacy
     ``chara`` one; the payload itself is then parsed as V3, V2 or V1 (see :func:`from_json_obj`).
     """
     logger.info(f"Parsing tavern card from: {image_path}")
@@ -242,6 +267,28 @@ def parse(image_path: str) -> TavernCard:
     assert error is not None
     logger.error(str(error))
     raise error
+
+
+def parse_upload(content: bytes, filename: str, *, source_id: str | None = None) -> dict:
+    """Normalize an uploaded card, retaining PNG identity/avatar data and deterministic IDs.
+
+    An embedded Orb ID takes precedence over a PNG's source ID, then its raw bytes. JSON cards use their raw bytes and
+    supply no avatar. The result is a review draft; this function does not persist it.
+    """
+    suffix = ".json" if filename.lower().endswith(".json") else ".png"
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        card_path = f"{tmp_dir}/card{suffix}"
+        with open(card_path, "wb") as fh:
+            fh.write(content)
+        card_dict = card_to_dict(parse(card_path))
+        orb_id = read_orb_id(card_path) if suffix == ".png" else None
+
+    seed = source_id.encode("utf-8") if source_id and suffix == ".png" else content
+    card_dict["id"] = orb_id or str(uuid.UUID(bytes=hashlib.sha256(seed).digest()[:16], version=5))
+    if suffix == ".png":
+        card_dict["avatar_b64"] = base64.b64encode(content).decode("ascii")
+        card_dict["avatar_mime"] = "image/png"
+    return card_dict
 
 
 def from_json_obj(jobj: dict[str, Any]) -> TavernCard:
