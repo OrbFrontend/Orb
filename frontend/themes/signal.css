@@ -59,7 +59,7 @@ body { --band-red:color-mix(in srgb, var(--sig) 24%, var(--bg-deep));
   #chat-header, #doc-header { margin-bottom: 6px; }
   #doc-footer { margin-top: 10px; }
   #chat-input-area { margin-top: 6px; }
-  #chat-messages { padding: 4px 12px 8px !important; }
+  body #chat-messages { padding: 4px 12px 8px; }
 }
 
 /* ── Bars ── */

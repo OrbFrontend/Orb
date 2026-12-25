@@ -17,6 +17,7 @@
   --font-prose:'Lora',Georgia,'Palatino Linotype',Palatino,serif;
   --font-ui:Optima,'Open Sans',Candara,'Segoe UI',system-ui,sans-serif; --font-mono:'Courier New','Courier Prime',Courier,monospace;
   --radius:8px; --font-prose-size:16px; --sidebar-width:300px; --inspector-width:340px;
+  --composer-gap:4px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#5d4b40; --scrollbar-track:transparent;
 
@@ -49,10 +50,9 @@ body { background: var(--vw-desk) !important; }
   /* The flyout is a board of its own; it stays fixed, so it takes the frame without the relative position. */
   .sidebar-flyout { overflow: clip; border-radius: 8px; border: 1.5px solid var(--vw-frame) !important;
     outline: 5px solid var(--vw-board); outline-offset: 0; }
-  /* No !important: the audio player reserves its room with an inline padding-bottom. */
-  body #chat-messages { padding: 4px 10px 18px; }
+  body #chat-messages { padding-top: 4px; padding-inline: 10px; }
   #chat-messages { margin-inline: 6px; }
-  body #chat-input-area { padding: 4px 16px 14px; }
+  body #chat-input-area { padding-inline: 16px; padding-bottom: 14px; }
   .sidebar-section-body { padding-inline: 12px !important; }
   .sidebar-section-header { padding-inline: 18px !important; }
   .tools-inner, .inspector-inner, .asst-inner { padding: 16px 18px !important; }

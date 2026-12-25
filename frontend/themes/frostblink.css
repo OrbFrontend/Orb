@@ -21,6 +21,7 @@
   --font-prose:'Inter','Segoe UI',Roboto,'Helvetica Neue',system-ui,sans-serif;
   --font-ui:'Inter','Segoe UI',Roboto,'Helvetica Neue',system-ui,sans-serif;
   --font-mono:'SF Mono','DejaVu Sans Mono',Menlo,Consolas,'Liberation Mono',monospace; --radius:2px; --font-prose-size:15px;
+  --composer-gap:4px;
   --sidebar-width:300px; --inspector-width:340px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#c4ccd6; --scrollbar-track:transparent;
@@ -48,11 +49,11 @@ body { background: var(--bg-deep) !important; }
     border: none !important; box-shadow: var(--tile) !important; }
   #chat-header, #doc-header { margin-bottom: 8px; }
   #doc-footer { margin-top: 12px; }
-  /* The composer sits on the ground with no tile, its row inset to the message column's edges and a gutter
-     below the last message. The theme loads before the base sheet, so these rules carry body to win. */
-  body #chat-input-area { margin-top: 0; padding: 4px 12px 0; }
-  body #burger-dropdown { left: 12px; bottom: 100%; }
-  #chat-messages { padding: 4px 12px 8px !important; }
+  /* The composer sits on the ground with no tile, its row inset to the message column's edges. The theme loads
+     before the base sheet, so these rules carry body to win. */
+  body #chat-input-area { padding-inline: 12px; padding-bottom: 0; }
+  body #burger-dropdown { left: 12px; }
+  body #chat-messages { padding-top: 4px; padding-inline: 12px; }
 }
 
 /* ── Bars ── */

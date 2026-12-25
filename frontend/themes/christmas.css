@@ -20,6 +20,7 @@
   --font-prose:'Lora',Georgia,serif;
   --font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
   --font-mono:'Fira Code','Cascadia Code',Consolas,monospace; --radius:10px; --font-prose-size:15px;
+  --composer-gap:4px;
   --sidebar-width:300px; --inspector-width:340px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#d6c9b5; --scrollbar-track:transparent;
@@ -47,9 +48,8 @@ body { background:
   #sidebar::after, .ui-dock.open::after, .sidebar-flyout::after { content: ""; position: absolute; left: -4px; right: -4px; top: -6px; height: 18px;
     background: url("/static/themes/assets/christmas-snow.svg") left top / 160px 18px repeat-x;
     border-radius: 10px 10px 0 0; filter: var(--xm-snow-shadow); pointer-events: none; z-index: 2; }
-  /* No !important: the audio player reserves its room with an inline padding-bottom. */
-  body #chat-messages { padding: 10px 14px 20px; }
-  body #chat-input-area { padding: 6px 14px 2px; }
+  body #chat-messages { padding-top: 10px; padding-inline: 14px; }
+  body #chat-input-area { padding-inline: 14px; padding-bottom: 2px; }
 }
 
 /* ── Sidebar: the greeting ── */

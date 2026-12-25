@@ -125,7 +125,7 @@ html { height: 100%; }
 
 @media (max-width: 480px) {
   #chat-header { padding: 10px 12px; }
-  #chat-input-area { padding: 12px; }
+  #chat-input-area { padding-inline: 12px; }
   /* Bubbles share the header's and composer's 12px gutter; avatars already sit on it, so they no longer shift. */
   #chat-messages { padding-inline: 12px; }
   #chat-messages[data-avatars="on"] { --msg-avatar-shift: 0px; }

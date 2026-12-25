@@ -20,7 +20,7 @@
   --font-display:'Spectral',Georgia,'Palatino Linotype',Palatino,serif;
   --font-prose:'Spectral',Georgia,'Palatino Linotype',Palatino,serif;
   --font-ui:-apple-system,BlinkMacSystemFont,'Segoe UI',system-ui,sans-serif;
-  --font-mono:'Menlo','DejaVu Sans Mono','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:17px; --sidebar-width:300px;
+  --font-mono:'Menlo','DejaVu Sans Mono','Consolas','Courier New',monospace; --radius:6px; --font-prose-size:17px; --composer-gap:4px; --sidebar-width:300px;
   --inspector-width:340px;
 
   --scrollbar-width:thin; --scrollbar-thumb:#471e30; --scrollbar-track:transparent;
@@ -58,9 +58,8 @@ body { background: var(--hw-board) !important; }
   .ui-dock.open { margin-left: 12px; }
   #sidebar, .ui-dock.open, .sidebar-flyout, #main, #document-main { border-radius: 10px; overflow: clip; }
   #main, #document-main { position: relative; }
-  /* No !important: the audio player reserves its room with an inline padding-bottom. */
-  body #chat-messages { padding: 6px 20px 18px; }
-  body #chat-input-area { padding: 4px 20px 16px; }
+  body #chat-messages { padding-top: 6px; }
+  body #chat-input-area { padding-bottom: 16px; }
 }
 
 /* ── Sidebar: the billing ── */

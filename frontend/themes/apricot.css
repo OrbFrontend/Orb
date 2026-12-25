@@ -61,7 +61,7 @@ body {
   #doc-footer { margin-top: 12px; }
   #chat-header { margin-bottom: 4px; }
   #chat-input-area { margin-top: 4px; }
-  #chat-messages { padding: 2px 12px 6px !important; }
+  body #chat-messages { padding: 2px 12px 6px; }
 }
 
 .btn { background: var(--bg-elevated) !important; border: 2px solid var(--ink) !important;

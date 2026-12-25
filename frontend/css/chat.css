@@ -19,8 +19,10 @@
 .chat-title-input { font-family: var(--font-prose); font-size: var(--font-prose-size); font-weight: 400;
   color: var(--text-secondary); background: var(--bg-primary); border: 1px solid var(--accent-dim);
   border-radius: var(--radius); padding: 2px 8px; min-width: 0; flex: 1; outline: none; }
+/* A theme that sets this padding must not mark it !important: the audio player reserves its room with an inline
+   padding-bottom. */
 #chat-messages { flex: 1; display: flex; flex-direction: column; overflow-y: auto; overflow-anchor: none;
-  padding: 24px 20px 16px; scroll-behavior: smooth; }
+  padding: 24px 20px calc(var(--composer-gap) + 4px); scroll-behavior: smooth; }
 #chat-messages > .message:first-child { margin-top: auto; }
 #chat-messages.streaming { scroll-behavior: auto; }
 /* A reopened chat paints from its cached view while the server copy loads: the rows read as normal, but their buttons wait. */
@@ -239,16 +241,16 @@
 
 @keyframes pulse { 0%, 100% { opacity: .4; } 50%      { opacity: 1; } }
 
-#chat-input-area { padding: 12px 20px; border-top: 1px solid var(--border); background: var(--bg-primary);
-  position: relative; }
+#chat-input-area { padding: var(--composer-gap) 20px 12px; border-top: 1px solid var(--border);
+  background: var(--bg-primary); position: relative; }
 #chat-input-wrap { --composer-line: max(42px, calc((var(--font-prose-size) - 1px) * 1.5 + 22px)); display: flex;
   gap: 8px; align-items: flex-end; }
 #burger-btn { width: var(--composer-line); height: var(--composer-line); padding: 0; display: flex;
   align-items: center; justify-content: center; border-radius: var(--radius); background: var(--bg-elevated);
   border: 1px solid var(--border); color: var(--text-secondary); flex-shrink: 0; transition: all .15s; }
 #burger-btn:hover { background: var(--bg-hover); color: var(--text-primary); }
-#burger-dropdown { position: absolute; bottom: calc(100% - 8px); left: 20px; background: var(--bg-elevated);
-  border: 1px solid var(--border); border-radius: var(--radius); min-width: 160px;
+#burger-dropdown { position: absolute; bottom: calc(100% + 4px - var(--composer-gap)); left: 20px;
+  background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius); min-width: 160px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, .4); z-index: 50; overflow: hidden; display: none; }
 #burger-dropdown.open { display: block; }
 .attachment-preview { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; max-height: 200px;
@@ -305,9 +307,10 @@
 #chat-ghost-chip { display: none; }
 
 @media (pointer: coarse) {
-  #chat-ghost-chip:not([hidden]) { display: block; position: absolute; bottom: calc(100% - 4px); left: 64px;
-    max-width: calc(100% - 140px); padding: 10px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-    text-align: left; font-family: var(--font-prose); font-size: var(--fs-prose-sm);
+  #chat-ghost-chip:not([hidden]) { display: block; position: absolute;
+    bottom: calc(100% + 8px - var(--composer-gap)); left: 64px; max-width: calc(100% - 140px);
+    padding: 10px 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left;
+    font-family: var(--font-prose); font-size: var(--fs-prose-sm);
     color: var(--text-secondary); background: var(--bg-elevated); border: 1px solid var(--border);
     border-radius: var(--radius); box-shadow: 0 4px 16px rgba(0, 0, 0, .4); z-index: 40; }
 }
@@ -346,8 +349,9 @@
 .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100%;
   color: var(--text-muted); font-family: var(--font-prose); font-size: var(--font-prose-size); gap: 8px; }
 .empty-state .icon { font-size: var(--fs-6xl); opacity: .3; }
-/* The list pads 24px above and 16px below; take the difference back so the state centres in the visible area. */
-#chat-messages > .empty-state { height: calc(100% + 8px); margin-top: -8px; }
+/* The list pads 24px above and less below; take the difference back so the state centres in the visible area. */
+#chat-messages > .empty-state { height: calc(100% + 20px - var(--composer-gap));
+  margin-top: calc(var(--composer-gap) - 20px); }
 .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 12px; max-width: 520px;
   width: 100%; margin-top: 24px; }
 .stats-grid:first-child { margin-top: 0; }
