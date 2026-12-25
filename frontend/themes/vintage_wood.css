@@ -172,8 +172,7 @@ input[type="checkbox"], input[type="radio"], input[type="range"], progress { acc
 .message .msg-inspect { border: none !important; background: var(--vw-well) !important; }
 .workflow-artifacts { border-top: none !important; }
 .workflow-artifact-swipe { border: none !important; background: var(--vw-well) !important; }
-.msg-toolbar { margin-top: 2px !important; }
-.msg-toolbar button { border-radius: 999px !important; min-height: 22px !important; padding: 3px 5px !important; }
+.msg-toolbar button { border-radius: 999px !important; }
 .msg-toolbar button:hover, .swipe-nav button:hover { background: var(--accent-muted) !important; color: var(--vw-oak-hover) !important; }
 .msg-toolbar .msg-btn-del:hover { background: #8a3326 !important; color: #f7e6da !important; }
 .message.prose-rewriting .msg-body { outline: 1px solid var(--vw-oak); outline-offset: -1px; }
