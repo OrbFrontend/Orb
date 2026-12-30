@@ -54,7 +54,7 @@ async def test_botbooru_sign_in_rides_browses_until_the_site_rejects_it(client, 
     await client.get_checked("/api/characters/browse", params={"source": "botbooru"})
     assert site.post_auth[-1] is None
 
-    assert (await client.get_json("/api/characters/sources/chararc/account"))["supported"] is False
+    assert (await client.get_json("/api/characters/sources/characterhub/account"))["supported"] is False
 
 
 class _FakeWyvern:

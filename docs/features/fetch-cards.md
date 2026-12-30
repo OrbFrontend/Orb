@@ -10,7 +10,6 @@ Open the character browser and select **Internet**.
 | Source | Format |
 |---|---|
 | **Chub** (`chub.ai`) | PNG cards |
-| **Bernkastel** (`chararc.bernkastel.pictures`) | JSON cards and separate avatars |
 | **Botbooru** (`botbooru.com`) | Tavern PNG cards |
 | **Wyvern** (`wyvern.chat`) | JSON cards and merged embedded Worlds |
 | **Datacat** (`datacat.run`) | PNG cards built by the site's own pages |
@@ -43,7 +42,7 @@ page cannot be shown inside another app. When the embedded site does not come up
 Orb says so above it: **Reload** starts again from Datacat's front page, and **Open
 in a new tab** shows the page in a normal browser tab.
 
-Orb reuses the card sites' HTTP connections. Chub, Bernkastel, and Wyvern also
+Orb reuses the card sites' HTTP connections. Chub and Wyvern also
 remember the page counts returned by recent searches, separately for each query
 and sign-in. The bounded count cache expires after five minutes; each Randomize
 click still fetches fresh results from the site. If a catalog shrinks and the

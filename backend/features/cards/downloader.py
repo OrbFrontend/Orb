@@ -409,6 +409,10 @@ def _chub_definition_card(node: dict, full_path: str) -> dict:
     return parsing.card_to_dict(parsing.from_json_obj({"spec": "chara_card_v2", "spec_version": "2.0", "data": data}))
 
 
+def _chub_thumbnail_url(path: str) -> str:
+    return f"{_CHUB_AVATARS_BASE}/{path}/avatar.webp"
+
+
 async def _download_chub_definition(full_path: str, node: dict | None):
     """Build a card whose CDN PNG chub no longer hosts from the definition its detail API still serves."""
     if node is None:
@@ -425,159 +429,8 @@ register_source("characterhub", None, _download_characterhub_card, None)
 
 
 #
-# Character Archive mirrors cards from upstream sites (chub, etc.) behind a FastAPI JSON API. Browse hits the meilisearch-backed
-# search endpoint; the per-card definition is served as chara_card_v2 JSON (not embedded in a PNG), so download parses it via
-# parsing.from_json_obj and fetches the avatar image separately.
-
-_CHARARC_BASE = "https://chararc.bernkastel.pictures"
-_CHARARC_API = f"{_CHARARC_BASE}/api/archive"
-# Search caps page size at 20.
-_CHARARC_PAGE_SIZE = 20
-# Empty-query search exposes ~10k results (500 pages of 20) before the upstream
-# offset cap returns empty; stay well within so a random page reliably has hits.
-_CHARARC_RANDOM_MAX_PAGE = 250
-
-
-def _chararc_full_path_str(src_obj: dict) -> str | None:
-    """Extract a `creator/slug` path from a source-specific object."""
-    fp = src_obj.get("fullPath") or src_obj.get("full_path")
-    if isinstance(fp, list):
-        return "/".join(str(p) for p in fp if p)
-    if isinstance(fp, str):
-        return fp.strip("/")
-    return None
-
-
-def _chararc_card_token(item: dict) -> str | None:
-    """Build the `source/def/type/path` token used to fetch a card definition.
-
-    chub cards carry their creator/slug under `chub.fullPath`; other upstreams expose it under `sourceSpecific`.
-    """
-    source = item.get("source")
-    if not source:
-        return None
-    ctype = item.get("type") or "character"
-    src_obj = item.get(source)
-    if not isinstance(src_obj, dict):
-        src_obj = item.get("sourceSpecific")
-    if not isinstance(src_obj, dict):
-        return None
-    path = _chararc_full_path_str(src_obj)
-    if not path:
-        return None
-    return f"{source}/def/{ctype}/{path}"
-
-
-def _chub_thumbnail_url(path: str) -> str:
-    return f"{_CHUB_AVATARS_BASE}/{path}/avatar.webp"
-
-
-def _chararc_avatar_url(item: dict) -> str | None:
-    """Best-effort thumbnail URL for a browse result (chub CDN for chub cards)."""
-    src_obj = item.get("chub")
-    if isinstance(src_obj, dict):
-        path = _chararc_full_path_str(src_obj)
-        if path:
-            return _chub_thumbnail_url(path)
-    return None
-
-
-def _chararc_to_result(item: dict) -> dict | None:
-    """Normalize a search/random API item into the browse-result shape."""
-    token = _chararc_card_token(item)
-    if not token:
-        return None
-    tags = item.get("tags")
-    if not isinstance(tags, list):
-        tags = []
-    return {
-        "name": item.get("name", ""),
-        "tagline": item.get("tagline", "") or "",
-        "avatar_url": _chararc_avatar_url(item),
-        "full_path": token,
-        "topics": tags,
-        "date_updated": item.get("updated") or item.get("created") or item.get("added") or "",
-        **_card_stats(creator=item.get("author")),
-    }
-
-
-async def _browse_chararc(q: str, page: int) -> dict:
-    page = max(1, int(page))
-    params = {"query": q or "", "page": page, "count": _CHARARC_PAGE_SIZE}
-    url = f"{_CHARARC_API}/v3/search/query"
-    data = await _fetch_json(url, what="Bernkastel search failed", params=params, timeout=20)
-
-    items = data.get("result") or []
-    results = [r for r in (_chararc_to_result(i) for i in items if isinstance(i, dict)) if r]
-    total_pages = data.get("totalPages") or 0
-    _remember_pages("chararc", q, data.get("totalPages"))
-    return {"results": results, "has_more": page < total_pages}
-
-
-async def _randomize_chararc(q: str) -> dict:
-    """Fetch a random Character Archive search page to avoid the slow random feed."""
-    pages = min(_known_pages("chararc", q) or _CHARARC_RANDOM_MAX_PAGE, _CHARARC_RANDOM_MAX_PAGE)
-    page = random.randint(1, pages)
-    data = await _browse_chararc(q, page)
-    # A deep random page can land past the end of a (query-filtered) result set;
-    # fall back to the first page so the user still sees something.
-    if not data["results"] and page > 1:
-        data = await _browse_chararc(q, 1)
-    # Randomized results are a one-shot batch; paging "Load More" would silently
-    # switch back to ranked order, so don't advertise more.
-    data["has_more"] = False
-    return data
-
-
-async def _download_chararc_card(token: str):
-    """Download a Character Archive card definition (JSON) and its avatar.
-
-    Returns (card_dict, avatar_b64, avatar_mime, card_id).
-    """
-    if not token:
-        raise HTTPException(status_code=400, detail="Missing card path")
-    # `token` is the `source/def/type/path` value produced by browse. Guard
-    # against path traversal and accidental absolute URLs before interpolating.
-    token = token.strip().strip("/")
-    if not token or ".." in token or "://" in token:
-        raise HTTPException(status_code=400, detail=f"Invalid card path: {token}")
-
-    url = f"{_CHARARC_API}/v1/{token}"
-    definition = await _fetch_json(url, what="Failed to download card")
-    try:
-        card = parsing.from_json_obj(definition)
-        card_dict = parsing.card_to_dict(card)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e)) from e
-    except Exception as e:
-        logger.exception("Failed to parse Bernkastel card definition")
-        raise HTTPException(status_code=400, detail=f"Failed to parse character card: {e}") from e
-
-    data = definition.get("data")
-    if not isinstance(data, dict):
-        data = {}
-    # chub definitions expose example dialogue under a non-spec key; the V2
-    # parser drops it, so carry it over to mes_example when that's empty.
-    if not card_dict.get("mes_example") and data.get("example_dialogue"):
-        card_dict["mes_example"] = data["example_dialogue"]
-
-    # The definition's avatar URL can be dead on the chub CDN while the thumbnail browse showed still serves.
-    avatar_b64, avatar_mime, avatar_bytes = await _fetch_avatar(data.get("avatar"), "Bernkastel")
-    chub_prefix = "chub/def/character/"
-    if not avatar_bytes and token.startswith(chub_prefix):
-        avatar_b64, avatar_mime, avatar_bytes = await _fetch_avatar(
-            _chub_thumbnail_url(token.removeprefix(chub_prefix)), "Bernkastel"
-        )
-
-    return card_dict, avatar_b64, avatar_mime, _stable_card_id(avatar_bytes or token.encode("utf-8"))
-
-
-register_source("chararc", _browse_chararc, _download_chararc_card, _randomize_chararc)
-
-
-#
 # Botbooru serves standard tavern PNG cards (tEXt chara chunk) and exposes a JSON browse API whose `q` matches both tags and
-# character names. Unlike the other two sources it has a native random sort, so the randomizer is a single query-filtered
+# character names. Unlike the other sources it has a native random sort, so the randomizer is a single query-filtered
 # request rather than a random-page hack.
 #
 # Guests see only the SFW slice of the catalog (about a tenth of it); a signed-in account sees every card. Only the listing is

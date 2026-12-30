@@ -64,7 +64,6 @@ const onIdle =
 
 const INTERNET_SOURCES = [
   { id: "characterhub", label: "Chub" },
-  { id: "chararc", label: "Bernkastel" },
   // `login` names the sign-in field of a site with accounts.
   { id: "botbooru", label: "Botbooru", login: "Username" },
   { id: "wyvern", label: "Wyvern", login: "Email" },
