@@ -67,6 +67,7 @@ const INTERNET_SOURCES = [
   // `login` names the sign-in field of a site with accounts.
   { id: "botbooru", label: "Botbooru", login: "Username" },
   { id: "wyvern", label: "Wyvern", login: "Email" },
+  { id: "cardex", label: "Cardex" },
   // `embedded` shows the site's own pages in place of Orb's search: it hands over cards from there.
   { id: "datacat", label: "Datacat", embedded: true },
 ];

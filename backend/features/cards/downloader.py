@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
 import os
 import random
+import re
 import tempfile
 import time
 import uuid
@@ -843,3 +845,118 @@ register_source(
     login_fn=_login_wyvern,
     account_fn=_wyvern_account,
 )
+
+
+# Cardex indexes cards from many upstream sites and archives every version it sees, each under a permanent slug. Its search
+# answers with a normalized `items` list. Downloads use the card-JSON build plus the cover image: the site has browsers pass a
+# Cloudflare check before the image-file builds, JSON is exempt, and .charx cards have no PNG build at all.
+#
+# Its `popularity` is whichever tally the upstream site reports (downloads, chats, ...), unlabelled, so tiles leave it out.
+
+_CARDEX_BASE = "https://cardex.zip"
+_CARDEX_API = f"{_CARDEX_BASE}/api/v1"
+# The random feed serves at most 24.
+_CARDEX_PAGE_SIZE = 24
+
+
+def _cardex_url(path: object) -> str | None:
+    """Absolute URL for the site-relative image paths the API returns."""
+    return f"{_CARDEX_BASE}{path}" if isinstance(path, str) and path.startswith("/") else None
+
+
+def _cardex_results(data: dict) -> list[dict]:
+    """Normalize a Cardex listing into the standard browse-result shape, without the lorebooks the random feed mixes in."""
+    results = []
+    for item in data.get("items") or []:
+        if not isinstance(item, dict) or item.get("kind") != "character" or not item.get("slug"):
+            continue
+        creator = item.get("creator")
+        stats = item.get("stats")
+        if not isinstance(stats, dict):
+            stats = {}
+        results.append(
+            {
+                "name": _text(item.get("name")),
+                "tagline": _text(item.get("tagline"))[:140],
+                "avatar_url": _cardex_url(item.get("thumbnail_url")),
+                "full_path": str(item["slug"]),
+                # Slugs of emoji-led tags keep a stray variation selector: "\ufe0f-dominant".
+                "topics": [t.lstrip("\ufe0f-") for t in _strings(item.get("tags"))],
+                "date_updated": _text(item.get("updated_at")),
+                **_card_stats(
+                    creator=creator.get("name") if isinstance(creator, dict) else None,
+                    rating=stats.get("rating_avg"),
+                    rating_count=stats.get("rating_count"),
+                    tokens=item.get("token_count"),
+                ),
+            }
+        )
+    return results
+
+
+async def _browse_cardex(q: str, page: int) -> dict:
+    """Search Cardex: best match first for a query, newest first without one."""
+    params: dict[str, Any] = {"kind": "character", "page": max(1, int(page))}
+    if q:
+        params["q"] = q
+    data = await _fetch_json(f"{_CARDEX_API}/search", what="Cardex search failed", params=params)
+    return {"results": _cardex_results(data), "has_more": bool(data.get("has_more"))}
+
+
+async def _randomize_cardex(q: str) -> dict:
+    """Surface a random batch of cards from Cardex.
+
+    The native random feed ignores a query, so a query jumps to a random page of its results instead. Search reports no page
+    count; a separate endpoint does, already capped at the last page the site serves.
+    """
+    what = "Cardex randomize failed"
+    if not q:
+        data = await _fetch_json(f"{_CARDEX_API}/home/random", what=what, params={"count": _CARDEX_PAGE_SIZE})
+        return {"results": _cardex_results(data), "has_more": False}
+
+    pages = _known_pages("cardex", q)
+    if pages is None:
+        count = await _fetch_json(f"{_CARDEX_API}/search/count", what=what, params={"kind": "character", "q": q})
+        _remember_pages("cardex", q, count.get("pages"))
+        pages = _known_pages("cardex", q) or 1
+    page = random.randint(1, pages)
+    data = await _browse_cardex(q, page)
+    if not data["results"] and page > 1:
+        data = await _browse_cardex(q, 1)
+    data["has_more"] = False
+    return data
+
+
+async def _download_cardex_card(full_path: str):
+    """Fetch a Cardex card's JSON build and its cover, then parse it through the same tavern_cards pipeline as file import.
+
+    Returns (card_dict, avatar_b64, avatar_mime, card_id).
+    """
+    # `full_path` is the card's slug; guard against path injection into the URL.
+    if not re.fullmatch(r"[\w-]+", full_path):
+        raise HTTPException(status_code=400, detail=f"Invalid Cardex card: {full_path}")
+
+    what = "Failed to download card"
+    detail = await _fetch_json(f"{_CARDEX_API}/cards/{full_path}", what=what)
+    # The site lists the best file first: an archived original ahead of a rebuilt one.
+    files = [f for f in detail.get("files") or [] if isinstance(f, dict) and "json" in _strings(f.get("download_modes"))]
+    if not files:
+        raise HTTPException(status_code=502, detail=f"{what}: Cardex has no downloadable file for it")
+    top = detail.get("top")
+    cover = top.get("cover") if isinstance(top, dict) else None
+    image = cover.get("image") if isinstance(cover, dict) else None
+
+    definition, (avatar_b64, avatar_mime, _) = await asyncio.gather(
+        _fetch_json(f"{_CARDEX_API}/download/{files[0].get('sha256')}", what=what, params={"mode": "json"}, timeout=60),
+        _fetch_avatar(_cardex_url(image.get("url")) if isinstance(image, dict) else None, "Cardex"),
+    )
+    try:
+        card_dict = parsing.card_to_dict(parsing.from_json_obj(definition))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+    # Different cards can share one cover here, so the ID comes from the permanent slug, not the image bytes.
+    return card_dict, avatar_b64, avatar_mime, _stable_card_id(f"cardex:{full_path}".encode())
+
+
+register_source("cardex", _browse_cardex, _download_cardex_card, _randomize_cardex)
