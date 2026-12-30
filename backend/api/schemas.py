@@ -681,6 +681,7 @@ class CharacterCardCreate(BaseModel):
     # relinks its conversation history instead of creating an orphan.
     id: str | None = Field(default=None, min_length=1, max_length=128, pattern=r"^[A-Za-z0-9_-]+$")
     source_format: str | None = None
+    character_version: str = ""
     name: str
     description: str = ""
 
@@ -709,6 +710,22 @@ class CharacterCardCreate(BaseModel):
     # V2 card extensions dict, stored verbatim (third-party keys round-trip through export). Orb's card-embedded fragments live
     # at orb.fragments; card_embedded_fragments() validates that subtree on consumption.
     extensions: dict | None = None
+
+
+class CharacterImportWorld(BaseModel):
+    id: str
+    name: str
+    content_revision: int = Field(ge=0)
+    dynamic_enabled: bool
+
+
+class CharacterImportPreview(BaseModel):
+    world_id: str | None
+    replacement: CharacterImportWorld | None
+
+
+class CharacterCardImport(CharacterCardCreate):
+    preview: CharacterImportPreview
 
 
 class AvatarFocusUpdate(BaseModel):

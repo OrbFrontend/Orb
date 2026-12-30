@@ -105,3 +105,35 @@ removes V3 decorators and does not preserve SillyTavern options that Orb cannot
 use. Export preserves the common fields: keywords, secondary keywords, content,
 name, enabled state, constant placement, insertion order, case sensitivity,
 `@ Depth`, recursion options, and Trigger %.
+
+## Updating a character from PNG or JSON
+
+Open the character editor and choose **Update**. Select a
+character-card PNG or JSON file, confirm the replacement, review the loaded
+fields, and click **Save**. The character keeps its ID and chat history; its card
+fields are replaced by the uploaded card. PNG uploads also replace the avatar;
+JSON uploads keep the existing avatar.
+
+If the uploaded card contains a lorebook whose name exactly matches the character's linked
+World (including case and whitespace), Save replaces that World's entries and
+Dynamic World setting in place. The confirmation and editor show its name, the
+number of existing dynamic entries that will be removed (including archived
+entries), and the number of other linked characters affected. Counts are shown
+only when greater than zero. Every chat using that World also uses the updated
+contents.
+
+If the uploaded card has no lorebook, the names differ, or no World is linked, Orb preserves
+the current link and leaves all Worlds unchanged. It does not create or link a
+World during this update. Canceling before Save leaves the stored character and
+World unchanged.
+
+The upload captures the linked World and, for a replacement, its content revision,
+name, and Dynamic World setting. If the link or replacement World changes before
+Save, Orb rejects the entire update and keeps the draft open. Choose **Update**
+again to review the current state before saving. An update previewed without a
+lorebook replacement never starts replacing one merely because its name changes.
+
+The API uses `POST /api/characters/import` to parse a new import and
+`POST /api/characters/{card_id}/import` to parse a replacement with its linked
+World snapshot. Both accept a file and write nothing. Save sends the reviewed
+replacement and snapshot to `PUT /api/characters/{card_id}/import`.

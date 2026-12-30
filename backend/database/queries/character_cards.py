@@ -33,6 +33,7 @@ from ...core import (
 )
 from ...core.card_scripts import card_render_options, is_display_script
 from ..connection import (
+    StaleWrite,
     build_set_clause,
     check_expected,
     get_db,
@@ -428,17 +429,84 @@ async def reroll_unfrozen_greetings(cid: str) -> None:
             await db.commit()
 
 
+async def get_character_import_preview(card_id: str, embedded_name: str | None) -> dict[str, Any] | None:
+    """Capture the replacement target and warning counts in one SQLite read snapshot."""
+    rows = await select_rows(
+        "SELECT c.world_id, w.id, w.name, w.content_revision, w.dynamic_enabled, "
+        "(SELECT COUNT(*) FROM lorebook_entries e WHERE e.world_id = w.id AND e.entry_layer = 'dynamic') AS dynamic_entries, "
+        "(SELECT COUNT(*) FROM lorebook_entries e WHERE e.world_id = w.id AND e.entry_layer = 'dynamic' AND e.archived = 1) AS archived_entries, "
+        "(SELECT COUNT(*) FROM character_cards o WHERE o.world_id = w.id AND o.id != c.id) AS other_characters "
+        "FROM character_cards c LEFT JOIN worlds w ON w.id = c.world_id WHERE c.id = ?",
+        (card_id,),
+    )
+    if not rows:
+        return None
+    row = rows[0]
+    replacement = None
+    if embedded_name and row["id"] and row["name"] == embedded_name:
+        replacement = {key: row[key] for key in ("id", "name", "content_revision", "dynamic_enabled")}
+        replacement["dynamic_enabled"] = bool(replacement["dynamic_enabled"])
+    return {
+        "expected": {"world_id": row["world_id"], "replacement": replacement},
+        **{key: row[key] if replacement else 0 for key in ("dynamic_entries", "archived_entries", "other_characters")},
+    }
+
+
 async def update_character_card(
-    card_id: str, data: dict, *, expected: Mapping[str, Any] | None = None
+    card_id: str,
+    data: dict,
+    *,
+    expected: Mapping[str, Any] | None = None,
+    replace_world: bool = False,
+    embedded_world: Mapping[str, Any] | None = None,
+    import_preview: Mapping[str, Any] | None = None,
 ) -> CharacterCardRow | None:
     """Update the card's allowlisted fields; ``None`` when there is no such card.
 
     With *expected*, the fields it names are compared and the update written in one transaction, and
     :class:`~backend.database.connection.StaleWrite` is raised if any changed since the caller read them.
+    With *replace_world*, require the reviewed *import_preview*. Check its link and replacement World state in the same
+    write transaction. A preview with no replacement preserves the World, even if its name now matches the uploaded book.
     """
     async with get_db() as db:
+        if replace_world and expected is None:
+            await db.execute("BEGIN IMMEDIATE")
         if expected is not None and not await check_expected(db, "character_cards", card_id, expected):
             return None
+        if replace_world:
+            if import_preview is None:
+                raise ValueError("Character import requires a preview")
+            rows = list(
+                await db.execute_fetchall(
+                    "SELECT c.world_id, w.id, w.name, w.content_revision, w.dynamic_enabled "
+                    "FROM character_cards c LEFT JOIN worlds w ON w.id = c.world_id WHERE c.id = ?",
+                    (card_id,),
+                )
+            )
+            if not rows:
+                return None
+            data = dict(data)
+            world_id = rows[0]["world_id"]
+            if world_id != import_preview["world_id"]:
+                raise StaleWrite(["world_id"])
+            replacement = import_preview["replacement"]
+            if replacement is not None:
+                if (
+                    any(rows[0][key] != replacement[key] for key in ("id", "name", "content_revision", "dynamic_enabled"))
+                    or not embedded_world
+                    or embedded_world.get("name") != replacement["name"]
+                ):
+                    raise StaleWrite(["world"])
+                now = datetime.now(UTC).isoformat()
+                await db.execute(
+                    "UPDATE worlds SET dynamic_enabled = ?, updated_at = ? WHERE id = ?",
+                    (bool(embedded_world.get("dynamic_enabled")), now, world_id),
+                )
+                await db.execute("DELETE FROM lorebook_entries WHERE world_id = ?", (world_id,))
+                for entry in embedded_world.get("entries") or []:
+                    await insert_entry(db, world_id, entry, now)
+                await bump_revision(db, world_id)
+            data["world_id"] = world_id
         allowed = [
             "name",
             "description",
@@ -451,6 +519,7 @@ async def update_character_card(
             "post_history_instructions",
             "creator",
             "character_version",
+            "source_format",
             "world_id",
             "persona_lock_id",
         ]
@@ -493,7 +562,7 @@ async def update_character_card(
                 vals,
             )
             await db.commit()
-        return await get_character_card(card_id)
+    return await get_character_card(card_id)
 
 
 # The stored profile's fields, in render order. One tuple so the writer below and every reader agree on the key set: a field
