@@ -553,7 +553,7 @@ function renderLorebookDrawer() {
         <div class="lb-entry-list-footer">
           <button class="btn btn-sm btn-block" data-wf-action="lorebook:addEntry">+ New Entry</button>
           <div style="display:flex;gap:4px;margin-top:4px">
-            <button class="btn btn-sm lb-export-btn" style="flex:1;justify-content:center" title="Export your authored entries as JSON">⬇ Export JSON</button>
+            <button class="btn btn-sm lb-export-btn" style="flex:1;justify-content:center" title="Export your authored entries as JSON">⬇ Export</button>
             <button class="btn btn-sm" style="flex:1;justify-content:center;color:var(--red)" data-wf-action="lorebook:deleteWorld" data-world-id="${_focusWorldId}">Delete Lorebook</button>
           </div>
         </div>

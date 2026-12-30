@@ -8,6 +8,21 @@ import pytest
 from PIL import Image
 
 
+async def _upload_character_import(client, card_id, payload):
+    return await client.post_json(
+        f"/api/characters/{card_id}/import",
+        files={
+            "file": ("replacement.json", json.dumps({"spec": "chara_card_v2", "data": payload}).encode(), "application/json")
+        },
+    )
+
+
+async def _save_character_import(client, card_id, payload):
+    uploaded = payload if "import_preview" in payload else await _upload_character_import(client, card_id, payload)
+    preview = uploaded["import_preview"]
+    return await client.put_json(f"/api/characters/{card_id}/import", json={**payload, "preview": preview["expected"]})
+
+
 @pytest.mark.parametrize("version", [1, 2, 3])
 async def test_import_json_character_card(client, db, version):
     data = {"name": "Líra", "description": "A wandering bard.", "first_mes": "Hello!"}
@@ -28,6 +43,7 @@ async def test_import_json_character_card(client, db, version):
     assert parsed["first_mes"] == data["first_mes"]
     assert parsed["source_format"] == f"tavern_v{version}"
     assert not parsed.get("avatar_b64")
+    assert "import_preview" not in parsed
     assert (await client.post_json("/api/characters/import", files=upload))["id"] == parsed["id"]
     assert await db.one("SELECT id FROM character_cards WHERE id = ?", (parsed["id"],)) is None
     if version > 1:
@@ -62,11 +78,12 @@ async def test_json_update_preserves_avatar_and_identity_until_save(client, db, 
         data["character_book"] = {"name": "Shared lore", "entries": [{"name": "New", "content": "New lore"}]}
     payload = data if version == 1 else {"spec": f"chara_card_v{version}", "spec_version": f"{version}.0", "data": data}
     parsed = await client.post_json(
-        "/api/characters/import", files={"file": ("replacement.JSON", json.dumps(payload).encode(), "application/json")}
+        f"/api/characters/{card_id}/import",
+        files={"file": ("replacement.JSON", json.dumps(payload).encode(), "application/json")},
     )
     assert (await client.get_json(f"/api/characters/{card_id}"))["name"] == "Original"
     assert (await client.get_json(f"/api/worlds/{world_id}/entries"))[0]["name"] == "Old"
-    updated = await client.put_json(f"/api/characters/{card_id}/import", json=parsed)
+    updated = await _save_character_import(client, card_id, parsed)
     assert (updated["id"], updated["world_id"]) == (card_id, world_id)
     assert (updated["name"], updated["description"], updated["personality"]) == ("Replacement", "New description", "")
     assert (await client.get_checked(f"/api/characters/{card_id}/avatar")).content == base64.b64decode(_PNG_1x1_B64)
@@ -133,10 +150,11 @@ async def test_character_updates_sync_to_linked_conversations(client, db, update
     custom = await client.create("/api/conversations", json={"character_card_id": card_id, "title": "Custom Title"})
     assert (await db.one("SELECT title FROM conversations WHERE id = ?", (cid,)))["title"] == "Chat I"
 
-    await client.put_checked(
-        f"/api/characters/{card_id}{update_suffix}",
-        json={"name": "New Name", "scenario": "Updated scenario", "post_history_instructions": "New instructions"},
-    )
+    payload = {"name": "New Name", "scenario": "Updated scenario", "post_history_instructions": "New instructions"}
+    if update_suffix:
+        await _save_character_import(client, card_id, payload)
+    else:
+        await client.put_checked(f"/api/characters/{card_id}", json=payload)
 
     row = await db.one(
         "SELECT title, character_name, character_scenario, post_history_instructions FROM conversations WHERE id = ?", (cid,)
@@ -582,8 +600,8 @@ async def test_png_update_replaces_character_and_shared_lorebook_in_place(client
             },
         },
     )
-    parsed = await client.post_json("/api/characters/import", files={"file": ("replacement.png", png, "image/png")})
-    updated = await client.put_json(f"/api/characters/{card_id}/import", json=parsed)
+    parsed = await client.post_json(f"/api/characters/{card_id}/import", files={"file": ("replacement.png", png, "image/png")})
+    updated = await _save_character_import(client, card_id, parsed)
     assert (updated["id"], updated["world_id"]) == (card_id, world_id)
     assert (updated["name"], updated["description"], updated["personality"]) == ("Replacement", "New description", "")
     assert (updated["creator"], updated["character_version"], updated["tags"]) == ("New author", "2.0", ["new"])
@@ -612,9 +630,7 @@ async def test_character_replacement_preserves_unmatched_lorebook(client, db, bo
     world_before = dict(await db.one("SELECT * FROM worlds WHERE id = ?", (world_id,)))
     # A same-named World elsewhere must never become an update target.
     unrelated = await client.create("/api/worlds", json={"name": (book or {}).get("name") or "Unrelated"})
-    updated = await client.put_json(
-        f"/api/characters/{original['id']}/import", json={"name": "Replacement", "character_book": book}
-    )
+    updated = await _save_character_import(client, original["id"], {"name": "Replacement", "character_book": book})
     assert (updated["name"], updated["world_id"]) == ("Replacement", world_id)
     assert await client.get_json(f"/api/worlds/{world_id}/entries") == before
     assert dict(await db.one("SELECT * FROM worlds WHERE id = ?", (world_id,))) == world_before
@@ -624,13 +640,21 @@ async def test_character_replacement_preserves_unmatched_lorebook(client, db, bo
 async def test_character_replacement_preserves_missing_link(client):
     card_id = await client.create("/api/characters", json={"name": "Original"})
     worlds_before = await client.get_json("/api/worlds")
-    updated = await client.put_json(
-        f"/api/characters/{card_id}/import",
-        json={"name": "Replacement", "character_book": {"name": "Empty lore", "entries": []}},
+    updated = await _save_character_import(
+        client, card_id, {"name": "Replacement", "character_book": {"name": "Empty lore", "entries": []}}
     )
     assert updated["world_id"] is None
     assert await client.get_json("/api/worlds") == worlds_before
-    await client.put_checked("/api/characters/missing/import", json={"name": "Missing"}, expected_status=404)
+    await client.put_checked(
+        "/api/characters/missing/import",
+        json={"name": "Missing", "preview": {"world_id": None, "replacement": None}},
+        expected_status=404,
+    )
+    await client.post_checked(
+        "/api/characters/missing/import",
+        files={"file": ("card.json", b'{"name":"Replacement"}', "application/json")},
+        expected_status=404,
+    )
 
 
 async def test_character_replacement_clears_exactly_matched_empty_lorebook(client):
@@ -638,9 +662,8 @@ async def test_character_replacement_clears_exactly_matched_empty_lorebook(clien
         "/api/characters",
         json={"name": "Original", "character_book": {"name": "Old lore", "entries": [{"name": "Old"}]}},
     )
-    updated = await client.put_json(
-        f"/api/characters/{original['id']}/import",
-        json={"name": "Replacement", "character_book": {"name": "Old lore", "entries": []}},
+    updated = await _save_character_import(
+        client, original["id"], {"name": "Replacement", "character_book": {"name": "Old lore", "entries": []}}
     )
     assert updated["world_id"] == original["world_id"]
     assert await client.get_json(f"/api/worlds/{original['world_id']}/entries") == []
@@ -659,14 +682,73 @@ async def test_character_replacement_rolls_back_lorebook_on_failure(client, db, 
 
     monkeypatch.setattr(character_cards, "insert_entry", fail_insert)
     with pytest.raises(RuntimeError, match="simulated insert failure"):
-        await client.put_json(
-            f"/api/characters/{original['id']}/import",
-            json={"name": "Replacement", "character_book": {"name": "Old lore", "entries": [{"name": "New"}]}},
+        await _save_character_import(
+            client,
+            original["id"],
+            {"name": "Replacement", "character_book": {"name": "Old lore", "entries": [{"name": "New"}]}},
         )
     assert (await client.get_json(f"/api/characters/{original['id']}"))["name"] == "Original"
     assert (await db.one("SELECT name FROM worlds WHERE id = ?", (original["world_id"],)))[0] == "Old lore"
     entries = await client.get_json(f"/api/worlds/{original['world_id']}/entries")
     assert [entry["name"] for entry in entries] == ["Old"]
+
+
+@pytest.mark.parametrize("change", ["relink", "unlink", "add", "edit", "delete", "rename", "dynamic", "delete-world"])
+async def test_character_import_rejects_stale_preview_atomically(client, db, change):
+    original = await client.post_json(
+        "/api/characters",
+        json={"name": "Original", "character_book": {"name": "Shared", "entries": [{"name": "Old", "content": "Keep"}]}},
+    )
+    card_id, world_id = original["id"], original["world_id"]
+    payload = {"name": "Replacement", "character_book": {"name": "Shared", "entries": [{"name": "New"}]}}
+    preview = (await _upload_character_import(client, card_id, payload))["import_preview"]
+    assert preview["expected"]["replacement"]["id"] == world_id
+    entry = (await client.get_json(f"/api/worlds/{world_id}/entries"))[0]
+    if change == "relink":
+        other = await client.create("/api/worlds", json={"name": "Shared"})
+        await client.put_checked(f"/api/characters/{card_id}", json={"world_id": other})
+        await client.post_checked(f"/api/worlds/{other}/entries", json={"name": "Added after preview"})
+    elif change == "unlink":
+        await client.put_checked(f"/api/characters/{card_id}", json={"world_id": None})
+    elif change == "add":
+        await client.post_checked(f"/api/worlds/{world_id}/entries", json={"name": "Added after preview"})
+    elif change == "edit":
+        await client.put_checked(f"/api/worlds/{world_id}/entries/{entry['id']}", json={"content": "Changed after preview"})
+    elif change == "delete":
+        await client.delete_checked(f"/api/worlds/{world_id}/entries/{entry['id']}")
+    elif change == "delete-world":
+        await client.delete_checked(f"/api/worlds/{world_id}")
+    else:
+        await client.put_checked(
+            f"/api/worlds/{world_id}", json={"name": "Renamed"} if change == "rename" else {"dynamic_enabled": True}
+        )
+    # Preserve exactly the state immediately before Save, including all concurrent edits.
+    before = {
+        table: [dict(row) for row in await db.all(f"SELECT * FROM {table}")]
+        for table in ("character_cards", "worlds", "lorebook_entries")
+    }
+    await client.put_checked(
+        f"/api/characters/{card_id}/import", json={**payload, "preview": preview["expected"]}, expected_status=409
+    )
+    for table, rows in before.items():
+        assert [dict(row) for row in await db.all(f"SELECT * FROM {table}")] == rows
+    # A fresh review permits the update again.
+    assert (await _save_character_import(client, card_id, payload))["name"] == "Replacement"
+
+
+async def test_character_import_requires_preview_and_preserves_no_replacement_decision(client):
+    original = await client.post_json(
+        "/api/characters",
+        json={"name": "Original", "character_book": {"name": "Different", "entries": [{"name": "Keep"}]}},
+    )
+    card_id, world_id = original["id"], original["world_id"]
+    payload = {"name": "Replacement", "character_book": {"name": "Shared", "entries": []}}
+    await client.put_checked(f"/api/characters/{card_id}/import", json=payload, expected_status=422)
+    preview = (await _upload_character_import(client, card_id, payload))["import_preview"]
+    assert preview["expected"] == {"world_id": world_id, "replacement": None}
+    await client.put_checked(f"/api/worlds/{world_id}", json={"name": "Shared"})
+    await client.put_checked(f"/api/characters/{card_id}/import", json={**payload, "preview": preview["expected"]})
+    assert [entry["name"] for entry in await client.get_json(f"/api/worlds/{world_id}/entries")] == ["Keep"]
 
 
 async def test_expression_upload_uses_expression_limit(client, db, monkeypatch):

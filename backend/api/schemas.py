@@ -712,6 +712,22 @@ class CharacterCardCreate(BaseModel):
     extensions: dict | None = None
 
 
+class CharacterImportWorld(BaseModel):
+    id: str
+    name: str
+    content_revision: int = Field(ge=0)
+    dynamic_enabled: bool
+
+
+class CharacterImportPreview(BaseModel):
+    world_id: str | None
+    replacement: CharacterImportWorld | None
+
+
+class CharacterCardImport(CharacterCardCreate):
+    preview: CharacterImportPreview
+
+
 class AvatarFocusUpdate(BaseModel):
     """A thumbnail crop as ``[left, top, right, bottom]`` in fractions of the avatar."""
 

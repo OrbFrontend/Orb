@@ -16,6 +16,7 @@ from fastapi.responses import Response
 from ...core import scrub_log
 from ...database import (
     AVATAR_FOCUS_MANUAL,
+    StaleWrite,
     apply_detected_avatar_focus,
     clear_avatar_focus,
     create_character_card,
@@ -26,6 +27,7 @@ from ...database import (
     get_character_avatar,
     get_character_card,
     get_character_expression,
+    get_character_import_preview,
     get_character_usage,
     get_lorebook_entries,
     get_settings,
@@ -64,6 +66,7 @@ from ..schemas import (
     AvatarFocusUpdate,
     CardSourceLoginRequest,
     CharacterCardCreate,
+    CharacterCardImport,
     CharacterCardUpdate,
     ImportUrlRequest,
     PublicProfilePayload,
@@ -128,14 +131,8 @@ async def api_create_character(data: CharacterCardCreate):
     return created
 
 
-@router.post("/api/characters/import")
-async def api_import_character(
-    file: Annotated[UploadFile, File(...)], source_id: Annotated[str | None, Form(max_length=300)] = None
-):
-    """Parse a V1–V3 character card from a PNG or JSON upload for review.
-
-    *source_id* names the card on the site a browser fetched it from, for a site that builds its PNG on each download.
-    """
+async def _parse_character_upload(file: UploadFile, source_id: str | None = None) -> dict:
+    """Validate and parse the shared PNG/JSON upload format without persistence."""
     if not file.filename or not file.filename.lower().endswith((".png", ".json")):
         raise HTTPException(status_code=400, detail="Only .png and .json character card files are supported")
 
@@ -150,6 +147,17 @@ async def api_import_character(
     except Exception as e:
         logger.exception("Failed to parse tavern card")
         raise HTTPException(status_code=400, detail=f"Failed to parse character card: {e}") from e
+
+
+@router.post("/api/characters/import")
+async def api_import_character(
+    file: Annotated[UploadFile, File(...)], source_id: Annotated[str | None, Form(max_length=300)] = None
+):
+    """Parse a V1–V3 character card from a PNG or JSON upload for a new import.
+
+    *source_id* names the card on the site a browser fetched it from, for a site that builds its PNG on each download.
+    """
+    return await _parse_character_upload(file, source_id)
 
 
 async def _source_token(source: str) -> str | None:
@@ -265,13 +273,24 @@ async def api_update_character(card_id: str, data: CharacterCardUpdate):
     return result
 
 
+@router.post("/api/characters/{card_id}/import")
+async def api_upload_character_replacement(card_id: str, file: Annotated[UploadFile, File(...)]):
+    """Parse a replacement and capture its linked World snapshot and warning counts, without writing anything."""
+    card = await _parse_character_upload(file)
+    preview = await get_character_import_preview(card_id, (card.get("character_book") or {}).get("name"))
+    if preview is None:
+        raise HTTPException(status_code=404, detail="Character card not found")
+    card["import_preview"] = preview
+    return card
+
+
 @router.put("/api/characters/{card_id}/import")
-async def api_replace_character(card_id: str, data: CharacterCardCreate):
-    """Save a reviewed import; update the linked World only on an exact embedded-name match, atomically."""
+async def api_replace_character(card_id: str, data: CharacterCardImport):
+    """Save only against the linked World and replacement state reviewed in the preview."""
     old_card = await get_character_card(card_id)
     if not old_card:
         raise HTTPException(status_code=404, detail="Character card not found")
-    card_data = data.model_dump(exclude={"id", "world_id", "character_book"})
+    card_data = data.model_dump(exclude={"id", "world_id", "character_book", "preview"})
     # JSON cards have no avatar; keep the existing image unless the upload supplies a replacement.
     if data.avatar_b64 is None:
         card_data.pop("avatar_b64")
@@ -291,7 +310,15 @@ async def api_replace_character(card_id: str, data: CharacterCardCreate):
             "dynamic_enabled": bool(orb.get("dynamic_enabled")),
             "entries": [normalise_lorebook_entry(item) for item in entries if isinstance(item, dict)],
         }
-    result = await update_character_card(card_id, card_data, replace_world=True, embedded_world=embedded_world)
+    try:
+        result = await update_character_card(
+            card_id, card_data, replace_world=True, embedded_world=embedded_world, import_preview=data.preview.model_dump()
+        )
+    except StaleWrite as e:
+        raise HTTPException(
+            status_code=409,
+            detail="The linked lorebook changed since preview. Your draft has been kept. Choose Update again to review the current lorebook before saving.",
+        ) from e
     if not result:
         raise HTTPException(status_code=404, detail="Character card not found")
     await sync_conversations_for_card(card_id, result, old_name=old_card.get("name"))

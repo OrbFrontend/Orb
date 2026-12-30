@@ -27,7 +27,6 @@ import {
   $,
   avatarCell,
   avatarUrl,
-  boolFlag,
   bumpAvatar,
   downloadBlob,
   esc,
@@ -47,6 +46,7 @@ let _pendingTags = null;
 let _pendingCharacterBook = null;
 let _pendingExtensions = null;
 let _pendingReplacement = null;
+let _pendingImportPreview = null;
 let _readCardScripts = null;
 // What the open editor last saved or loaded, so closing it asks before dropping edits.
 let _charEditBaseline = null;
@@ -73,9 +73,8 @@ async function handleUpdateFile(inp) {
   if (!file) return;
   const id = inp.dataset.charId;
   try {
-    const card = await api.upload("/characters/import", file);
-    const [current, worlds] = await Promise.all([api.get(`/characters/${id}`), api.get("/worlds")]);
-    const lorebookNotice = await importLorebookNotice(current, card, worlds);
+    const { import_preview: preview, ...card } = await api.upload(`/characters/${id}/import`, file);
+    const lorebookNotice = importLorebookNotice(preview);
     const message =
       (card.avatar_b64
         ? "Replace this character's fields and avatar with this file?"
@@ -83,30 +82,26 @@ async function handleUpdateFile(inp) {
       " Current unsaved edits will be replaced." +
       (lorebookNotice ? `\n\n${lorebookNotice}` : "");
     if (!window.confirm(message)) return;
-    await showCharEditModal(id, card);
+    await showCharEditModal(id, card, preview);
     toast("Character card loaded — review the character, then Save to apply the changes.");
   } catch (e) {
     toast(`Update failed: ${e.message}`, true);
   }
 }
 
-async function importLorebookNotice(character, replacement, worlds) {
-  const name = replacement.character_book?.name;
-  const world = worlds.find((world) => world.id === character.world_id);
-  if (!name || !world || world.name !== name) return "";
-  const [characters, entries] = await Promise.all([
-    api.get("/characters"),
-    api.get(`/worlds/${world.id}/entries?view=all`),
-  ]);
-  const others = characters.filter((card) => card.id !== character.id && card.world_id === world.id).length;
-  const dynamicEntries = entries.filter((entry) => entry.entry_layer === "dynamic");
-  const archivedCount = dynamicEntries.filter((entry) => boolFlag(entry.archived)).length;
+function importLorebookNotice(preview) {
+  const world = preview.expected.replacement;
+  if (!world) return "";
+  const name = world.name;
+  const others = preview.other_characters;
+  const dynamicCount = preview.dynamic_entries;
+  const archivedCount = preview.archived_entries;
   const notice = [
-    `On Save, the contents${dynamicEntries.length ? " and Dynamic World setting" : ""} of lorebook “${name}” will be replaced by the uploaded card's lorebook.`,
+    `On Save, the contents${dynamicCount ? " and Dynamic World setting" : ""} of lorebook “${name}” will be replaced by the uploaded card's lorebook.`,
   ];
-  if (dynamicEntries.length) {
+  if (dynamicCount) {
     notice.push(
-      `This will remove ${plural(dynamicEntries.length, "existing dynamic entry", "existing dynamic entries")}` +
+      `This will remove ${plural(dynamicCount, "existing dynamic entry", "existing dynamic entries")}` +
         (archivedCount ? `, including ${plural(archivedCount, "archived entry", "archived entries")}.` : "."),
     );
   }
@@ -480,12 +475,13 @@ function _charTagsHtml(tags) {
   return (tags || []).map((t) => `<span class="char-tag">${esc(t)}</span>`).join("");
 }
 
-export async function showCharEditModal(idOrData, replacement = null) {
+export async function showCharEditModal(idOrData, replacement = null, preview = null) {
   _pendingAvatar = null;
   _pendingReplacement = replacement;
+  _pendingImportPreview = preview;
   const isNew = typeof idOrData === "object";
   let c = isNew ? idOrData : await api.get(`/characters/${idOrData}`);
-  if (replacement) c = { ...replacement, id: c.id, world_id: c.world_id, has_avatar: c.has_avatar };
+  if (replacement) c = { ...replacement, id: c.id, world_id: preview.expected.world_id, has_avatar: c.has_avatar };
   _pendingImportId = isNew ? c.id || null : null;
   _pendingImportSourceFormat = isNew ? c.source_format || null : null;
 
@@ -508,7 +504,7 @@ export async function showCharEditModal(idOrData, replacement = null) {
   } catch (e) {
     console.error("Failed to load worlds:", e);
   }
-  const lorebookNotice = replacement ? await importLorebookNotice(c, replacement, worlds) : "";
+  const lorebookNotice = replacement ? importLorebookNotice(preview) : "";
 
   showModal(
     `
@@ -531,8 +527,8 @@ export async function showCharEditModal(idOrData, replacement = null) {
     <div class="modal-actions">
       ${!isNew ? `<button class="btn btn-danger" data-wf-action="library:delete" data-char-id="${escAttr(c.id)}">Delete</button>` : ""}
       ${!isNew ? `<span id="ce-save-status" class="modal-action-status" role="status" aria-live="polite"></span>` : ""}
-      ${!isNew ? `<button class="btn" data-wf-action="library:export" data-char-id="${escAttr(c.id)}">Export PNG</button>` : ""}
-      ${!isNew ? `<button class="btn" data-wf-action="library:updateFromFile">Update from PNG / JSON</button><input type="file" id="ce-update-file" accept=".png,.json,image/png,application/json" hidden data-wf-action="library:updateFile" data-wf-on="change" data-char-id="${escAttr(c.id)}">` : ""}
+      ${!isNew ? `<button class="btn" data-wf-action="library:export" data-char-id="${escAttr(c.id)}">Export</button>` : ""}
+      ${!isNew ? `<button class="btn" data-wf-action="library:updateFromFile">Update</button><input type="file" id="ce-update-file" accept=".png,.json,image/png,application/json" hidden data-wf-action="library:updateFile" data-wf-on="change" data-char-id="${escAttr(c.id)}">` : ""}
       <button class="btn" id="ce-cancel-btn" data-wf-action="modal:close">Cancel</button>
       ${
         isNew
@@ -622,10 +618,15 @@ async function saveCharEdit(id, exportAfter = false) {
   const avatarChanged = !!_pendingAvatar;
   try {
     const updated = _pendingReplacement
-      ? await api.put(`/characters/${id}/import`, { ..._pendingReplacement, ...d })
+      ? await api.put(`/characters/${id}/import`, {
+          ..._pendingReplacement,
+          ...d,
+          preview: _pendingImportPreview.expected,
+        })
       : await api.put(`/characters/${id}`, d);
     const replaced = !!_pendingReplacement;
     _pendingReplacement = null;
+    _pendingImportPreview = null;
     _pendingAvatar = null;
     if (S.activeCharId === id) stashSceneCards(updated);
     else if ((S.groupCast?.members || []).some((member) => member.character_card_id === id)) {
