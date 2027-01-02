@@ -10,7 +10,7 @@ from pydantic import Field
 from ....core.settings import Settings
 from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet, encode_result
 from .reads import MAX_MESSAGES, text_page
-from .search import DESCRIPTION, SearchArgs, found_in, found_summary, hit_rows, search_branches
+from .search import DESCRIPTION, FoundIn, SearchArgs, found_in, found_summary, hit_rows, search_branches
 from .targets import ChatScope, clip
 from .web import FoundPage, build_web_tools
 
@@ -32,9 +32,9 @@ class _ReadArgs(ToolArguments):
     text_offset: int = Field(default=0, ge=0, description="To read on in one whole message: the last page's next_offset.")
 
 
-def _source(row: Mapping[str, Any], number: int, title: str, home: str) -> dict[str, Any]:
+def _source(row: Mapping[str, Any], number: int, chat: FoundIn, home: str) -> dict[str, Any]:
     cid = row["conversation_id"]
-    where = {} if cid == home else {"chat": title, "date": row["created_at"][:10]}
+    where = {} if cid == home else {"chat": chat.title, "with": chat.character, "date": row["created_at"][:10]}
     return {"kind": "message", "conversation_id": cid, "message_id": row["id"], "number": number, **where}
 
 
@@ -45,13 +45,14 @@ async def search_scope(scope: ChatScope, query: str, known: str, sources: Source
     """
     asked = scope.ends.get(scope.home)
     hits = await search_branches(
-        scope.ends, query, leave_out=lambda row: row["id"] == asked or (row["content"] or "").strip() in known
+        scope.ends, query, leave_out=lambda row: row["id"] == asked or (row["content"] or "").strip() in known, home=scope.home
     )
     rows = await hit_rows(hits, home=scope.home)
     shown = {row["id"]: row for row in rows}
     for hit in hits:
         if row := shown.get(hit.message["id"]):
-            sources[row["id"]] = _source(hit.message, hit.number, row["chat"], scope.home)
+            chat = FoundIn(row["chat"], {}, row.get("with", ""))
+            sources[row["id"]] = _source(hit.message, hit.number, chat, scope.home)
     return rows
 
 
@@ -59,7 +60,7 @@ def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[Ass
     """Search and read over *scope*. *known* is what the request already shows, and *sources* collects what the tools return."""
     tools = ToolSet()
     wide = len(scope.ends) > 1
-    where = "this chat and the other chats with this character" if wide else "this chat"
+    where = "this chat and the other chats with its characters, each named under `with`" if wide else "this chat"
 
     @tools.add("read", SearchArgs, DESCRIPTION.format(where=where))
     async def search_messages(args: SearchArgs) -> ToolOutput:
@@ -89,18 +90,26 @@ def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[Ass
             raise ToolFailure("No message comes before that one.")
         cid = path[center]["conversation_id"]
         chat = await found_in(cid)
-        elsewhere = {"chat": clip(chat.title, _TITLE_CHARS), "date": path[center]["created_at"][:10]}
+        elsewhere = {
+            "chat": clip(chat.title, _TITLE_CHARS),
+            "with": clip(chat.character, _TITLE_CHARS),
+            "date": path[center]["created_at"][:10],
+        }
         head = {"chat": "this chat"} if cid == scope.home else elsewhere
+        # The messages a checkpoint shares with its source are this chat's own history, in whichever of the two they are read.
+        shared = {} if cid == scope.home else {row["content"]: (i, row) for i, row in enumerate(await scope.path(scope.home))}
 
         def row_of(index: int, content: str) -> dict[str, Any]:
             message = path[index]
             speaker = chat.speaker(message)
             named_by = {"speaker": clip(speaker, _TITLE_CHARS)} if speaker else {}
-            return {"id": message["id"], "number": index + 1, "role": message["role"], **named_by, "content": content}
+            own = {"in_this_chat": shared[message["content"]][0] + 1} if message["content"] in shared else {}
+            return {"id": message["id"], "number": index + 1, "role": message["role"], **named_by, **own, "content": content}
 
         def read(indexes: Sequence[int], data: Mapping[str, Any], summary: str) -> ToolOutput:
             for index in indexes:
-                sources[path[index]["id"]] = _source(path[index], index + 1, chat.title, scope.home)
+                at, row = shared.get(path[index]["content"], (index, path[index]))
+                sources[path[index]["id"]] = _source(row, at + 1, chat, scope.home)
             return ToolOutput(data, summary, {"conversation_id": cid, "message_ids": [path[index]["id"] for index in indexes]})
 
         if named and args.count == 1:

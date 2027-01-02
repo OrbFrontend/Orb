@@ -155,7 +155,7 @@ def _index_of(dataset: tuple[str, str]) -> _Index:
     return _index[1]
 
 
-def _search(index: _Index, messages: Sequence[KeptMessageRow], query: str, leave_out: LeaveOut) -> list[Hit]:
+def _search(index: _Index, messages: Sequence[KeptMessageRow], query: str, leave_out: LeaveOut, home: str) -> list[Hit]:
     terms = _terms(query)
     if not terms:
         return []
@@ -166,10 +166,13 @@ def _search(index: _Index, messages: Sequence[KeptMessageRow], query: str, leave
             first[row["conversation_id"]] = row
     openings = Counter(row["content"] for row in first.values() if row["role"] == "assistant")
     shared = {text for text, count in openings.items() if count > 1}
+    # A checkpoint holds its source's messages: what the home chat holds too happened there, whichever copy ranks first.
+    own = {row["content"]: row for row in messages if row["conversation_id"] == home}
     hits: list[Hit] = []
     seen: set[str] = set()
-    for row in index.ranked(messages, list(terms)):
-        text = row["content"]
+    for ranked in index.ranked(messages, list(terms)):
+        text = ranked["content"]
+        row = own.get(text, ranked)
         if text in seen or text in shared or leave_out(row):
             continue
         seen.add(text)
@@ -180,13 +183,16 @@ def _search(index: _Index, messages: Sequence[KeptMessageRow], query: str, leave
     return hits
 
 
-async def search_branches(ends: Mapping[str, int], query: str, *, leave_out: LeaveOut = lambda _: False) -> list[Hit]:
-    """The messages on the branches that end at *ends* that best match *query*'s words, without those to *leave_out*."""
+async def search_branches(
+    ends: Mapping[str, int], query: str, *, leave_out: LeaveOut = lambda _: False, home: str = ""
+) -> list[Hit]:
+    """The messages on the branches that end at *ends* that best match *query*'s words, without those to *leave_out*. A text that
+    several chats hold is listed once: as the chat *home*'s own where it is one of them."""
     messages = await get_branch_messages(ends)
     dataset = (current_db_path(), await get_dataset_epoch())
     try:
         # Off the event loop: a first search across a large library indexes all of it.
-        return await asyncio.to_thread(lambda: _search(_index_of(dataset), messages, query, leave_out))
+        return await asyncio.to_thread(lambda: _search(_index_of(dataset), messages, query, leave_out, home))
     except sqlite3.OperationalError as exc:
         if "fts5" in str(exc):
             raise ToolFailure(
@@ -201,12 +207,13 @@ class FoundIn:
 
     title: str
     names: Mapping[str, str]
+    # Who the chat is with: its character, or a group's whole cast.
     character: str
 
     def speaker(self, message: Mapping[str, Any]) -> str:
         if message["role"] == "user":
             return message["persona_name"] or ""
-        return self.names.get(message["speaker_member_id"] or "") or self.character
+        return self.names.get(message["speaker_member_id"] or "", "") if self.names else self.character
 
 
 async def found_in(conversation_id: str) -> FoundIn:
@@ -215,7 +222,7 @@ async def found_in(conversation_id: str) -> FoundIn:
         return FoundIn("", {}, "")
     group = conv.get("kind") == "group"
     names = await get_speaker_names(conversation_id) if group else {}
-    return FoundIn(conv["title"], names, "" if group else conv["character_name"])
+    return FoundIn(conv["title"], names, ", ".join(names.values()) if group else conv["character_name"])
 
 
 async def hit_rows(hits: Sequence[Hit], *, home: str = "") -> list[dict[str, Any]]:
@@ -225,7 +232,11 @@ async def hit_rows(hits: Sequence[Hit], *, home: str = "") -> list[dict[str, Any
     for hit in hits:
         message, cid = hit.message, hit.message["conversation_id"]
         speaker = chats[cid].speaker(message)
-        where = {"chat": clip(chats[cid].title, _TITLE_CHARS), **({} if home else {"conversation_id": cid})}
+        where = {
+            "chat": clip(chats[cid].title, _TITLE_CHARS),
+            "with": clip(chats[cid].character, _TITLE_CHARS),
+            **({} if home else {"conversation_id": cid}),
+        }
         rows.append(
             {
                 "id": message["id"],

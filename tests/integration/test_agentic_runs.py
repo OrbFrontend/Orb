@@ -105,6 +105,31 @@ async def test_a_preset_reaches_only_its_chats_their_kept_branches_and_what_come
         await _call(later, "read_messages", message_id=mixed[0])
 
 
+async def test_a_checkpoint_keeps_its_shared_history_as_its_own_and_other_chats_name_their_character(client):
+    mira, ivo = [await client.create("/api/characters", json={"name": name}) for name in ("Mira", "Ivo")]
+    source, there = await _chat(client, mira, "Hide the brass key.", "Done.", "Good.")
+    copy = (await client.post_json(f"/api/conversations/{source}/checkpoint", json={}))["id"]
+    later, _ = await dbmod.add_message(source, "assistant", "The brass key rusts.", 3, parent_id=there[2], advance_leaf=True)
+    there.append(later)
+    _, ivos = await _chat(client, ivo, "A brass key for Ivo.", "Mine.")
+    here = [message["id"] for message in await dbmod.get_messages(copy)]
+    scope = await chat_scope(_fragment(toolset="character_chats"), copy, here[-1], [mira, ivo], None)
+    assert scope is not None
+    sources: dict = {}
+    tools = build_chat_tools(scope, "", sources)
+    rows = {row["id"]: row for row in (await _call(tools, "search_messages", query="brass key"))["results"]}
+    assert {mid: (row["chat"] == "this chat", row.get("with")) for mid, row in rows.items()} == {
+        here[0]: (True, None),
+        there[3]: (False, "Mira"),
+        ivos[0]: (False, "Ivo"),
+    }
+    # Read in the source chat, what both hold is still credited to this one.
+    around = (await _call(tools, "read_messages", message_id=there[3]))["messages"]
+    assert [row.get("in_this_chat") for row in around] == [1, 2, 3, None]
+    assert sources[there[0]] == {"kind": "message", "conversation_id": copy, "message_id": here[0], "number": 1}
+    assert sources[there[3]]["with"] == "Mira" and sources[ivos[0]]["with"] == "Ivo"
+
+
 async def test_search_reads_the_users_words_as_words_in_any_script_and_lists_shared_text_once(client, db):
     card = await client.create("/api/characters", json={"name": "Mira", "first_mes": "Welcome to the harbour inn."})
     source = await client.create("/api/conversations", json={"character_card_id": card})
@@ -295,8 +320,8 @@ async def test_reads_called_together_run_together_and_each_gets_its_own_result(c
     )
     events = await run()
     assert events[-1]["reason"] == "reply"
-    # Several calls are allowed, except when asking again after a reply that mixed in a change.
-    assert [call["parallel_tool_calls"] for call in sent[:3]] == [True, False, True]
+    # Several calls are asked for until a reply mixes in a change; from then on the request asks for one at a time.
+    assert [call["parallel_tool_calls"] for call in sent] == [True, *[False] * (len(sent) - 1)]
     messages = kept[0].messages
     calls = messages[1]["tool_calls"]
     assert [message["role"] for message in messages[2:6]] == ["tool", "tool", "tool", "user"]

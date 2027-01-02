@@ -534,6 +534,8 @@ async def run_assistant(
     committed: list[str] = []
     made: dict[str, ToolOutput] = {}
     last_call, last_tools, same_calls = "", "", 0
+    # Cleared by a reply that mixed a change into several calls: the rest of the request asks for one call at a time.
+    several_allowed = True
     # Whether the last tool this request ran returned output, so a plain-text reply after it can be taken as the answer.
     tool_succeeded = False
     # Set when the budget drops the oldest requests, until the browser has been told where the conversation now begins.
@@ -646,6 +648,7 @@ async def run_assistant(
 
         *forced* ``None`` is the single-call protocol's step: one call to any tool, or to ``reply``, or several reads at once.
         """
+        nonlocal several_allowed
         problem = note = ""
         # With its tool runs spent an unattended run can only finish, so that is the one call it is asked for.
         ending_now = bool(finish) and executions >= style.tool_limit
@@ -657,8 +660,7 @@ async def run_assistant(
             )
             named = forced or (finish if ending_now else None)
             choice = {"type": "function", "function": {"name": named}} if named else "required"
-            # A reply refused for its several calls is asked again for one.
-            response = await issue(forced or "step", offered, choice, note, several=not named and problem != _SEVERAL)
+            response = await issue(forced or "step", offered, choice, note, several=not named and several_allowed)
             note = ""
             # A reply cut at the budget can decode to arguments that look complete while missing their tail.
             if response.get("finish_reason") == "length":
@@ -700,6 +702,7 @@ async def run_assistant(
                     ending_now = True
                 elif arguments is None and _several_calls(response):
                     problem, note = _SEVERAL, _one_at_a_time(forced)
+                    several_allowed = False
                 else:
                     problem, note = _UNREADABLE, _fault(response, forced, by_name, finish)
             logger.warning("Assistant: %s reply unusable on attempt %d: %s", forced or "step", attempt + 1, problem)
