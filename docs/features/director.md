@@ -57,6 +57,7 @@ Writer. Describe the value you want and include examples when useful.
 | **Recast** | An editing instruction applied to the completed reply. See [Recast Fragments](recast-fragments.md). |
 | **Rewrite** | An instruction the Editor follows to rewrite the whole completed reply. See [Rewrite Fragments](rewrite-fragments.md). |
 | **Decision** | A question the Judge answers at its place in the list: above the Director fragments it settles something the Director plans around, between them it rules on the plan so far, below them it judges the finished plan for the Writer. See [Decision Fragments](decision-fragments.md). |
+| **Agentic** | A task that looks things up before the reply, in this chat, the character's other chats, or the web. See [Agentic Fragments](agentic-fragments.md). |
 
 ## Macros and order
 

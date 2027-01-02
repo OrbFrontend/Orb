@@ -96,6 +96,7 @@ nav:
       - Direction:
           - Scene Direction: features/director.md
           - Decision Fragments: features/decision-fragments.md
+          - Agentic Fragments: features/agentic-fragments.md
           - Lorebooks: features/lorebooks.md
           - Agentic Lorebook: features/agentic-lorebook.md
           - Dynamic Worlds: features/dynamic-worlds.md

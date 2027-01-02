@@ -14,6 +14,10 @@ holds.
 The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 `ai(0).words > 240`.
 
+An [agentic fragment](agentic-fragments.md) takes a condition too. It is checked
+before the reply is written, so it reads your message and earlier replies:
+`user(0)`, `ai(1)` and further back. One that names `ai(0)` is refused.
+
 ## Use cases
 
 **Length and shape**

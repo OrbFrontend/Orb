@@ -42,6 +42,9 @@ Select **Snapshot current**, choose the domains, then what to save of each
 | Phrase bank | Phrase-bank entries and dismissed suggestions |
 | Global lorebooks | Which Worlds are global |
 
+A chat's [lookups](agentic-fragments.md) travel without what they found, which can
+quote another chat. Permissions to run them are never included.
+
 Selecting **Chats** also includes **Characters**, because a conversation needs its
 character. Selecting **Global lorebooks** also includes **Lorebooks**, because a
 mark needs its World.
