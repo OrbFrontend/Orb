@@ -22,6 +22,7 @@ from .drafting import (
     BRACES,
     ReplyCutOff,
     assistant_tool_call,
+    assistant_tool_calls,
     fence_quote,
     forced_draft,
     forced_turn,

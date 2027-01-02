@@ -101,6 +101,24 @@
 /* Wide enough for its "No limit" placeholder beside the spinner, at every width. */
 .ifrag-form .field-row > .field-narrow.ifrag-state-max { flex-basis: 108px; }
 
+/* ── Agentic fragments: their part of the form, and the permission dialog ── */
+.ifrag-desc-title { font-weight: inherit; }
+.agentic-note { margin: 0 0 10px; }
+.agentic-advanced { margin-bottom: 10px; }
+.agentic-advanced > summary, .agentic-permission summary { display: flex; align-items: center; gap: 6px; list-style: none;
+  cursor: pointer; font-size: var(--fs-xs); font-weight: 500; text-transform: uppercase; letter-spacing: .5px;
+  color: var(--text-secondary); -webkit-user-select: none; user-select: none; }
+:is(.agentic-advanced, .agentic-permission details) > summary::-webkit-details-marker { display: none; }
+:is(.agentic-advanced, .agentic-permission details)[open] > summary .reasoning-summary-arrow { transform: rotate(90deg); }
+.agentic-advanced[open] > summary { margin-bottom: 10px; }
+.ifrag-form .agentic-limits > .field-narrow { flex-basis: 136px; }
+.ifrag-label-hint { font-size: var(--fs-xs); color: var(--text-muted); }
+.agentic-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; min-height: 32px; align-items: center; }
+.agentic-checks .modal-checkbox-label { margin: 0; align-self: center; }
+.agentic-permission li + li { margin-top: 6px; }
+.agentic-permission details { margin: 10px 0; }
+.agentic-permission > .field-hint { margin: 10px 0 0; }
+
 /* ── Mobile editor ── */
 @media (max-width: 700px) {
   .ifrag-form .field-row { display: flex; gap: 8px; }
@@ -173,3 +191,10 @@
 .decision-skipped-failed .decision-skipped-name { color: var(--dec-warn); }
 .decision-skipped-sizes { color: var(--dec-warn); margin-top: 2px; }
 .decision-skipped-row > :is(.decision-meta, .decision-skipped-sizes) { flex-basis: 100%; }
+.lookup-sources, .lookup-steps { margin: 6px 0; padding-left: 16px; font-size: var(--fs-xs); line-height: 1.6;
+  color: var(--text-secondary); }
+.lookup-source { padding: 0; font-size: inherit; text-align: left; color: var(--accent); }
+.lookup-source:hover { text-decoration: underline; }
+.lookup-sources a { color: var(--accent); }
+.lookup-step-failed { color: var(--dec-warn); }
+.lookup-again { margin-top: 8px; }

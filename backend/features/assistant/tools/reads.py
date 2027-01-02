@@ -50,6 +50,7 @@ from .fragments import (
 )
 from .host import AssistantHost, HostRefusal
 from .images import listed_images
+from .search import build_search_tool
 from .targets import (
     CHARACTER_FIELDS,
     ID_CHARS,
@@ -554,6 +555,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         label = message_label(path, message["id"])
         return ToolOutput(data, f"Read {label} from character {args.text_offset}.", ids)
 
+    tools.append(build_search_tool())
+
     @tools.add(
         "read",
         _EntriesArgs,
@@ -794,10 +797,11 @@ _STAGE_TYPES = {"director": "string", "state": "state", "editor": "feedback"}
 
 
 def _note_type(row: Mapping[str, Any]) -> str:
-    """The field type whose note covers listed *row*: a decision has its own, as it needs the Judge, not the Director."""
+    """The field type whose note covers listed *row*: a decision and an agentic fragment have their own, as neither needs the
+    Director."""
     if row["kind"] == "mood":
         return "mood"
-    return "decision" if row.get("field_type") == "decision" else _STAGE_TYPES[row["stage"]]
+    return row["field_type"] if row["field_type"] in ("decision", "agentic") else _STAGE_TYPES[row["stage"]]
 
 
 def _fitted(build: Callable[[int], dict[str, Any]]) -> dict[str, Any]:

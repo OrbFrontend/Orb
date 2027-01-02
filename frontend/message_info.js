@@ -12,7 +12,7 @@ function latencyTime(ms) {
     : `${(ms / 1000).toLocaleString(undefined, { maximumFractionDigits: 2 })} s`;
 }
 
-const PHASES = { director: "Director", lorebook: "Lorebook", writer: "Writer", editor: "Editor" };
+const PHASES = { agentic: "Lookups", director: "Director", lorebook: "Lorebook", writer: "Writer", editor: "Editor" };
 const STATUS_LABELS = { failed: "Failed", stopped: "Stopped", skipped: "Skipped by gate", user_skipped: "Skipped" };
 
 function breakdownHtml(breakdown) {

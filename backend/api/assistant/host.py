@@ -9,6 +9,7 @@ from typing import Any
 from fastapi import HTTPException
 from pydantic import BaseModel
 
+from ...core import is_agentic_row
 from ...core.settings import Settings
 from ...database import delete_character_card, get_settings, update_settings
 from ...database.models import ConversationRow
@@ -26,7 +27,7 @@ from ...features.assistant.tools import (
     ViewedImage,
 )
 from ...features.fragment_state import StateWriteError, state_panel
-from ...pipeline import estimate_context_size, resolve_judge_config
+from ...pipeline import agentic_problems, estimate_context_size, resolve_judge_config
 from ...pipeline.passes.judge import definition_problems
 from ...workflows import list_workflows, live_settings_changed, set_workflow_toggle
 from .. import deps
@@ -153,7 +154,7 @@ class ApiHost:
         return (await resolve_judge_config(settings)).configured
 
     def definition_problems(self, row: Mapping[str, Any]) -> list[str]:
-        return definition_problems(row)
+        return agentic_problems(row) if is_agentic_row(row) else definition_problems(row)
 
     def workflows(self) -> Sequence[NamedWorkflow]:
         return list_workflows()

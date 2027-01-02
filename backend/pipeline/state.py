@@ -87,6 +87,7 @@ _DIRECTOR_SEED_FIELDS = (
     "scene_guidance",
     "writer_state_block",
     "writer_lorebook_block",
+    "agentic_report",
     "reasoning_director",
     # The exchange's before-Writer state changes and the working state they produced. The driver clears the events and report
     # once the first reply has anchored them; the view stays, so later speakers read the same state.
@@ -129,6 +130,8 @@ class TurnState:
     # The Director's opening-point outcomes as (label, guidance), which open its plan ahead of the first fragment.
     director_opening_rulings: list[tuple[str, str]] = field(default_factory=list)
     selected_lorebook_entries: list[str] = field(default_factory=list)
+    # What the Director stage injects, as the log keeps it: each agentic Answer in it is left out (``core.answer_mark``), since the
+    # log is exported with the chat.
     inj_block: str = ""
     inj_block_without_moods: str | None = None
     # The Writer's Director-stage parts, each placed by the prompt layout: the Scene Guidance body without its heading (mood
@@ -136,6 +139,8 @@ class TurnState:
     scene_guidance: str = ""
     writer_state_block: str = ""
     writer_lorebook_block: str = ""
+    # The turn's agentic runs by id, and the fragments it skipped and why.
+    agentic_report: dict = field(default_factory=dict)
 
     resp_text: str = ""
     # The Prose Rewriter's input: post-Editor text after the pre-rewrite

@@ -16,7 +16,7 @@ title. Each profile owns:
 - Prose Rewriter's **Rewrite every reply automatically**
 - Image Generation's styles, camera, scene skills, and prompter options
 - its own [Prompt Layout](prompt-layout.md)
-- its own fragments: mood, state, decision, recast, and rewrite
+- its own fragments: mood, state, decision, agentic, recast, and rewrite
 - its own [phrase bank](anti-slop.md), with its suggestions and dismissals
 - which [Worlds](lorebooks.md) are global
 
@@ -51,6 +51,9 @@ The picker's list ends with:
 | **Copy…** | A copy of the active profile and everything it owns |
 | **Rename…** | Rename the active profile |
 | **Delete…** | Delete the active profile and everything it owns; Orb switches to the first one left |
+
+A profile's [agentic fragments](agentic-fragments.md#permission) run only after you
+allow them in that profile, a copy's included.
 
 The last profile cannot be deleted. Before deleting a profile, Orb saves an
 `auto` [backup](backups.md) of its setup, fragments, and phrase bank.

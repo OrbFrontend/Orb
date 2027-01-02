@@ -4,11 +4,21 @@ from __future__ import annotations
 
 import json
 from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import Any
 
 from ...core import ChatMessage
 from ...inference import normalize
-from .contracts import MAX_TOOL_EXECUTIONS, REPLY, SELECTION_NOTE_CHARS, STEP_TOOL_NAME, AssistantTool, ViewContext
+from .contracts import (
+    MAX_MODEL_CALLS,
+    MAX_READS_TOGETHER,
+    MAX_TOOL_EXECUTIONS,
+    REPLY,
+    SELECTION_NOTE_CHARS,
+    STEP_TOOL_NAME,
+    AssistantTool,
+    ViewContext,
+)
 
 _LABEL_CHARS = 120
 
@@ -32,7 +42,17 @@ _STEPS_THEN_ANSWER = (
 )
 _ONE_CALL = (
     f"Work in steps. In each step call exactly one tool, with its arguments, or call `{REPLY}` to finish, with `message` "
-    "set to your complete final answer. The tool's result follows.\n\n"
+    f"set to your complete final answer. Up to {MAX_READS_TOGETHER} tools without a [mark] may be called together when none needs "
+    "another's result. The results follow.\n\n"
+)
+# An unattended run's protocols: its finishing tool is a tool like the others.
+_ONE_CALL_UNATTENDED = (
+    f"Work in steps. In each step call one tool, with its arguments, or up to {MAX_READS_TOGETHER} tools that only read, together, "
+    "when none needs another's result. The results follow. Call `{finish}` to end.\n\n"
+)
+_STEPS_UNATTENDED = (
+    f"Work in steps. In each step call {STEP_TOOL_NAME} with `tool` set to one tool name and `message` to a brief note. "
+    "You are then asked for that tool's arguments, and its result follows. Choose `{finish}` to end.\n\n"
 )
 _RULES = (
     "Rules:\n"
@@ -52,6 +72,24 @@ _RULES = (
     "each turn (a Judge decision, a Director value, kept state, an Editor edit).\n"
     f"- A request allows at most {MAX_TOOL_EXECUTIONS} tool runs. Finish as soon as you can answer, in a few sentences."
 )
+
+
+@dataclass(frozen=True)
+class RunStyle:
+    """What one kind of run tells the model and holds it to."""
+
+    # What its model calls are logged under.
+    label: str
+    # The standing rules, naming the tool limit.
+    rules: str
+    tool_limit: int
+    model_calls: int
+    # The system prompt's opening; None is the user's own for the panel.
+    opening: str | None = None
+
+
+PANEL = RunStyle("assistant", _RULES, MAX_TOOL_EXECUTIONS, MAX_MODEL_CALLS)
+
 _MARKED = "\n- Use a tool marked [changes], [proposes] or [hands off] only for what the user's latest request asks for."
 _WRITES = (
     "\n- A tool marked [changes] commits at once. Run each change once; when a result leaves it unclear whether the change "
@@ -108,6 +146,7 @@ def system_prompt(
     plain_answer: bool = False,
     withheld: Sequence[str] = (),
     instructions: str = "",
+    rules: str = PANEL.rules,
 ) -> str:
     """The stable prefix.
 
@@ -121,11 +160,14 @@ def system_prompt(
     one is answered with where to switch it on.
 
     *instructions* replaces ``DEFAULT_INSTRUCTIONS``, the prompt's opening, when it holds any text; the step protocol, the rules
-    and the tool list follow it unchanged.
+    and the tool list follow it unchanged. *rules* are the run's standing rules. With a finishing tool among *tools* the protocol
+    ends with that tool instead of ``reply``.
     """
     opening = f"{instructions.strip() or DEFAULT_INSTRUCTIONS}\n\n"
     behaviors = {tool.behavior for tool in tools}
-    rules = _MARKED if behaviors - {"read"} else ""
+    finish = finishing_tool(tools)
+    if behaviors - {"read", "finish"}:
+        rules += _MARKED
     if "write" in behaviors:
         rules += _WRITES
     if "confirm" in behaviors:
@@ -137,10 +179,19 @@ def system_prompt(
     if all(tool.name != _SKILL_TOOL for tool in tools) and any(_names_skill_tool(tool) for tool in tools):
         rules += _SKILLS_OFF
     if single_call:
-        return f"{opening}{_ONE_CALL}{_RULES}{rules}"
+        protocol = _ONE_CALL_UNATTENDED.format(finish=finish) if finish else _ONE_CALL
+        return f"{opening}{protocol}{rules}"
     catalog = "\n".join(f"- {_signature(tool)}: {tool.description}" for tool in tools)
-    steps = _STEPS_THEN_ANSWER if plain_answer else _STEPS
-    return f"{opening}{steps}{_RULES}{rules}\n\nTools:\n{catalog}"
+    if finish:
+        steps = _STEPS_UNATTENDED.format(finish=finish)
+    else:
+        steps = _STEPS_THEN_ANSWER if plain_answer else _STEPS
+    return f"{opening}{steps}{rules}\n\nTools:\n{catalog}"
+
+
+def finishing_tool(tools: Sequence[AssistantTool]) -> str:
+    """The name of the tool that ends an unattended run; empty for the panel, whose ``reply`` is not one of its tools."""
+    return next((tool.name for tool in tools if tool.behavior == "finish"), "")
 
 
 def reply_tool() -> dict[str, Any]:
@@ -161,18 +212,24 @@ def reply_tool() -> dict[str, Any]:
 
 
 def step_tool(tools: Sequence[AssistantTool], *, plain_answer: bool = False) -> dict[str, Any]:
+    finish = finishing_tool(tools)
+    names = [tool.name for tool in tools]
     note = (
-        f"A brief note for the user; empty with {REPLY}." if plain_answer else "A brief note for the user, or the final answer."
+        "A brief note."
+        if finish
+        else f"A brief note for the user; empty with {REPLY}."
+        if plain_answer
+        else "A brief note for the user, or the final answer."
     )
     return {
         "type": "function",
         "function": {
             "name": STEP_TOOL_NAME,
-            "description": "Choose the next tool, or reply to finish.",
+            "description": f"Choose the next tool, or {finish or REPLY} to finish.",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "tool": {"type": "string", "enum": [*(tool.name for tool in tools), REPLY]},
+                    "tool": {"type": "string", "enum": names if finish else [*names, REPLY]},
                     "message": {"type": "string", "description": note},
                 },
                 "required": ["tool", "message"],
@@ -226,7 +283,8 @@ def view_note(view: ViewContext) -> str:
     return "[View when this was sent]\n" + "\n".join(lines)
 
 
-def request_message(text: str, view: ViewContext, *, note: str = "") -> ChatMessage:
-    """A request as the model reads it: the user's own words, the view captured at Send, then *note*, the caller's own."""
-    extra = f"\n\n{note}" if note else ""
-    return {"role": "user", "content": f"{text}\n\n{view_note(view)}{extra}"}
+def request_message(text: str, view: ViewContext | None, *, note: str = "") -> ChatMessage:
+    """A request as the model reads it: the user's own words, the view captured at Send, then *note*, the caller's own. An
+    unattended run has no view: its request is *text* alone."""
+    parts = [text, view_note(view) if view else "", note]
+    return {"role": "user", "content": "\n\n".join(filter(None, parts))}

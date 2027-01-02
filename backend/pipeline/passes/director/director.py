@@ -8,6 +8,7 @@ import time
 from collections.abc import AsyncIterator, Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import partial
+from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Literal
 
 from ....core import (
@@ -17,6 +18,7 @@ from ....core import (
     StateRejection,
     build_multimodal_content,
     extract_hyperparams,
+    fill_answers,
     is_director_fragment,
     plan_state_ops,
     resolve_inline,
@@ -48,6 +50,7 @@ from .prompts import build_director_scene_step_prompt, build_director_tool_promp
 
 if TYPE_CHECKING:
     from ....core import Macros
+    from ...lookups import TurnLookups
     from ...state import BranchBaseline, LorebookTurn, PipelineConfig, TurnState
 
 logger = logging.getLogger(__name__)
@@ -396,6 +399,7 @@ async def director_pass(
     reasoning_on: bool,
     reasoning_prefill: str = "",
     lorebook_block: str = "",
+    looked_up: str = "",
     progressive_state: dict | None = None,
     state_block: str = "",
     opening_rulings: Sequence[tuple[str, str]] = (),
@@ -441,6 +445,9 @@ async def director_pass(
     # Prepended to direct_scene prompts as "___"-fenced sections (like the lorebook), so the director decides the scene with the
     # world facts and the saved state it receives in view.
     lorebook_prefix = ("___\n\n" + headed_lorebook(lorebook_block) + "\n\n") if lorebook_block else ""
+    # Agentic Answers are facts to plan with, not rulings to follow, so they stand with the lore rather than in the plan.
+    if looked_up:
+        lorebook_prefix += "___\n\n" + looked_up + "\n\n"
     notes_prefix = ("___\n\n" + state_block + "\n\n") if state_block else ""
 
     scene_rows = [fragment for fragment in interactive_fragments if fragment.get("field_type") != STATE_FIELD_TYPE]
@@ -706,6 +713,7 @@ async def director_stage(
     macros: Macros,
     speaker_keys: str = "",
     judge: DirectorJudge | None = None,
+    lookups: TurnLookups | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
     """Prepare and run the Director, apply before-Writer state updates, then build injection and lorebook blocks. Stop skips
     remaining assembly.
@@ -714,7 +722,16 @@ async def director_stage(
     rulings in; direct_scene_fragments also carry one-value state fields. Update state_view in place and route each ruling
     only to its configured passes. *judge*'s middle points run between Director fragments, and its closing point reads the
     finished plan and may add Writer rulings before the Writer's Scene Guidance is assembled from *state*.
+
+    *lookups* are the turn's agentic runs: those the Director reads are awaited before it starts, the rest just before the
+    Writer's Scene Guidance, which shows each Answer at its fragment's place. The plan the Judge and the state step read leaves
+    Answers out, since a decision's record keeps its Situation and is exported with the chat.
     """
+    if lookups is not None:
+        async for event in lookups.before_director(state, cfg.agent_lane.client.abort_token):
+            yield event
+        if cfg.agent_lane.client.is_aborted:
+            return
     prior_cooldowns = director.get("fragment_cooldowns") or {}
     resting = cooldown.blocked(prior_cooldowns)
     view = state.state_view
@@ -755,6 +772,7 @@ async def director_stage(
                 reasoning_on=cfg.director_reasoning_on,
                 reasoning_prefill=cfg.director_reasoning_prefill,
                 lorebook_block=lorebook.block,
+                looked_up=lookups.for_director() if lookups is not None else "",
                 progressive_state=prior_values,
                 state_block=director_block,
                 opening_rulings=state.director_opening_rulings,
@@ -867,8 +885,11 @@ async def director_stage(
     # removals, but do not emit it merely because cooldown enforcement filtered the mood out this turn.
     prior_moods = [fragment_id for fragment_id in director["active_moods"] if fragment_id not in resting]
 
-    def guidance_body(target: Literal["director", "writer"], *, moods: bool = True) -> str:
-        """The Scene Guidance body as *target* reads it: the plan with the rulings routed to it, each at its place."""
+    def guidance_body(
+        target: Literal["director", "writer"], *, moods: bool = True, answers: Mapping[str, str] = MappingProxyType({})
+    ) -> str:
+        """The Scene Guidance body as *target* reads it: the plan with the rulings routed to it and *answers*, each at its
+        place."""
         evaluations = stored_evaluations(state.decision_evaluations)
         phase = {OPENING: -1, CLOSING: 1}
         ranks = {row["fragment_id"]: phase.get(recorded_point(row), 0) for row in evaluations}
@@ -882,7 +903,7 @@ async def director_stage(
                 ordered,
                 direct_scene_enabled,
                 scene_extra,
-                decision_lines(evaluations, target),
+                {**decision_lines(evaluations, target), **answers},
             )
         )
 
@@ -928,7 +949,16 @@ async def director_stage(
             yield event
         if cfg.agent_lane.client.is_aborted:
             return
-    state.scene_guidance = guidance_body("writer")
+    lines, texts = {}, {}
+    if lookups is not None:
+        async for event in lookups.before_writer(state, cfg.agent_lane.client.abort_token):
+            yield event
+        if cfg.agent_lane.client.is_aborted:
+            return
+        lines, texts = lookups.for_writer()
+    guidance = guidance_body("writer", answers=lines)
+    # The Answers go in after the macros are resolved, and only where the text is sent or shown.
+    state.scene_guidance = fill_answers(guidance, texts)
 
     # The Writer's state block rides its Scene Direction whenever a fragment injects into the Writer -- independent of
     # direct_scene and of whether updates are on -- and includes this turn's before-Writer changes, a changed one-value field
@@ -943,17 +973,19 @@ async def director_stage(
             block = (block + "\n\n" + state_text).strip()
         return block
 
-    state.inj_block = injection_block(state.scene_guidance)
+    state.inj_block = injection_block(guidance)
     # The Inspector can hide the mood prompts, which the user picked and can already read. None when no mood prompt rendered.
-    without_moods = injection_block(guidance_body("writer", moods=False))
+    without_moods = injection_block(guidance_body("writer", moods=False, answers=lines))
     state.inj_block_without_moods = without_moods if without_moods != state.inj_block else None
 
     yield {
         "event": "director_done",
         "data": {
             "active_moods": state.active_moods,
-            "injection_block": state.inj_block,
-            "injection_block_without_moods": state.inj_block_without_moods,
+            "injection_block": fill_answers(state.inj_block, texts),
+            "injection_block_without_moods": (
+                fill_answers(state.inj_block_without_moods, texts) if state.inj_block_without_moods is not None else None
+            ),
             "tool_calls": state.calls,
             "agent_latency_ms": state.latency,
             "extra_fields": state.extra_fields,

@@ -1189,6 +1189,13 @@ def _merge(
     return summary
 
 
+def _drop_orphaned_derived_rows(conn: sqlite3.Connection) -> None:
+    """Delete the derived rows a merge left pointing at messages or chats it replaced, as a cascade would have."""
+    for table in ps.DERIVED_TABLES:
+        orphans = {(row[1],) for row in conn.execute(f"PRAGMA main.foreign_key_check({table})")}
+        conn.executemany(f"DELETE FROM main.{table} WHERE rowid = ?", orphans)  # nosec B608 -- constant identifier
+
+
 # How a file's profile lands: on the profile with the same id, or on a new one.
 TARGETS: tuple[str, ...] = ("same", "new")
 
@@ -1263,6 +1270,7 @@ def apply_preset(preset_path: str, *, replace: bool = False, choices: Mapping[st
             for target, missing in created.items():
                 for sql, params in seed_library_statements(target, missing):
                     conn.execute(sql, params)
+            _drop_orphaned_derived_rows(conn)
             problems = conn.execute("PRAGMA foreign_key_check").fetchall()
             if problems:
                 conn.execute("ROLLBACK")

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from pydantic import Field
@@ -18,6 +19,7 @@ from ....database import (
     get_lorebook_entry,
     get_message_by_id,
     get_mood_fragment,
+    get_path_to_leaf,
     get_user_persona,
     get_world,
     resolve_cast,
@@ -29,6 +31,7 @@ from ....database.models import (
     InteractiveFragmentRow,
     LorebookEntryRow,
     MessageRow,
+    MessageWithAttachments,
     MoodFragmentRow,
     UserPersonaRow,
     WorldRow,
@@ -153,6 +156,31 @@ async def message_of(cid: str, message_id: int) -> MessageRow:
         )
         raise ToolFailure(f"That chat has no message {message_id}. read_messages or query_library shows the ids.{numbered}")
     return message
+
+
+@dataclass(frozen=True)
+class ChatScope:
+    """The chats an unattended run may read, each on one branch and only up to the message *ends* names there. Every id such a run
+    passes is resolved against this, and one outside it is answered as not found."""
+
+    # The chat the run is for.
+    home: str
+    ends: Mapping[str, int]
+    # How many chats with these characters are left out because they record only other personas.
+    left_out: int = 0
+
+    async def path(self, cid: str) -> list[MessageWithAttachments]:
+        """What may be read of chat *cid*, from its first message on; empty outside the scope."""
+        return await get_path_to_leaf(cid, self.ends[cid]) if cid in self.ends else []
+
+    async def path_with(self, message_id: int) -> tuple[list[MessageWithAttachments], int]:
+        """The readable path that holds *message_id*, and where on it the message is."""
+        message = await get_message_by_id(message_id)
+        path = await self.path(message["conversation_id"]) if message else []
+        index = next((i for i, row in enumerate(path) if row["id"] == message_id), None)
+        if index is None:
+            raise ToolFailure(f"There is no message {message_id} here. Use an id a result gave.")
+        return path, index
 
 
 async def document_of(document_id: str, view: ViewContext) -> DocumentRow:

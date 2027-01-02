@@ -17,6 +17,8 @@ from ...core.llm_types import ImagePart
 # Budgets for one run. Model calls include retries.
 MAX_TOOL_EXECUTIONS = 12
 MAX_MODEL_CALLS = 30
+# How many reads one reply may ask for at once; any other tool is one call a reply.
+MAX_READS_TOGETHER = 4
 # The same tool with the same arguments, back to back: the model is not taking in the results.
 MAX_SAME_CALLS = 3
 # The longest request the browser may send.
@@ -47,8 +49,8 @@ REPLY = "reply"
 # ``read`` runs at once and ``write`` commits at once. ``confirm`` writes nothing: it stores a proposal and the run carries on;
 # the user reviews every proposal once the run ends, and their Apply commits outside the run. ``handoff`` writes nothing either:
 # it checks a target and names it, the run ends, and the browser starts the work in that target's own stream, which owns it
-# from then on.
-ToolBehavior = Literal["read", "write", "confirm", "handoff"]
+# from then on. ``finish`` ends an unattended run with what it found; such a run has it in place of ``reply``.
+ToolBehavior = Literal["read", "write", "confirm", "handoff", "finish"]
 
 _JSON_TYPES: dict[Any, str] = {str: "string", int: "integer", bool: "boolean"}
 

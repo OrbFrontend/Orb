@@ -8,8 +8,10 @@ from typing import cast
 
 import aiosqlite
 
+from ...core import fill_answers, marked_answers
 from ..connection import get_db, select_rows
 from ..models import ConversationLogRow, GenerationTimingRow
+from .agentic import get_answer_texts
 
 
 async def add_conversation_log(
@@ -28,11 +30,12 @@ async def add_conversation_log(
     injection_without_moods: str | None = None,
     latency_breakdown: list[GenerationTimingRow] | None = None,
     models: dict[str, str] | None = None,
+    agentic_report: dict | None = None,
 ):
     async with get_db() as db:
         now = datetime.now(UTC).isoformat()
         await db.execute(
-            "INSERT INTO conversation_logs (conversation_id, turn_index, tool_calls, active_moods_after, injection_block, injection_block_without_moods, agent_latency_ms, created_at, message_id, reasoning_director, reasoning_writer, reasoning_editor, feedback, state_report, latency_breakdown, models) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO conversation_logs (conversation_id, turn_index, tool_calls, active_moods_after, injection_block, injection_block_without_moods, agent_latency_ms, created_at, message_id, reasoning_director, reasoning_writer, reasoning_editor, feedback, state_report, latency_breakdown, models, agentic_report) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
             (
                 cid,
                 turn_index,
@@ -50,6 +53,7 @@ async def add_conversation_log(
                 json.dumps(state_report or {}, ensure_ascii=False),
                 json.dumps(latency_breakdown or [], ensure_ascii=False),
                 json.dumps(models or {}, ensure_ascii=False),
+                json.dumps(agentic_report or {}, ensure_ascii=False),
             ),
         )
         await db.commit()
@@ -78,6 +82,11 @@ def _decoded_log(row: sqlite3.Row) -> dict:
         report = {}
     d["state_report"] = report if isinstance(report, dict) else {}
     try:
+        agentic = json.loads(d["agentic_report"]) if d.get("agentic_report") else {}
+    except ValueError:
+        agentic = {}
+    d["agentic_report"] = agentic if isinstance(agentic, dict) else {}
+    try:
         timings = json.loads(d["latency_breakdown"]) if d.get("latency_breakdown") else []
     except ValueError:
         timings = []
@@ -96,6 +105,21 @@ def _decoded_log(row: sqlite3.Row) -> dict:
     return d
 
 
+_INJECTIONS = ("injection_block", "injection_block_without_moods")
+
+
+async def _logs(rows: Sequence[sqlite3.Row]) -> list[ConversationLogRow]:
+    """*rows* decoded, with the Answers their injection blocks leave out put back from this machine's agentic runs."""
+    logs = [_decoded_log(row) for row in rows]
+    marked = {(log["conversation_id"], run_id) for log in logs for key in _INJECTIONS for run_id in marked_answers(log[key])}
+    if marked:
+        texts = await get_answer_texts(marked)
+        for log in logs:
+            answers = {run_id: text for (cid, run_id), text in texts.items() if cid == log["conversation_id"]}
+            log.update({key: fill_answers(log[key], answers) for key in _INJECTIONS if log[key]})
+    return [cast(ConversationLogRow, log) for log in logs]
+
+
 #: The log projection plus the reply's decision records. Spelled once so both
 #: readers below attach them identically.
 _LOG_SELECT = (
@@ -109,7 +133,7 @@ async def get_conversation_logs(cid: str) -> list[ConversationLogRow]:
         f"{_LOG_SELECT} WHERE l.conversation_id = ? ORDER BY l.turn_index ASC",  # nosec B608 -- module literal
         (cid,),
     )
-    return [cast(ConversationLogRow, _decoded_log(r)) for r in rows]
+    return await _logs(rows)
 
 
 async def get_director_log_for_message(message_id: int) -> ConversationLogRow | None:
@@ -119,11 +143,8 @@ async def get_director_log_for_message(message_id: int) -> ConversationLogRow | 
     )
     if not rows:
         return None
-    d = _decoded_log(rows[0])
-    d.setdefault("reasoning_director", "")
-    d.setdefault("reasoning_writer", "")
-    d.setdefault("reasoning_editor", "")
-    return cast(ConversationLogRow, d)
+    [log] = await _logs(rows)
+    return log
 
 
 async def get_director_logs_for_messages(message_ids: Sequence[int]) -> dict[int, ConversationLogRow]:
@@ -134,7 +155,7 @@ async def get_director_logs_for_messages(message_ids: Sequence[int]) -> dict[int
         f"WHERE message_id IN ({marks}) GROUP BY message_id)",
         list(message_ids),
     )
-    return {row["message_id"]: cast(ConversationLogRow, _decoded_log(row)) for row in rows}
+    return {row["message_id"]: log for row, log in zip(rows, await _logs(rows), strict=True)}
 
 
 # Blank diagnostic payloads without deleting log rows: active_moods_after is needed for mood continuity and branch restoration.
@@ -177,6 +198,10 @@ def _reclaimable(cols: list[tuple[str, str, int]]) -> str:
     return " + ".join(f"MAX(COALESCE(length({c}), 0) - {keep}, 0)" for c, _, keep in cols)
 
 
+# An agentic run's trace is a log as well. Its Answer and digest stay: later turns go on from them.
+_OLD_TRACES = "trace != '{}' AND (? IS NULL OR created_at < ?)"
+
+
 async def logs_size_before(cutoff: str | None) -> tuple[int, int]:
     """``(rows, approx_bytes)`` that :func:`wipe_logs_older_than` would reclaim."""
     async with get_db() as db:
@@ -186,8 +211,14 @@ async def logs_size_before(cutoff: str | None) -> tuple[int, int]:
         if cutoff is not None:
             sql += " AND created_at < ?"
             params = (cutoff,)
-        rows = list(await db.execute_fetchall(sql, params))
-    return (int(rows[0]["n"]), int(rows[0]["b"])) if rows else (0, 0)
+        logs = list(await db.execute_fetchall(sql, params))
+        runs = list(
+            await db.execute_fetchall(
+                f"SELECT COUNT(*) AS n, COALESCE(SUM(length(trace) - 2), 0) AS b FROM agentic_runs WHERE {_OLD_TRACES}",  # nosec B608 -- module literal
+                (cutoff, cutoff),
+            )
+        )
+    return int(logs[0]["n"]) + int(runs[0]["n"]), int(logs[0]["b"]) + int(runs[0]["b"])
 
 
 async def wipe_logs_older_than(cutoff: str | None) -> int:
@@ -205,5 +236,6 @@ async def wipe_logs_older_than(cutoff: str | None) -> int:
             sql += " AND created_at < ?"
             params = (cutoff,)
         cur = await db.execute(sql, params)
+        runs = await db.execute(f"UPDATE agentic_runs SET trace = '{{}}' WHERE {_OLD_TRACES}", (cutoff, cutoff))  # nosec B608 -- module literal
         await db.commit()
-        return cur.rowcount or 0
+        return max(cur.rowcount, 0) + max(runs.rowcount, 0)

@@ -56,6 +56,7 @@ def conversation_log_writer(conversation_id: str, log_turn_index: int) -> Result
             reasoning_editor=res.reasoning_editor,
             feedback=res.feedback_values,
             state_report=res.state_report if any(res.state_report.values()) else None,
+            agentic_report=res.agentic_report,
         )
 
     return _on_result

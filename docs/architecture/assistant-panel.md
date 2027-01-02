@@ -20,6 +20,9 @@ browser stores and refreshes what changed.
 | `backend/features/assistant/tools/targets.py` | Bounded ids and labels, and the checks that resolve a tool's chat, character or reply from its arguments and the view |
 | `backend/features/assistant/tools/categories.py` | The groups the tools are offered in, and the filter a request's choice of groups applies |
 | `backend/features/assistant/tools/reads.py` | The sixteen read tools, their projections and paging |
+| `backend/features/assistant/tools/search.py` | `search_messages`: ranked word search over chats' kept branches, and its index in memory |
+| `backend/features/assistant/tools/scoped.py` | The presets of an unattended run: their tools, held to the chats or pages the run may read, and `finish` |
+| `backend/features/assistant/unattended.py` | One unattended run over the same loop; see [Unattended runs](#unattended-runs) |
 | `backend/features/assistant/tools/toggles.py` | The switch table, `set_pipeline_toggle`, and the switch summary |
 | `backend/features/assistant/tools/setters.py` | A lore entry's switches and keywords, a world's name and flags, the active persona, the phrase bank |
 | `backend/features/assistant/tools/fragments.py` | The fragment creates and setters, the stage each fragment type runs in and where Required applies, and the names, projections and checks the fragment reads, edits and deletes share |
@@ -161,9 +164,14 @@ Step 3.7 Flash and Qwen 3.8 Flash with thinking on, through OpenRouter,
 2026-12-14). Nothing is learned from that reply. Text before any tool has run,
 after a failed one, or cut off is still refused.
 
-Every assistant call also asks for one call per reply
-where the request carries native tools on an OpenAI-shaped route
-(`parallel_tool_calls: false`). Arguments are validated by a strict pydantic
+In the single-call protocol a reply may hold up to four calls when every one of
+them only reads. They run together, each counts toward the limit, and each gets its
+own result, in the order called; images follow after the last. A call that is
+refused says so and the others still run, and a call past the runs or the context
+left is answered as not run. Any other tool is one call a reply. Where the request
+carries native tools on an OpenAI-shaped route it says which holds
+(`parallel_tool_calls`): a reply refused for mixing in a change turns it off for the
+rest of the request. Arguments are validated by a strict pydantic
 model: unknown fields and coerced types are refused and come back as a
 correction, and a strict-schema `null` for an optional field is the only
 normalization. The correction names a wrong type's received value and, for an
@@ -310,7 +318,7 @@ throughout.
 
 | Class | Tools | Behaviour |
 |---|---|---|
-| read | `read_context`, `read_character`, `query_library`, `read_skill`, `read_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
+| read | `read_context`, `read_character`, `query_library`, `read_skill`, `read_messages`, `search_messages`, `list_lore_entries`, `list_active_lore_entries`, `list_personas`, `read_document`, `read_chat_state`, `read_settings`, `list_fragments`, `read_fragment`, `list_prompt_blocks`, `read_prompt_block`, `list_image_styles`, `view_image`, `search_web`, `read_web_page` | Runs at once; changes nothing. |
 | write | `set_pipeline_toggle`, `set_lore_entry`, `set_world`, `set_active_persona`, `add_banned_phrase`, `add_banned_pattern`, `create_mood_fragment`, `create_interactive_fragment`, `create_decision_fragment`, `set_mood_fragment`, `set_interactive_fragment`, `set_decision_fragment`, `create_prompt_block`, `set_prompt_block`, `create_lore_entry`, `create_character`, `create_world`, `create_persona`, `create_document`, `set_chat_world`, `set_character_world`, `checkpoint_chat`, `switch_branch`, `start_chat`, `set_chat`, `create_image`, `illustrate_reply`, `generate_speech` | Commits at once. |
 | confirm | `edit_character`, `edit_lore_entry`, `edit_persona`, `edit_message`, `edit_document`, `edit_mood_fragment`, `edit_interactive_fragment`, `edit_prompt_block`, `delete_character`, `delete_chat`, `delete_message`, `delete_world`, `delete_lore_entry`, `delete_banned_phrase`, `delete_prompt_block` | Stores a proposal and carries on; the user's Apply commits it after the run. |
 | handoff | `regenerate_reply`, `continue_chat`, `send_as_user`, `open_chat` | Checks a target and ends the run; the chat's own stream, or for `open_chat` the browser, does the work. |
@@ -325,7 +333,7 @@ switching one off removes a whole subject:
 |---|---|
 | Skills (`skills`) | `read_skill` |
 | Characters and personas (`characters`) | `read_character`, `list_personas`, `create_character`, `create_persona`, `set_active_persona`, `edit_character`, `edit_persona`, `delete_character` |
-| Chats and messages (`chats`) | `read_messages`, `read_chat_state`, `start_chat`, `set_chat`, `checkpoint_chat`, `switch_branch`, `edit_message`, `delete_chat`, `delete_message`, and the four handoffs |
+| Chats and messages (`chats`) | `read_messages`, `search_messages`, `read_chat_state`, `start_chat`, `set_chat`, `checkpoint_chat`, `switch_branch`, `edit_message`, `delete_chat`, `delete_message`, and the four handoffs |
 | Worlds and lore (`lore`) | `list_lore_entries`, `list_active_lore_entries`, `create_world`, `create_lore_entry`, `set_world`, `set_lore_entry`, `set_chat_world`, `set_character_world`, `edit_lore_entry`, `delete_world`, `delete_lore_entry` |
 | Fragments (`fragments`) | The fragment reads, creates, setters and edits |
 | Prompt layout (`layout`) | `list_prompt_blocks`, `read_prompt_block`, `create_prompt_block`, `set_prompt_block`, `edit_prompt_block`, `delete_prompt_block` |
@@ -449,6 +457,16 @@ of them a given reply drew on. `read_character` reads the alternate greetings
 together, each shortened only as far as the list must be to fit, and with
 `index` reads one greeting whole, a page per `text_offset`.
 
+`search_messages` finds messages by their words, best match first (BM25), on the
+kept branch of every chat. It matches words and their endings, not meaning. Chinese,
+Japanese, Korean and Thai are searched by pairs of characters. Each result names its
+chat and gives an excerpt around the densest match. A text several chats share is
+listed once, credited to the chat in view if it holds it, and openings that chats
+share are left out. The index is built off the event loop, in memory, and holds no
+text. Every search brings the messages as the database has them now and indexes only
+what is new or changed, so an edit, a delete, a branch switch or a restore needs no
+notice; another database or dataset epoch drops it.
+
 `list_fragments` lists mood fragments by label, then interactive fragments
 stage by stage (judge, director, state, editor), each with its `position`, the
 order it runs in within its stage. Field types go by the editor's names:
@@ -462,6 +480,34 @@ Agent.
 decision's question, situation and outcomes, each outcome by its key (`true`
 and `false`, an option's name, or a level from `0`); naming one text in `field`
 reads it whole, in pages.
+
+### Unattended runs
+
+An [agentic fragment](../features/agentic-fragments.md) runs its task on this loop
+without a user (`run_unattended`). `RunStyle` carries what differs: the opening and
+rules, the tool limit, and the name its calls are logged under. `finish(found, text,
+sources)` takes the place of `reply` and is the only way such a run ends with a
+result; its sources must be messages or pages its own tools returned. It does not
+use `assistant_instructions`, the conversation the server keeps, or the
+`assistant:run` key.
+
+| Preset | Tools | Reach |
+|---|---|---|
+| `this_chat` | `search_messages`, `read_messages` | The turn's branch, up to the message it is about |
+| `character_chats` | The same | Also the kept branches of every chat with the current cast, less those recorded only with other personas |
+| `web` | `search_web`, `read_web_page` | Addresses its own searches returned |
+
+Reach is a list of chats, each with the message it is read up to (`ChatScope`), and
+every id a tool is given is resolved against it. One outside is answered as not
+found, and the tools do not name `query_library`. The page cache is shared by all
+runs, so an address is checked against the run's own results before the cache is
+asked. Chats and web never meet in one preset: a page could otherwise have private
+text sent out inside an address. A new preset is a code change with tests of its own.
+
+For the two chat presets the words of the user's message are searched before the
+first model call, and the hits are in the request. A web run never does this, since
+it would send the message out. When the turn runs these, and what becomes of the
+result, is in [How a Turn Streams](sse-stream.md#lookups).
 
 ### The web
 

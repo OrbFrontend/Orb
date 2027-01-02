@@ -50,6 +50,8 @@ class PairFacts:
     sampling_unsupported: bool = False
     # Messages API: adaptive thinking and output_config.effort refused.
     thinking_unsupported: bool = False
+    # The server does not say how many requests it runs at once.
+    slots_unknown: bool = False
     # Judge: the llama.cpp ``/v1/systemone`` sibling that answered for a derived decisions route.
     systemone_url: str | None = None
 

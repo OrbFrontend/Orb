@@ -20,6 +20,7 @@ from .abort import AbortToken, until_aborted
 from .chat_stream import ChatStream, consume_openai
 from .errors import EndpointConfigError, LLMCallError, PromptShapeError, classify, llm_call_error
 from .gemma_tool_format import gemma_call_json, parse_gemma_tool_calls
+from .ledger import LEDGER
 from .metrics import GenerationRole, observe_generation
 from .retry import RetryPolicy
 from .schema import strictify_schema
@@ -229,6 +230,12 @@ async def _read_error_body(resp: httpx.Response, url: str) -> str:
 
 # Trailing whitespace on a cut-off structured reply that marks it as padding rather than an honest truncation.
 _PADDING_RUNAWAY_CHARS = 256
+
+
+# How long the server's slot count may keep a turn waiting.
+_SLOTS_TIMEOUT = 1.0
+# What a server answers that has no ``/props``. Another error, as while a model loads, may pass.
+_NO_PROPS = frozenset({404, 405, 501})
 
 
 class LLMClient:
@@ -529,7 +536,7 @@ class LLMClient:
         cache_prefix_len = params.pop("cache_prefix_len", None)
         cache_short_prefix = params.pop("cache_short_prefix", False)
         cache_replay_len = params.pop("cache_replay_len", 0)
-        single_tool_call = bool(params.pop("single_tool_call", False))
+        parallel_tool_calls: bool | None = params.pop("parallel_tool_calls", None)
         affinity = prompt_cache.affinity_headers(model, messages)
 
         def _plan() -> tuple[dict, str | None, bool]:
@@ -563,10 +570,11 @@ class LLMClient:
             body = {"model": model, "messages": messages, "stream": True, **extra}
             if call_tools:
                 body["tools"] = call_tools
-                # OpenAI's field, valid only beside ``tools``. The Messages translation is an allowlist and drops it, and an
-                # OpenAI-compatible server that refuses it by name is walked past it by ``recover_refused_field``.
-                if single_tool_call:
-                    body["parallel_tool_calls"] = False
+                # OpenAI's field, valid only beside ``tools``; some servers allow several calls only when asked. The Messages
+                # translation is an allowlist and drops it, and an OpenAI-compatible server that refuses it by name is walked
+                # past it by ``recover_refused_field``.
+                if parallel_tool_calls is not None:
+                    body["parallel_tool_calls"] = parallel_tool_calls
             if call_choice:
                 body["tool_choice"] = call_choice
             # Requests usage in the terminal SSE chunk; servers that don't support it silently ignore this field.
@@ -863,6 +871,42 @@ class LLMClient:
                 return resp.json()
             except ValueError:
                 return None
+
+    async def slot_count(self, model: str) -> int | None:
+        """How many requests the server runs at once, or ``None`` where it does not say in time. Waiting for the GPU is not timed:
+        the call this is asked for waits for it too.
+
+        Read from llama.cpp's ``/props`` every time, as a restart may change it; an endpoint that answers without it is not asked
+        again.
+        """
+        facts = LEDGER.facts(self.base_url, "")
+        if facts.slots_unknown or not self.base_url.lower().startswith(("http://", "https://")):
+            return None
+
+        async def read() -> Any:
+            async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
+                if not admitted:
+                    return {"total_slots": None}
+                async with asyncio.timeout(_SLOTS_TIMEOUT):
+                    return await self._fetch_props(self.server_root(), model=model)
+
+        reading, cut = asyncio.ensure_future(read()), asyncio.ensure_future(self.abort_token.wait_cut())
+        try:
+            await asyncio.wait({reading, cut}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            reading.cancel()
+            cut.cancel()
+            [data, _] = await asyncio.gather(reading, cut, return_exceptions=True)
+        if isinstance(data, httpx.HTTPStatusError):
+            facts.slots_unknown = data.response.status_code in _NO_PROPS
+        if isinstance(data, BaseException):
+            logger.info("Slot count of %s not read: %r", self.base_url, data)
+            return None
+        slots = data.get("total_slots") if isinstance(data, dict) else None
+        if type(slots) is int and slots > 0:
+            return slots
+        facts.slots_unknown = not isinstance(data, dict) or "total_slots" not in data
+        return None
 
     async def _fetch_chat_template(self, server_root: str, *, model: str) -> str:
         """Fetch validated metadata; a failed lookup never means non-thinking."""

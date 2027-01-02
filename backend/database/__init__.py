@@ -14,6 +14,15 @@ from .connection import (
 )
 from .queries.access import clear_access_password, get_access_password, set_access_password
 from .queries.active_profile import get_active_profile_id
+from .queries.agentic import (
+    find_agentic_run,
+    get_agentic_grants,
+    get_agentic_runs,
+    get_answer_texts,
+    get_finished_agentic_runs,
+    grant_agentic_fragment,
+    save_agentic_run,
+)
 from .queries.assistant_chats import delete_assistant_chat, get_assistant_chat, put_assistant_chat
 from .queries.avatar_focus import (
     AVATAR_FOCUS_MANUAL,
@@ -128,6 +137,7 @@ from .queries.interactive_fragments import (
     reorder_interactive_fragments,
     update_interactive_fragment,
 )
+from .queries.kept_branches import get_branch_ends, get_branch_messages, get_branch_personas
 from .queries.library_dedupe import (
     add_dismissals,
     apply_avatar_dhash,
