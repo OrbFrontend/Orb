@@ -75,6 +75,9 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
     if not isinstance(tools, Sequence) or isinstance(tools, str) or not all(isinstance(name, str) for name in tools):
         errors.append("Tools must be a list of tool group names")
         tools = ()
+    elif not tools:
+        # Without a lookup to make, a run only repeats what a Director field does within the Director's own call.
+        errors.append("Select at least one tool. For a task without tools, use a single or list fragment")
     if unknown := [name for name in tools if name not in AGENTIC_TOOLS]:
         errors.append(f"Unsupported tool groups ({', '.join(unknown)}). Choose from {', '.join(AGENTIC_TOOLS)}")
     if not isinstance(settings["think"], bool):

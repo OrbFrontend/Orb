@@ -64,20 +64,20 @@ function _toolsHtml(chosen) {
     .join("");
 }
 
-/** A fragment's tools and which prompts get its answer: the part above its instructions. */
+/** Which prompts get a fragment's answer, and its tools: the part above its instructions. */
 export function agenticSettingsHtml(d) {
   const s = _settings(d);
   const problem = d.field_type === "agentic" ? d.agentic_problem : "";
   return `<div id="agentic-settings" style="${d.field_type === "agentic" ? "" : "display:none"}">
     ${problem ? `<div class="field-warning agentic-note">This fragment can't run. ${esc(problem)}</div>` : ""}
-    <div class="field">
-      <label>Tools <span class="ifrag-label-hint">(optional, read-only)</span></label>
-      <div class="agentic-checks" id="agentic-tools" data-agentic>${_toolsHtml(s.tools)}</div>
-    </div>
     <div class="field"><label for="agentic-inject" title="Which passes receive the fragment's answer">Inject</label>
       <select id="agentic-inject" data-agentic>${_options(INJECTS, (d.field_type === "agentic" && d.state_inject) || DEFAULT_INJECT)}</select>
       <div class="field-hint" id="agentic-inject-hint"></div></div>
-    <div class="field-hint" id="agentic-sent-hint"></div>
+    <div class="field">
+      <label>Tools <span class="ifrag-label-hint">(at least one, read-only)</span></label>
+      <div class="agentic-checks" id="agentic-tools" data-agentic>${_toolsHtml(s.tools)}</div>
+    </div>
+    <div class="field-hint" id="agentic-web-hint" style="display:none">SearXNG forwards search queries to search engines.</div>
     <div class="field-warning agentic-note" id="agentic-risk" style="display:none">A web page could trick the model into including private information in a search query. To limit that risk, use a separate fragment for web searches.</div>
     <div class="field-warning agentic-note" id="agentic-no-server" style="display:none"></div>
   </div>`;
@@ -110,14 +110,8 @@ export function agenticAdvancedHtml(d) {
 
 const _checkedTools = () => Array.from(_el("tools").querySelectorAll("input:checked"), (box) => box.value);
 
-function _agentHost() {
-  const id = S.agentSameAsWriter ? S.activeEndpointId : S.agentEndpointId || S.activeEndpointId;
-  const url = S.endpoints.find((e) => e.id === id)?.url || "";
-  return URL.parse?.(url)?.host || url;
-}
-
-/** Explain who receives the answer and where Orb sends the fragment's data. */
-function _paintHints(tools) {
+/** Explain who receives the answer. */
+function _paintInjectHint() {
   const inject = _el("inject").value;
   const limited =
     document.getElementById("interactive-frag-condition").value.trim() ||
@@ -125,11 +119,6 @@ function _paintHints(tools) {
   const slow =
     inject === "writer" || limited ? "" : " Use a cooldown or condition gate to run this fragment less often.";
   _el("inject-hint").textContent = `${INJECT_HINTS[inject] || ""}${slow}`;
-  const host = _agentHost();
-  const inputs = tools.length ? "instructions, context, and tool results" : "instructions and context";
-  const searches = tools.includes("web") ? " SearXNG forwards search queries to search engines." : "";
-  _el("sent-hint").textContent =
-    `Orb sends the fragment's ${inputs} to your Agent endpoint${host ? ` at ${host}` : ""}.${searches}`;
 }
 
 /** Show the agentic parts for an agentic fragment, and say what its settings do. */
@@ -149,13 +138,14 @@ export function syncAgenticControls() {
   };
   // Only a web search carries words out, and only a page can ask for them.
   const web = tools.includes("web");
+  show("web-hint", web);
   show("risk", web && tools.length > 1);
   show("no-server", web && !S.settings?.searxng_url);
   _el("no-server").textContent =
     tools.length === 1
       ? "Orb skips this web-only fragment until you set the SearXNG URL under Assistant → Options."
       : "Web search is unavailable. Set the SearXNG URL under Assistant → Options to enable it.";
-  _paintHints(tools);
+  _paintInjectHint();
 }
 
 for (const type of ["change", "input"]) {

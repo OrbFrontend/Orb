@@ -120,6 +120,7 @@ async def test_a_cards_agentic_fragment_is_skipped_and_kept_in_the_card(client):
         ({"agentic": {"situation": "{{last_message::5}}"}}, "takes no argument"),
         ({"description": " "}, "Instructions are required"),
         ({"agentic": {"tools": ["edit_message"]}}, "Unsupported tool groups (edit_message)"),
+        ({"agentic": {"tools": []}}, "Select at least one tool"),
         ({"state_inject": "off"}, "Set Inject"),
     ],
 )

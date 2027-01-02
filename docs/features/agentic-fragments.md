@@ -6,8 +6,9 @@ to inject the answer into the Director's prompt, the Writer's Scene Guidance, or
 both. The fragment can return nothing when it has nothing useful to add.
 
 For example, a fragment can check a scene against a character card, look up a fact
-on the web, or suggest three ways the scene could unfold. All tools are read-only.
-You can also run a fragment without tools.
+on the web, or find related details in earlier chats. All tools are read-only.
+For a task that needs no tools, such as suggesting three ways the scene could unfold,
+use a **single** or **list** [interactive fragment](director.md#interactive-fragments).
 
 Orb includes two examples, both disabled by default. Open them in **Interactive
 Fragments** to review their instructions or enable them.
@@ -26,8 +27,8 @@ Fragments** to review their instructions or enable them.
 | Setting | Purpose |
 |---|---|
 | **Injection Label** | The heading above the answer in the prompt. |
-| **Tools** | The [tool groups](#tools) the Agent can use. Leave all unchecked to work from the supplied context alone. |
 | **Inject** | Choose **Writer** (default), **Director**, or **Both**. The Director plans the reply and the Writer drafts it. |
+| **Tools** | The [tool groups](#tools) the Agent can use. Select at least one. |
 | **Instructions** | Describe the task, what to return, and when to return nothing. |
 | **Cooldown** | The number of turns to skip after a completed run, even if it returned nothing. |
 

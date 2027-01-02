@@ -176,6 +176,12 @@ function validateInteractiveFragment(data) {
 
   if (data.field_type === "agentic") {
     if (!data.description?.trim()) return { valid: false, error: "Instructions are required" };
+    if (!data.agentic.tools.length) {
+      return {
+        valid: false,
+        error: "Select at least one tool. For a task without tools, use a single or list fragment.",
+      };
+    }
     const wait = integerRange(data.agentic.wait_seconds, 2, 60, "Max wait (seconds)");
     if (!wait.valid) return wait;
   }
