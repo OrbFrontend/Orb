@@ -68,7 +68,8 @@ card](card-fragments.md). The list shows them as skipped.
   model, it goes to the new one.
 - With **Web**, the model's search words go to your search server and from there to
   the search engines. They can reflect what happens in the chat. Your message itself
-  is not used as a search.
+  is not used as a search. Orb opens the result pages itself, so those sites see a
+  request from your address.
 - An Answer is left out of the backups you make and share. What a model then wrote
   with it is not: a reply that retells a fact from another chat is part of this
   chat, and is exported with it. The automatic backups Orb keeps for you do hold

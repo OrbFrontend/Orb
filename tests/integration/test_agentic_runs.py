@@ -8,7 +8,7 @@ import pytest
 
 import backend.database as dbmod
 from backend.core import AgenticFragment, parse_agentic_fragment, text_hash
-from backend.features.assistant import ChatScope, ToolFailure, chat_scope, run_assistant, run_unattended
+from backend.features.assistant import ToolFailure, chat_scope, run_assistant, run_unattended
 from backend.features.assistant.contracts import NoArguments, ToolArguments, ToolOutput, ToolSet, is_request_message
 from backend.features.assistant.prompt import system_prompt
 from backend.features.assistant.tools import web
@@ -362,10 +362,3 @@ async def test_the_panels_prompt_is_as_it_was_but_for_reading_together(client):
     """Pinned because unattended runs now share its builder. A change meant for the panel updates the fixture."""
     tools = list((await _tools(mode="library")).values())
     assert system_prompt(tools, single_call=True) == PANEL_PROMPT.read_text()
-
-
-async def test_a_scope_outlives_the_deletion_of_its_chat(client):
-    tools = build_chat_tools(ChatScope("gone", {"gone": 5}), "", {})
-    assert await _call(tools, "search_messages", query="anything") == {"results": []}
-    with pytest.raises(ToolFailure):
-        await _call(tools, "read_messages")

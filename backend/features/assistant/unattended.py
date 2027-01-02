@@ -53,7 +53,7 @@ class RunRecord:
     status: RunStatus = "failed"
     text: str = ""
     sources: list[dict[str, Any]] = field(default_factory=list)
-    # Each tool run: its tool, arguments, outcome in a line, and milliseconds; ``first`` marks the search made before the model.
+    # Each tool run: its tool, arguments, outcome in a line, and milliseconds. The search made before the model is one.
     steps: list[dict[str, Any]] = field(default_factory=list)
     # Why a run without findings ended, when there is more to say than its status.
     reason: str = ""
@@ -112,7 +112,7 @@ async def _search_first(scope: ChatScope, message: str, known: str, sources: Sou
     except ToolFailure as exc:
         rows, ok, summary = [], False, str(exc)
     spent = round((time.perf_counter() - started) * 1000)
-    record.steps.append({"tool": SEARCH_TOOL, "arguments": {}, "ok": ok, "summary": summary, "ms": spent, "first": True})
+    record.steps.append({"tool": SEARCH_TOOL, "arguments": {}, "ok": ok, "summary": summary, "ms": spent})
     if not ok:
         return ""
     return _FOUND_FIRST.format(rows=json.dumps(rows, ensure_ascii=False)) if rows else _NONE_FIRST

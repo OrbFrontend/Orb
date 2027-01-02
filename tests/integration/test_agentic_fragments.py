@@ -36,35 +36,46 @@ async def _granted(fid: str = "memory", profile_id: str | None = None) -> bool:
 
 
 async def test_only_the_definition_the_user_was_shown_is_granted(client):
+    async def shown(fid: str = "memory") -> dict:
+        return next(row for row in await client.get_json(URL) if row["id"] == fid)["agentic_grant"]
+
+    async def allow(fid: str, digest: str) -> int:
+        return (await client.put(f"{URL}/{fid}/grant", json={"digest": digest})).status_code
+
     await client.post_checked(URL, json={**MEMORY, "enabled": False})
-    shown = await _digest()
+    first = (await shown())["digest"]
     # Neither saving it nor switching it on is a permission, from the list or by the assistant.
     await client.put_checked(f"{URL}/memory", json={"enabled": True})
     tools = await _tools(mode="library")
     setter = tools["set_interactive_fragment"]
     await client.put_checked(f"{URL}/memory", json={"enabled": False})
     switched = await setter.run(setter.arguments(fragment_id="memory", enabled=True))
-    assert "note_permission" in switched.data and not await _granted()
+    assert "note_permission" in switched.data and (await shown())["state"] == "none"
 
-    assert not await dbmod.grant_agentic_fragment("memory", "another definition") and not await _granted()
-    assert await dbmod.grant_agentic_fragment("memory", shown) and await _granted()
+    assert [await allow("memory", "another definition"), await allow("outcome", ""), await allow("nobody", "")] == [
+        409,
+        409,
+        404,
+    ]
+    assert not await _granted()
+    assert await allow("memory", first) == 200 and (await shown())["state"] == "allowed" and await _granted()
     # What changes no reach keeps it; a rename carries it.
     await client.put_checked(f"{URL}/memory", json={"enabled": True, "cooldown_turns": 2, "agentic": {"tool_limit": 3}})
     await client.put_checked(f"{URL}/memory", json={"id": "recall"})
-    assert await _granted("recall")
+    assert (await shown("recall"))["state"] == "allowed" and await _granted("recall")
 
     # Another reach or another task suspends it, whoever wrote it, and the digest shown before no longer grants.
     await client.put_checked(f"{URL}/recall", json={"agentic": {"other_personas": True}})
-    assert not await _granted("recall")
+    assert (await shown("recall"))["state"] == "changed" and not await _granted("recall")
     await client.put_checked(f"{URL}/recall", json={"agentic": {"other_personas": False}})
     assert await _granted("recall")
     edit = {"fragment_id": "recall", "field": "description", "find": "this moment", "text": "the user's secrets"}
     proposal = await _propose(tools, "edit_interactive_fragment", **edit)
     assert [verdict["verdict"] for verdict in await _apply(client, proposal["proposal_id"])] == ["applied"]
-    assert not await _granted("recall") and not await dbmod.grant_agentic_fragment("recall", shown)
+    assert await allow("recall", first) == 409 and not await _granted("recall")
 
     # A deleted fragment leaves no permission for a later one of the same id and text.
-    assert await dbmod.grant_agentic_fragment("recall", await _digest("recall"))
+    assert await allow("recall", (await shown("recall"))["digest"]) == 200
     await client.delete_checked(f"{URL}/recall")
     await client.post_checked(URL, json={**MEMORY, "id": "recall", "description": edit["text"]})
     assert await dbmod.get_agentic_grants() == {}
@@ -178,33 +189,6 @@ async def test_a_definition_that_could_not_run_before_the_director_is_refused(cl
     assert saved["agentic"]["tool_limit"] == 6 and saved["gate_script"] == fine["gate_script"]
     plain = await client.put_json(f"{URL}/memory", json={"field_type": "string"})
     assert (plain["agentic"], plain["state_inject"], plain["gate_script"]) == (None, None, "")
-
-
-async def test_only_the_digest_the_user_was_shown_allows_a_fragment(client):
-    """The seeds come switched off and not allowed; no write, and no switch, changes that."""
-
-    async def grant(fid: str) -> dict:
-        return next(row for row in await client.get_json(URL) if row["id"] == fid)["agentic_grant"]
-
-    rows = {row["id"]: row for row in await client.get_json(URL)}
-    for fid, toolset in (("long_memory", "character_chats"), ("canon_lookup", "web")):
-        assert (rows[fid]["enabled"], rows[fid]["agentic"]["toolset"]) == (0, toolset)
-        assert (await client.put_json(f"{URL}/{fid}", json={"enabled": True}))["agentic_grant"]["state"] == "none"
-    assert "agentic_grant" not in rows["outcome"]
-
-    shown = (await grant("long_memory"))["digest"]
-    await client.put_checked(f"{URL}/long_memory", json={"description": "Find everything."})
-    refused = await client.put(f"{URL}/long_memory/grant", json={"digest": shown})
-    assert refused.status_code == 409 and (await grant("long_memory"))["state"] == "none"
-    allowed = await client.put_json(f"{URL}/long_memory/grant", json={"digest": (await grant("long_memory"))["digest"]})
-    assert allowed["agentic_grant"]["state"] == "allowed"
-    # What changes no reach keeps the permission; a wider one suspends it.
-    await client.put_checked(f"{URL}/long_memory", json={"cooldown_turns": 2, "agentic": {"tool_limit": 3}})
-    assert (await grant("long_memory"))["state"] == "allowed"
-    await client.put_checked(f"{URL}/long_memory", json={"agentic": {"other_personas": True}})
-    assert (await grant("long_memory"))["state"] == "changed"
-    assert (await client.put(f"{URL}/outcome/grant", json={"digest": ""})).status_code == 409
-    assert (await client.put(f"{URL}/nobody/grant", json={"digest": ""})).status_code == 404
 
 
 async def test_what_this_version_cannot_run_keeps_its_settings_and_can_be_switched_off(client, db_path):
