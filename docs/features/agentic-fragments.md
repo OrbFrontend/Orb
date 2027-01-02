@@ -137,8 +137,7 @@ In a group exchange a fragment runs once, and every speaker reads the same Answe
 
 ## Speed
 
-Each step is a model call on the Agent's model, and a run usually takes one to
-three.
+Each step is a call to the Agent's model, and so takes time and tokens.
 
 - With **Goes to Writer**, the fragment runs while the Director works, so the
   reply waits only for what is left when the Director is done.
