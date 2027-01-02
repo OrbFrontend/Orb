@@ -137,6 +137,17 @@ async def get_finished_agentic_runs(
     return await _still_true([_decoded_run(row) for row in rows])
 
 
+async def get_agentic_runs(cid: str, run_ids: Collection[str]) -> dict[str, AgenticRunRow]:
+    """The chat's runs among *run_ids*, by id."""
+    if not run_ids:
+        return {}
+    rows = await select_rows(
+        "SELECT * FROM agentic_runs WHERE conversation_id = ? AND id IN (SELECT value FROM json_each(?))",
+        (cid, json.dumps(sorted(run_ids))),
+    )
+    return {row["id"]: _decoded_run(row) for row in rows}
+
+
 async def get_answer_texts(runs: Collection[tuple[str, str]]) -> dict[tuple[str, str], str]:
     """Each run's Answer as the prompts carried it, by ``(conversation id, run id)``; a run without one has no entry."""
     if not runs:

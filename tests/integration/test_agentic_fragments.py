@@ -178,3 +178,69 @@ async def test_a_definition_that_could_not_run_before_the_director_is_refused(cl
     assert saved["agentic"]["tool_limit"] == 6 and saved["gate_script"] == fine["gate_script"]
     plain = await client.put_json(f"{URL}/memory", json={"field_type": "string"})
     assert (plain["agentic"], plain["state_inject"], plain["gate_script"]) == (None, None, "")
+
+
+async def test_only_the_digest_the_user_was_shown_allows_a_fragment(client):
+    """The seeds come switched off and not allowed; no write, and no switch, changes that."""
+
+    async def grant(fid: str) -> dict:
+        return next(row for row in await client.get_json(URL) if row["id"] == fid)["agentic_grant"]
+
+    rows = {row["id"]: row for row in await client.get_json(URL)}
+    for fid, toolset in (("long_memory", "character_chats"), ("canon_lookup", "web")):
+        assert (rows[fid]["enabled"], rows[fid]["agentic"]["toolset"]) == (0, toolset)
+        assert (await client.put_json(f"{URL}/{fid}", json={"enabled": True}))["agentic_grant"]["state"] == "none"
+    assert "agentic_grant" not in rows["outcome"]
+
+    shown = (await grant("long_memory"))["digest"]
+    await client.put_checked(f"{URL}/long_memory", json={"description": "Find everything."})
+    refused = await client.put(f"{URL}/long_memory/grant", json={"digest": shown})
+    assert refused.status_code == 409 and (await grant("long_memory"))["state"] == "none"
+    allowed = await client.put_json(f"{URL}/long_memory/grant", json={"digest": (await grant("long_memory"))["digest"]})
+    assert allowed["agentic_grant"]["state"] == "allowed"
+    # What changes no reach keeps the permission; a wider one suspends it.
+    await client.put_checked(f"{URL}/long_memory", json={"cooldown_turns": 2, "agentic": {"tool_limit": 3}})
+    assert (await grant("long_memory"))["state"] == "allowed"
+    await client.put_checked(f"{URL}/long_memory", json={"agentic": {"other_personas": True}})
+    assert (await grant("long_memory"))["state"] == "changed"
+    assert (await client.put(f"{URL}/outcome/grant", json={"digest": ""})).status_code == 409
+    assert (await client.put(f"{URL}/nobody/grant", json={"digest": ""})).status_code == 404
+
+
+async def test_what_this_version_cannot_run_keeps_its_settings_and_can_be_switched_off(client, db_path):
+    await client.put_checked(f"{URL}/long_memory", json={"enabled": True})
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute(
+            "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.toolset', 'library') WHERE id = 'long_memory'"
+        )
+        conn.commit()
+    assert (await client.put(f"{URL}/long_memory", json={"label": "Mine"})).status_code == 422
+    row = await client.put_json(f"{URL}/long_memory", json={"enabled": False})
+    assert (row["enabled"], row["agentic"]["toolset"], row["agentic_grant"]["state"]) == (0, "library", "invalid")
+    assert "toolset" in row["agentic_grant"]["problem"]
+
+
+async def test_existing_profiles_gain_the_seeds_beside_the_users_own_fragments(client, db, db_path):
+    other = (await client.post_json("/api/profiles", json={"name": "Second"}))["id"]
+    with closing(sqlite3.connect(db_path)) as conn:
+        conn.execute("DELETE FROM interactive_fragments WHERE id IN ('long_memory', 'canon_lookup')")
+        conn.execute("DELETE FROM schema_migrations WHERE id LIKE '0116%'")
+        conn.execute(
+            "INSERT INTO interactive_fragments (profile_id, id, label, description, field_type, injection_label) "
+            "VALUES (?, 'long_memory', 'Mine', 'My own.', 'string', 'Mine')",
+            (other,),
+        )
+        conn.commit()
+    await dbmod.init_db()
+    rows = await db.all(
+        "SELECT profile_id = ?, id, label, field_type, enabled FROM interactive_fragments "
+        "WHERE id IN ('long_memory', 'canon_lookup') ORDER BY 1, 2",
+        (other,),
+    )
+    assert [tuple(row) for row in rows] == [
+        (0, "canon_lookup", "Canon Lookup", "agentic", 0),
+        (0, "long_memory", "Long Memory", "agentic", 0),
+        (1, "canon_lookup", "Canon Lookup", "agentic", 0),
+        (1, "long_memory", "Mine", "string", 1),
+    ]
+    assert not await db.all("SELECT * FROM agentic_grants")

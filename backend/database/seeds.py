@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from ..core import AGENTIC_DEFAULTS, AGENTIC_FIELD_TYPE
 from ..core.settings import ConnectionSettings, Settings
 
 SEED_MOOD_FRAGMENTS = [
@@ -146,6 +147,24 @@ LENGTH_GUARD_DESCRIPTION = (
     "Keep the meaning of each line of dialogue and preserve its markup. Maintain coherence and narrative flow."
 )
 
+LONG_MEMORY_TASK = (
+    "Find what the user's new message touches that was settled earlier: in other chats with {{char}}, or in parts of this chat "
+    "not shown here. It may name a person, place or object that has a history, or start something that an earlier promise, secret, "
+    "fear, injury or habit would change.\n\n"
+    "Report a fact only if {{char}} would react differently to this very message for knowing it. Say who, what and where in one or "
+    "two sentences, with the detail that matters now.\n\n"
+    "Most messages touch nothing: small talk, a gesture, a joke, arriving, sitting down, the weather. Then set found to false. Do "
+    "the same when a fact is merely interesting, describes {{char}} in general, or might only matter later."
+)
+CANON_LOOKUP_TASK = (
+    "Check the facts of a name, place, object or event from a published work, from history or from the real world that the user's "
+    "new message turns on, so that the reply gets them right. Search for the name and the work it is from, never for what happens in "
+    "this chat.\n\n"
+    "Report the two or three facts the reply needs, in plain words. Where pages disagree, say which version it is.\n\n"
+    "Set found to false when nothing in the message comes from outside this chat, when it is common knowledge, or when the pages do "
+    "not settle it."
+)
+
 SEED_INTERACTIVE_FRAGMENTS = [
     {
         "id": "outcome",
@@ -188,6 +207,31 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "decision_resolution": "gated",
         "decision_threshold": None,
         "decision_confidence_floor": None,
+    },
+    # Off, and not allowed to run until the user says so (see ``grant_agentic_fragment``).
+    {
+        "id": "long_memory",
+        "label": "Long Memory",
+        "description": LONG_MEMORY_TASK,
+        "field_type": AGENTIC_FIELD_TYPE,
+        "required": False,
+        "enabled": False,
+        "injection_label": "From earlier chats",
+        "sort_order": -90,
+        "state_inject": "writer",
+        "agentic": {**AGENTIC_DEFAULTS, "toolset": "character_chats"},
+    },
+    {
+        "id": "canon_lookup",
+        "label": "Canon Lookup",
+        "description": CANON_LOOKUP_TASK,
+        "field_type": AGENTIC_FIELD_TYPE,
+        "required": False,
+        "enabled": False,
+        "injection_label": "Looked up on the web",
+        "sort_order": -80,
+        "state_inject": "writer",
+        "agentic": {**AGENTIC_DEFAULTS, "toolset": "web"},
     },
     {
         "id": "user_intent",

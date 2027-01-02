@@ -11,11 +11,12 @@ import pytest
 import backend.database as dbmod
 from backend.api import deps
 from backend.core import text_hash
+from backend.features.assistant.tools import web
 from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient
 from backend.pipeline import entrypoints, handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
 from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
-from tests.integration.test_agentic_runs import _reply
+from tests.integration.test_agentic_runs import _chat, _reply, _script
 from tests.integration.test_group_chats import _card, _chain, _direct_scene, _group
 
 FACT = "The brass key lies under the {{user}} stone."
@@ -199,6 +200,70 @@ async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(
     assert len(model.requests) == 4
     await dbmod.delete_conversation(other)
     assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 5
+
+
+async def test_look_up_again_asks_anew_and_the_inspector_shows_what_was_found(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    await _allowed(client)
+    cid, other = await _home(client)
+    # A chat played only as another persona is left out, and the record says so.
+    alex = await client.post_json("/api/user-personas", json={"name": "Alex"})
+    chat = await dbmod.get_conversation(other)
+    assert chat is not None
+    await _chat(client, chat["character_card_id"], "Alex took the brass key.", persona=alex)
+    llm_mock.enqueue_writer("She digs.")
+    await _run(handle_turn(cid, "Where is the brass key?"))
+    reply = (await _last_reply(cid))["id"]
+    model.fact = "The key is gone."
+    for body, asked, fact in (({}, 1, FACT), ({"look_up_again": True}, 2, "The key is gone."), ({}, 2, "The key is gone.")):
+        llm_mock.enqueue_writer("She digs again.")
+        response = await client.post_checked(f"/api/conversations/{cid}/messages/{reply}/regenerate", json=body)
+        assert "event: error" not in response.text and len(model.requests) == asked
+        log = await client.get_json(f"/api/conversations/{cid}/messages/{(await _last_reply(cid))['id']}/director-log")
+        [run] = log["agentic"]["runs"]
+        assert (run["reused"], run["answer"], run["sources"][0]["chat"]) == ("look_up_again" not in body, fact, "The quarry")
+        assert [step["tool"] for step in run["trace"]["steps"]] == ["search_messages", "finish"]
+        assert (run["chats"], run["chats_left_out"]) == (2, 1) and "Alex took" not in model.requests[-1]
+
+
+async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_itself(client, llm_mock, monkeypatch):
+    url, asked = "https://wiki.example/keep", []
+
+    async def results(base, query):
+        asked.append((base, query))
+        return [{"title": "The Keep", "url": url, "content": "A castle."}]
+
+    async def fetch(address):
+        return "The Keep", "The keep has four towers."
+
+    monkeypatch.setattr(web, "_search", results)
+    monkeypatch.setattr(web, "_fetch", fetch)
+    monkeypatch.setattr(
+        lookups,
+        "client_from_settings",
+        lambda settings, abort_token: LLMClient("http://127.0.0.1:9/v1", abort_token=abort_token),
+    )
+    sent = _script(
+        monkeypatch,
+        _reply(("search_web", {"query": "keep towers"})),
+        _reply(("read_web_page", {"url": url})),
+        _reply(("finish", {"found": True, "text": "It has four towers.", "sources": [url]})),
+    )
+    await _allowed(client, agentic={"toolset": "web"})
+    cid, _ = await _home(client)
+    llm_mock.enqueue_writer("A reply.")
+    events = await _run(handle_turn(cid, "We ride to the keep."))
+    assert [skip["reason"] for skip in _data(events, "agentic")[-1]["skipped"]] == ["no_search_server"] and not sent
+
+    await client.put_checked("/api/settings", json={"searxng_url": "http://searx.local"})
+    llm_mock.enqueue_writer("Four towers rise.")
+    events = await _run(handle_turn(cid, "I count the towers of the keep."))
+    [run] = _data(events, "agentic")[-1]["runs"]
+    assert run["status"] == "found" and run["sources"] == [{"kind": "page", "url": url, "title": "The Keep"}]
+    assert "It has four towers." in _requests(llm_mock, "writer")[-1]
+    # Only the words the model chose left the machine, and it had no tool for the chats.
+    assert asked == [("http://searx.local", "keep towers")]
+    assert {tool["function"]["name"] for tool in sent[0]["tools"]} == {"finish", "search_web", "read_web_page"}
 
 
 async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client):

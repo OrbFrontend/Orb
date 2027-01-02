@@ -64,6 +64,8 @@ class _Lookup:
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     record: RunRecord = field(default_factory=RunRecord)
     reused: bool = False
+    # An earlier run's own trace, where it stands for this one.
+    earlier_trace: dict[str, Any] | None = None
     token: AbortToken | None = None
     task: asyncio.Task[None] | None = None
     # Whether it got one of the turn's lanes.
@@ -80,6 +82,26 @@ class _Lookup:
     def text(self) -> str:
         """Its Answer as the prompts carry it; empty when it has none."""
         return answer_text(self.record.text, self.record.sources) if self.record.status == "found" else ""
+
+    @property
+    def trace(self) -> dict[str, Any]:
+        """What the run did, as agentic_runs keeps it and the Inspector shows it."""
+        if self.earlier_trace is not None:
+            return self.earlier_trace
+        record = self.record
+        return {
+            "label": self.fragment.label,
+            "toolset": self.fragment.toolset,
+            "reason": record.reason,
+            "steps": [{key: value for key, value in step.items() if key != "call_id"} for step in record.steps],
+            "chats": record.chats,
+            "chats_left_out": record.chats_left_out,
+            "model_calls": record.model_calls,
+            "prompt_tokens": record.prompt_tokens,
+            "cached_tokens": record.cached_tokens,
+            "completion_tokens": record.completion_tokens,
+            "elapsed_ms": record.elapsed_ms,
+        }
 
     def end(self, why: Literal["late", "skipped", "stopped"]) -> None:
         """Stop the run. Its task still saves how far it came."""
@@ -98,6 +120,8 @@ class TurnLookups:
     # Whether the Judge and the Director have to wait for all of them: taking turns on one slot would evict the chat's cache on
     # every call.
     _first: bool = False
+    # Whether the user asked for new runs in place of the earlier ones that would stand for them.
+    afresh: bool = False
     # The time the turn waited before it had a state to keep it on.
     _waited: list[GenerationTimingRow] = field(default_factory=list)
 
@@ -122,7 +146,7 @@ class TurnLookups:
             return
         for row in rows:
             try:
-                prepared = await _prepare(ctx, row, snapshot, history, message, anchor_id, grants, resting)
+                prepared = await _prepare(ctx, row, snapshot, history, message, anchor_id, grants, resting, self.afresh)
             except Exception as exc:
                 logger.exception("Agentic fragment %r could not be prepared; the turn goes on without it", row["id"])
                 prepared = _skip(row, "failed", describe_failure(exc)["sentence"])
@@ -187,10 +211,14 @@ class TurnLookups:
                 self._announced.add(lookup.run_id)
                 if warning := _warning(lookup):
                     yield warning
-        yield {"event": "agentic", "data": self._report(lookups)}
+        report = self._report(lookups)
+        for run, lookup in zip(report["runs"], lookups, strict=True):
+            run.update(answer=lookup.record.text, sources=lookup.record.sources, trace=lookup.trace)
+        yield {"event": "agentic", "data": report}
 
     def _report(self, lookups: Sequence[_Lookup]) -> AgenticData:
-        runs = [
+        """What the turn's log keeps, which is exported: each run by id, without what it found."""
+        runs: list[dict[str, Any]] = [
             {
                 "run_id": lookup.run_id,
                 "fragment_id": lookup.fragment.id,
@@ -276,6 +304,7 @@ async def _prepare(
     anchor_id: int | None,
     grants: Mapping[str, str],
     resting: frozenset[str],
+    afresh: bool,
 ) -> _Lookup | dict[str, Any]:
     """The lookup *row* makes this turn, with an earlier run of the same request in its place, or why it makes none."""
     fragment = None if (problems := agentic_problems(row)) else parse_agentic_fragment(row)
@@ -303,7 +332,7 @@ async def _prepare(
         reach = {"cards": sorted(set(_card_ids(ctx))), "persona": persona["id"] if persona else None}
     last_anchor = last[0]["anchor_message_id"] if last else None
     request = build_request(fragment, snapshot, history, message, last_anchor=last_anchor, answers=answers, reach=reach)
-    if earlier := await db.find_agentic_run(cid, fragment.id, anchor_id, request.digest):
+    if not afresh and (earlier := await db.find_agentic_run(cid, fragment.id, anchor_id, request.digest)):
         return _reused(fragment, request, earlier)
     if fragment.toolset == "this_chat" and shows_everything(request.situation, history, message):
         return _skip(row, "nothing_to_look_up")
@@ -320,7 +349,7 @@ def _reused(fragment: AgenticFragment, request: LookupRequest, run: AgenticRunRo
         chats=int(trace.get("chats") or 0),
         chats_left_out=int(trace.get("chats_left_out") or 0),
     )
-    return _Lookup(fragment, request, run_id=run["id"], record=record, reused=True)
+    return _Lookup(fragment, request, run_id=run["id"], record=record, reused=True, earlier_trace=trace)
 
 
 async def _run(
@@ -389,19 +418,7 @@ def _row(ctx: PipelineContext, lookup: _Lookup, anchor_id: int, created_at: str)
         "status": lookup.status,
         "answer": record.text if record.status == "found" else None,
         "sources": record.sources,
-        "trace": {
-            "label": lookup.fragment.label,
-            "toolset": lookup.fragment.toolset,
-            "reason": record.reason,
-            "steps": [{key: value for key, value in step.items() if key != "call_id"} for step in record.steps],
-            "chats": record.chats,
-            "chats_left_out": record.chats_left_out,
-            "model_calls": record.model_calls,
-            "prompt_tokens": record.prompt_tokens,
-            "cached_tokens": record.cached_tokens,
-            "completion_tokens": record.completion_tokens,
-            "elapsed_ms": record.elapsed_ms,
-        },
+        "trace": lookup.trace,
         "created_at": created_at,
         "finished_at": datetime.now(UTC).isoformat(),
     }

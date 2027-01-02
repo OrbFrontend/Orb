@@ -17,6 +17,7 @@ from .queries.active_profile import get_active_profile_id
 from .queries.agentic import (
     find_agentic_run,
     get_agentic_grants,
+    get_agentic_runs,
     get_answer_texts,
     get_finished_agentic_runs,
     grant_agentic_fragment,

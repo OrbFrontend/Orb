@@ -120,6 +120,7 @@ LAYERS = {
     "chat_messages.js": 5,
     "chat_inspector.js": 5,
     "chat_decisions.js": 5,
+    "chat_lookups.js": 5,
     "message_inspector.js": 5,  # repaints the message list via a hook chat_core.js registers
     "message_info.js": 5,
     "chat_workflow.js": 5,
@@ -140,6 +141,7 @@ LAYERS = {
     "library_dedupe.js": 5,
     "library_fragments.js": 5,
     "library_decisions.js": 5,
+    "library_agentic.js": 5,
     "lorebooks.js": 5,
     "settings.js": 5,
     "settings_models.js": 5,

@@ -996,16 +996,17 @@ async def handle_fork_edit(
 
 
 async def handle_regenerate(
-    conversation_id: str, assistant_msg_id: int, abort_token: AbortToken | None = None
+    conversation_id: str, assistant_msg_id: int, abort_token: AbortToken | None = None, *, look_up_again: bool = False
 ) -> AsyncIterator[PublicTurnEvent]:
     """Regenerate an assistant message as a new sibling branch.
 
     Entry point for ``POST /messages/{id}/regenerate``. Resets the director to the pre-turn baseline and re-runs the pipeline
     from the parent user message, producing a new reply at the same turn index. The original is kept; branch navigation shows
-    both.
+    both. *look_up_again* runs the turn's lookups anew where their earlier Answers would be reused.
     """
 
     async def _body(ctx: PipelineContext) -> AsyncIterator[PublicTurnEvent]:
+        ctx.lookups.afresh = look_up_again
         result = await _resolve_target_and_parent(conversation_id, assistant_msg_id)
         if isinstance(result, str):
             yield {"event": "error", "data": result}

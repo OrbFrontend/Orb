@@ -25,6 +25,7 @@ from ...database import (
     fold_path_state,
     fork_conversation,
     get_active_path,
+    get_agentic_runs,
     get_character_card,
     get_conversation,
     get_conversation_logs,
@@ -54,7 +55,7 @@ from ...database import (
     touch_conversation,
     update_conversation,
 )
-from ...database.models import ConversationRow
+from ...database.models import AgenticRunRow, ConversationRow
 from ...features.cards import draft_scene_profile
 from ...features.chat_titles import name_chat, title_request
 from ...features.summarization import stream_summary, summary_request
@@ -608,11 +609,26 @@ async def api_get_logs(cid: str, _conv: ConversationRow = Depends(require_conver
     return await get_conversation_logs(cid)
 
 
+def _with_findings(report: Mapping[str, Any], runs: Mapping[str, AgenticRunRow]) -> dict[str, Any]:
+    """A turn's lookups with what each found and did, from this machine's own record of its runs, as the turn's event had them."""
+    if not report:
+        return {}
+    shown = []
+    for run in report.get("runs") or []:
+        kept = runs.get(run["run_id"])
+        found = {"answer": kept["answer"] or "", "sources": kept["sources"], "trace": kept["trace"]} if kept else {}
+        shown.append({**run, **found})
+    return {**report, "runs": shown}
+
+
 async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict[str, Any]]:
     """Inspector data for the replies in *ids* that belong to *cid*, keyed by message id."""
     decisions = await get_messages_decisions(cid, ids)
     logs = await get_director_logs_for_messages(list(decisions))
     events = await get_state_events_for_messages(list(decisions))
+    reports = {mid: log.get("agentic_report") or {} for mid, log in logs.items()}
+    used = {run["run_id"] for report in reports.values() for run in report.get("runs") or []}
+    runs = await get_agentic_runs(cid, used)
     out: dict[int, dict[str, Any]] = {}
     for mid, evaluations in decisions.items():
         log: Mapping[str, Any] = logs.get(mid) or {}
@@ -638,7 +654,7 @@ async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict
                 "dropped": report.get("dropped") or [],
             },
             "decision_evaluations": evaluations,
-            "agentic": log.get("agentic_report") or {},
+            "agentic": _with_findings(reports.get(mid) or {}, runs),
         }
     return out
 

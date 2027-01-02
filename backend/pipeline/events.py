@@ -141,7 +141,7 @@ class DecisionsData(TypedDict):
 
 
 class AgenticData(TypedDict):
-    # Each run the turn used, started or reused, by id; never the text it found.
+    # Each run the turn used, started or reused, by id. The event adds what it found and did; the turn's log does not.
     runs: list[dict[str, Any]]
     # Each agentic fragment that did not run, and why.
     skipped: list[dict[str, Any]]

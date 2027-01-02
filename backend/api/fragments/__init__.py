@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ...analysis import validate_condition
@@ -21,11 +21,15 @@ from ...core import (
     REPLY_EDIT_FIELD_TYPES,
     STATE_COLUMNS,
     STATE_FIELD_TYPE,
+    definition_digest,
+    is_agentic_row,
+    parse_agentic_fragment,
 )
+from ...database import get_agentic_grants
 from ...pipeline import agentic_problems
 from ...pipeline.passes.judge import definition_problems
 
-__all__ = ["DecisionProblems", "checked_interactive_write"]
+__all__ = ["DecisionProblems", "checked_interactive_write", "with_grants"]
 
 _STATE_DEFAULTS = {
     "state_mode": DEFAULT_STATE_MODE,
@@ -142,7 +146,30 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
 
 def checked_interactive_write(payload: dict, existing: Mapping[str, Any] | None = None) -> dict:
     """*payload* for a create (no *existing*) or an update of *existing*, its decision, state, agentic and gate settings kept
-    to their own types and defaulted; :class:`DecisionProblems` when it leaves a definition that would not run."""
+    to their own types and defaulted; :class:`DecisionProblems` when it leaves a definition that would not run.
+
+    Switching a fragment off is always possible, also where a newer version or an import left what this one cannot run.
+    """
+    if existing and payload == {"enabled": False}:
+        return payload
     for checked in (_checked_decision_write, _checked_state_write, _checked_agentic_write, _checked_gate_write):
         payload = checked(payload, existing)
     return payload
+
+
+def _grant(row: Mapping[str, Any], grants: Mapping[str, str]) -> dict[str, str]:
+    """Whether agentic *row* may run as it is now: its ``digest``, which allowing it names, and a ``state`` of ``allowed``, ``none``,
+    ``changed`` since it was allowed, or ``invalid`` for what this version cannot run, with the ``problem``."""
+    problems = agentic_problems(row)
+    fragment = None if problems else parse_agentic_fragment(row)
+    if fragment is None:
+        return {"digest": "", "state": "invalid", "problem": "; ".join(problems)}
+    digest = definition_digest(fragment)
+    given = grants.get(fragment.id)
+    return {"digest": digest, "state": "allowed" if given == digest else "changed" if given else "none", "problem": ""}
+
+
+async def with_grants(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """*rows* of the active profile as the API returns them, each agentic one with its ``agentic_grant``."""
+    grants = await get_agentic_grants() if any(is_agentic_row(row) for row in rows) else {}
+    return [{**row, "agentic_grant": _grant(row, grants)} if is_agentic_row(row) else dict(row) for row in rows]

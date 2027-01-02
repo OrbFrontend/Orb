@@ -375,6 +375,14 @@ class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
 
 class FragmentConditionCheck(BaseModel):
     script: str = ""
+    # For a fragment that runs before there is a reply to read.
+    before_reply: bool = False
+
+
+class AgenticGrant(BaseModel):
+    """The definition the user was shown and allows, by its digest."""
+
+    digest: str
 
 
 class InteractiveFragmentReorder(BaseModel):
@@ -880,6 +888,8 @@ class RegenerateMsg(BaseModel):
     # `/regenerate` and `/super_regenerate` ignore it: they replace an existing assistant row, whose speaker is already recorded
     # on it.
     speaker_member_id: str | None = None
+    # `/regenerate` only: run the turn's agentic fragments anew instead of reusing what they found.
+    look_up_again: bool = False
 
 
 # No `speaker_member_id`: a magic rewrite always re-writes an existing assistant row, so the speaker is the one on that row and

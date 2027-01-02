@@ -27,6 +27,7 @@ import {
   savedReplyIdInView,
   syncGenerationStatus,
 } from "./chat_inspector.js";
+import { setLookups } from "./chat_lookups.js";
 import {
   awaitStep,
   beginTurn,
@@ -712,6 +713,7 @@ async function processSSEStream(resp, container, holder, signal, state = S, seed
   fullResponse = seed;
   // Reset once per exchange; later speakers reuse its result.
   state.lastDecisions = null;
+  setLookups(state, null);
 
   for await (const { event, data } of sseEvents(resp.body, { signal })) {
     if (event === "done" || event === "error") terminalReceived = true;
@@ -925,6 +927,13 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
         const fresh = (state.lastDecisions.skipped || []).filter((entry) => !announced.has(entry.fragment_id));
         const notice = state.lastDecisions.inherited ? "" : skipNoticeText(fresh);
         if (notice) toast(notice);
+      } catch (_) {}
+      break;
+    }
+    case "agentic": {
+      try {
+        setLookups(state, JSON.parse(data));
+        if (isViewing(state)) renderInspector();
       } catch (_) {}
       break;
     }
@@ -1291,15 +1300,15 @@ async function regenerateFromUser(userMsgId) {
   await continueFromUser();
 }
 
-async function regenerate(msgId) {
+async function regenerate(msgId, options) {
   if (!S.activeConvId || !canStartGeneration()) return;
-  await startRegenerate(msgId);
+  await startRegenerate(msgId, options);
 }
 
-function startRegenerate(msgId) {
-  return runStreamRequest(convUrl(S.activeConvId, "messages", msgId, "regenerate"), agentPayload(), {
-    cutoffMsgId: msgId,
-  });
+/** *options* go with the request: `look_up_again` runs the turn's lookups anew instead of reusing what they found. */
+function startRegenerate(msgId, options = {}) {
+  const body = { ...agentPayload(), ...options };
+  return runStreamRequest(convUrl(S.activeConvId, "messages", msgId, "regenerate"), body, { cutoffMsgId: msgId });
 }
 
 /**
@@ -1487,6 +1496,7 @@ registerActions("chat", {
   skip: (_el, e) => skipStep(!!e?.shiftKey),
   continue: () => continueFromUser(),
   regenerate: (el) => regenerate(Number(el.dataset.msgId)),
+  lookUpAgain: (el) => regenerate(Number(el.dataset.msgId), { look_up_again: true }),
   regenerateFromUser: (el) => regenerateFromUser(Number(el.dataset.msgId)),
   superRegenerate: (el) => superRegenerate(Number(el.dataset.msgId)),
   toggleMagic: (el) => toggleMagicInput(Number(el.dataset.msgId)),

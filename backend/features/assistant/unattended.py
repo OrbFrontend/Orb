@@ -17,7 +17,7 @@ from .contracts import AssistantUnavailable, ToolFailure
 from .loop import run_assistant
 from .prompt import RunStyle
 from .tools.scoped import Sources, build_preset_tools, search_scope
-from .tools.search import SEARCH_TOOL, found_summary
+from .tools.search import SEARCH_TOOL
 from .tools.targets import ChatScope
 
 _OPENING = (
@@ -107,7 +107,8 @@ async def _search_first(scope: ChatScope, message: str, known: str, sources: Sou
     started = time.perf_counter()
     try:
         rows = await search_scope(scope, message, known, sources)
-        ok, summary = True, found_summary(message, len(rows))
+        found = f"{len(rows)} result{'' if len(rows) == 1 else 's'}"
+        ok, summary = True, f"Searched for the words of the user's message: {found}."
     except ToolFailure as exc:
         rows, ok, summary = [], False, str(exc)
     spent = round((time.perf_counter() - started) * 1000)

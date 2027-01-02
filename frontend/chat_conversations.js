@@ -1,8 +1,15 @@
 import { registerActions } from "./actions.js";
 import { api } from "./api.js";
 import { onConvSwitch, stopAll as stopAllAudio } from "./audio_player.js";
-import { renderMessages, resetRenderWindow, setMessages, updateContextCounter } from "./chat_core.js";
+import {
+  ensureIndexInWindow,
+  renderMessages,
+  resetRenderWindow,
+  setMessages,
+  updateContextCounter,
+} from "./chat_core.js";
 import { clearInspectedMessage, renderInspector } from "./chat_inspector.js";
+import { setLookups } from "./chat_lookups.js";
 import { inspectMessage } from "./chat_messages.js";
 import { cancelStreamingPaint, restoreStreamingView, syncSendButton, syncStreamControls } from "./chat_stream.js";
 import { resetWorkflowViewportState } from "./chat_workflow.js";
@@ -13,7 +20,7 @@ import { CHEVRON_LEFT_ICON, CHEVRON_RIGHT_ICON } from "./icons.js";
 import { renderInteractiveFragments, renderMoodFragments } from "./library_fragments.js";
 import { chatHeaderAvatarHtml, refreshCharacters, renderCharacters } from "./library_sidebar.js";
 import { reflectConversationWorldActivation, renderWorldsSidebar } from "./lorebooks.js";
-import { closeSidebarDrawer } from "./mobile.js";
+import { closePanelOverChat, closeSidebarDrawer } from "./mobile.js";
 import { closeModal, setModalDismiss, showConfirmModal, showModal, switchTab } from "./modal.js";
 import { begin, beginStream, finish, ownsView, runningFor, settle, streamEvents } from "./operations.js";
 import { updateUserBtn } from "./settings_personas.js";
@@ -40,6 +47,7 @@ import {
   HOME_AVATAR_HTML,
   plural,
   scrollToBottom,
+  scrollToMessage,
   setChatFollowing,
   setChatTitle,
   toast,
@@ -150,6 +158,7 @@ export function resetChatUI() {
   S.lastFeedback = null;
   S.lastState = null;
   S.lastDecisions = null;
+  setLookups(S, null);
   S.directorState = null;
   S.inspectedMsgId = null;
   S.inspectedDirectorData = null;
@@ -438,6 +447,7 @@ export async function selectConversation(id) {
       S.lastFeedback = null;
       S.lastState = null;
       S.lastDecisions = null;
+      setLookups(S, null);
       S.reasoningDirector = "";
       S.reasoningWriter = "";
       S.reasoningEditor = "";
@@ -493,6 +503,20 @@ export async function selectConversation(id) {
       toast(`Conversation failed to load: ${error.message}`, true);
     }
   }
+}
+
+/** Show message *msgId* of chat *id*, opening the chat if it is another one. */
+async function openMessage(id, msgId) {
+  if (S.activeConvId !== id) {
+    if (!S.conversations.some((c) => c.id === id)) return toast("That chat was deleted", true);
+    await selectConversation(id);
+    if (S.activeConvId !== id) return;
+  }
+  const index = S.messages.findIndex((m) => m.id === msgId);
+  if (index < 0) return toast("That message is not on the branch this chat shows", true);
+  if (ensureIndexInWindow(index)) renderMessages();
+  closePanelOverChat();
+  requestAnimationFrame(() => scrollToMessage(msgId));
 }
 
 /** Let go of chat *id*, deleted on the server: if it is the one open, the chat view empties. */
@@ -1191,6 +1215,7 @@ registerActions("conversations", {
   delete: (el) => deleteConversationFromModal(el.dataset.convId, el.dataset.rootId),
   selectChar: (el) => selectChar(el.dataset.charId, el.dataset.source),
   newHere: () => newConversationHere(),
+  openMessage: (el) => openMessage(el.dataset.convId, Number(el.dataset.msgId)),
   history: () => showConvHistoryModal(),
   storySoFar: () => showStorySoFar(),
   rolling: () => showStorySoFar("rolling"),
