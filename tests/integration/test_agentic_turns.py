@@ -3,9 +3,11 @@
 import asyncio
 import json
 import sqlite3
+import sys
 from contextlib import closing
 from pathlib import Path
 
+import httpx
 import pytest
 
 import backend.database as dbmod
@@ -14,9 +16,11 @@ from backend.core import answer_text, text_hash
 from backend.features.assistant.tools import web
 from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient
+from backend.inference.ledger import LEDGER
 from backend.pipeline import entrypoints, handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
 from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
 from tests.integration.test_agentic_runs import _chat, _reply, _script
+from tests.integration.test_endpoint_transport_passes import _anthropic_text, _openai_tool, _Response
 from tests.integration.test_group_chats import _card, _chain, _direct_scene, _group
 
 FACT = "The brass key lies under the {{user}} stone."
@@ -526,3 +530,199 @@ async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm
     llm_mock.enqueue_writer("Under the stone.")
     await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "Well, where is the brass key?"})
     assert (await _last_reply(cid))["content"] == "Under the stone." and "brass key lies" in _requests(llm_mock, "writer")[0]
+
+
+async def test_a_situations_state_is_the_one_before_the_reply_so_a_regenerate_still_reuses(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    await _allowed(client, agentic={"toolset": "character_chats", "situation": "State:\n{{state}}"})
+    for fid, update in (("mood_log", "before_writer"), ("threads", "after_reply")):
+        row = {"id": fid, "label": fid, "description": "Track it.", "field_type": "state", "injection_label": fid}
+        await client.post_checked(URL, json={**row, "state_mode": "entries", "state_update": update, "state_inject": "both"})
+    cid, _ = await _home(client)
+
+    async def writes(events, *states: dict[str, list[str]]) -> None:
+        llm_mock.enqueue_writer("She digs.")
+        for state in states:
+            llm_mock.enqueue_state([{"type": "function", "function": {"name": "update_state", "arguments": state}}])
+        assert not _data(await _run(events), "error")
+
+    await writes(handle_turn(cid, "We arrive."), {"mood_log": ["calm"]}, {"threads": ["the lost key"]})
+    await writes(handle_turn(cid, "Where is the brass key?"), {"mood_log": ["tense"]}, {"threads": ["the open door"]})
+    assert "calm" in model.requests[1] and "the lost key" in model.requests[1]
+    assert "tense" not in model.requests[1] and "the open door" not in model.requests[1]
+    reply = (await _last_reply(cid))["id"]
+    # The user's correction is anchored on the reply as well, and carried to the next one.
+    await client.post_checked(
+        f"/api/conversations/{cid}/state", json={"fragment_id": "threads", "op": "add", "text": "user fact"}
+    )
+    await writes(handle_regenerate(cid, reply), {"mood_log": ["angry"]}, {"threads": ["the shut door"]})
+    assert len(model.requests) == 2 and "The brass key lies" in _requests(llm_mock, "writer")[-1]
+
+
+async def test_a_lookup_reads_what_rolling_compression_took_out_of_the_prompt(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    await _allowed(client, agentic={"toolset": "this_chat", "situation": "{{last_message}}"})
+    await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
+    cid = await client.create("/api/conversations", json={"character_card_id": await _card(client, "Mira")})
+    lines = [
+        "I bury the brass key by the mill. " + "The rain falls. " * 700,
+        "Mira nods.",
+        "We walk.",
+        "She hums.",
+        "We rest.",
+        "Sh.",
+    ]
+    await _chain(cid, [(("user", "assistant")[i % 2], line, None) for i, line in enumerate(lines)])
+    await client.put_checked(f"/api/conversations/{cid}/rolling-compression", json={"threshold": 2048})
+    llm_mock.enqueue_writer("They walked.")
+    llm_mock.enqueue_writer("She digs.")
+    events = await _run(handle_turn(cid, "Where is the brass key?"))
+    assert not _data(events, "error")
+    recap, reply = _requests(llm_mock, "writer")
+    assert "I bury the brass key" in recap and "The brass key lies" not in recap
+    assert "They walked." in reply and "I bury the brass key" not in reply and "The brass key lies" in reply
+    assert _data(events, "agentic")[-1]["runs"][0]["sources"][0]["number"] == 1
+    llm_mock.enqueue_writer("She digs again.")
+    await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
+    assert len(model.requests) == 1 and "The brass key lies" in _requests(llm_mock, "writer")[-1]
+
+
+def _rows(request: str) -> list[dict]:
+    """The search hits a lookup's request ends with."""
+    return json.loads(request.rsplit("\n", 1)[-1])
+
+
+class _Wire:
+    """The servers behind real clients, in place of httpx: ``sent`` holds each request's address and body, and a model call on
+    the Agent's server first waits for ``release``."""
+
+    def __init__(self, monkeypatch, *, slots: int | None = None) -> None:
+        LEDGER.reset()
+        self.sent: list[tuple[str, dict]] = []
+        self.slots = slots
+        self.release = asyncio.Event()
+        self.release.set()
+        monkeypatch.setattr(httpx, "AsyncClient", lambda *args, **kwargs: self)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return False
+
+    async def get(self, url, **kwargs):
+        self.sent.append((url, {}))
+        return httpx.Response(200, json={"total_slots": self.slots}, request=httpx.Request("GET", url))
+
+    def stream(self, method, url, json=None, headers=None):
+        self.sent.append((url, json or {}))
+        if "anthropic" in url:
+            return _Response(_anthropic_text())
+        if "finish" not in str(json):
+            return self._held(_openai_tool("direct_scene", {"moods": []}))
+        rows = _rows(json["messages"][1]["content"][0]["text"])
+        return self._held(_openai_tool("finish", {"found": True, "text": FACT, "sources": [rows[0]["id"]]}))
+
+    def _held(self, lines: list[str]):
+        wire = self
+
+        class Held(_Response):
+            async def aiter_lines(self):
+                await wire.release.wait()
+                async for line in super().aiter_lines():
+                    yield line
+
+        return Held(lines)
+
+    def calls(self, start: int = 0) -> list[str]:
+        """What each request since *start* was."""
+        return [
+            "slots"
+            if "/props" in url
+            else "writer"
+            if "anthropic" in url
+            else "lookup"
+            if "finish" in str(body)
+            else "director"
+            for url, body in self.sent[start:]
+        ]
+
+
+async def _two_servers(client) -> str:
+    """The Writer on an Anthropic Messages route and the Agent on a server of its own; a chat with something to look up."""
+    await _allowed(client)
+    for url, model, lane in (
+        ("https://api.anthropic.com/v1/messages", "claude-haiku-4-5", {}),
+        ("http://agent.test/v1", "agent-model", {"agent_same_as_writer": False}),
+    ):
+        endpoint = await client.post_json("/api/endpoints", json={"url": url, "api_key": "k"})
+        for config in await client.get_json(f"/api/endpoints/{endpoint['id']}/models"):
+            await client.put_checked(f"/api/models/{config['id']}", json={"model_name": model})
+        await client.put_checked(
+            "/api/settings", json={"agent_endpoint_id" if lane else "active_endpoint_id": endpoint["id"], **lane}
+        )
+    return (await _home(client))[0]
+
+
+async def test_a_lookup_runs_on_the_agents_own_server_and_its_answer_reaches_an_anthropic_writer(client, monkeypatch):
+    wire = _Wire(monkeypatch, slots=1)
+    cid = await _two_servers(client)
+    events = await _run(handle_turn(cid, "Where is the brass key?"))
+    assert not _data(events, "error") and not _data(events, "warning")
+    # The Agent's server has one slot: the lookup has it before the Director. The Writer's is not asked about its own.
+    assert wire.calls() == ["slots", "lookup", "director", "writer"]
+    (_, _), (_, lookup), (_, _), (_, writer) = wire.sent
+    assert lookup["model"] == "agent-model" and writer["model"] == "claude-haiku-4-5"
+    assert "tools" not in writer and SHOWN in json.dumps(writer["messages"][-1])
+    prefix = json.dumps([writer["system"], writer["messages"][:-1]])
+    assert "cache_control" in prefix and "brass key lies" not in prefix
+
+    await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
+    assert wire.calls(4) == ["director", "writer"]
+    again = wire.sent[-1][1]
+    assert SHOWN in json.dumps(again["messages"][-1]) and json.dumps([again["system"], again["messages"][:-1]]) == prefix
+
+
+_CLAUDE = """#!{python}
+import json, re, sys
+if sys.argv[1] == "auth":
+    print('{{"loggedIn": true}}')
+    sys.exit()
+blocks = json.loads(sys.stdin.readline())["message"]["content"]
+text = "".join(block["text"] for block in blocks)
+forced = re.search(r"exactly one key, `(\\w+)`", text)
+name = forced and forced[1]
+with open({log!r}, "a") as log:
+    log.write(json.dumps([name, text]) + "\\n")
+ids = re.findall(r'\\\\"id\\\\": ?(\\d+)', text)
+made = {{
+    "assistant_step": {{"tool": "finish", "message": ""}},
+    "finish": {{"found": True, "text": "The brass key lies there.", "sources": [int(ids[0])] if ids else []}},
+}}
+if name == "direct_scene":
+    fields = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"][name]
+    blank = {{key: [] if value["type"] == "array" else "x" for key, value in fields["properties"].items()}}
+    made[name] = {{key: blank[key] for key in fields["required"]}}
+if name is None:
+    delta = {{"type": "content_block_delta", "delta": {{"type": "text_delta", "text": "She digs."}}}}
+    print(json.dumps({{"type": "stream_event", "event": delta}}))
+print(json.dumps({{"type": "result", "structured_output": {{name: made[name]}} if name else None, "usage": {{}}}}))
+"""
+
+
+async def test_a_lookup_runs_through_the_claude_code_cli(client, monkeypatch, tmp_path):
+    log, cli = tmp_path / "calls", tmp_path / "claude"
+    cli.write_text(_CLAUDE.format(python=sys.executable, log=str(log)))
+    cli.chmod(0o755)
+    monkeypatch.setenv("PATH", str(tmp_path))
+    endpoint = await client.post_json("/api/endpoints", json={"url": "claude-code://local"})
+    await client.put_checked("/api/settings", json={"active_endpoint_id": endpoint["id"], "agent_same_as_writer": True})
+    await _allowed(client)
+    cid, _ = await _home(client)
+    events = await _run(handle_turn(cid, "Where is the brass key?"))
+    assert not _data(events, "error") and not _data(events, "warning")
+    assert _data(events, "agentic")[-1]["runs"][0]["answer"] == "The brass key lies there."
+    calls = [json.loads(line) for line in log.read_text().splitlines()]
+    # No schemas go to it, so a run there picks each tool and then fills it.
+    assert [name for name, _ in calls if name in ("assistant_step", "finish")] == ["assistant_step", "finish"]
+    assert calls[-1][0] is None and "The brass key lies there." in calls[-1][1]
