@@ -128,7 +128,7 @@ export function syncAgenticControls() {
     Number(document.getElementById("interactive-frag-cooldown").value) > 0;
   const order =
     _el("inject").value === "writer"
-      ? "It runs beside the Director, which plans without its Answer."
+      ? "It runs beside the Director, which plans without what it finds."
       : `The Director waits for it${limited ? "" : ", which slows down every turn; a condition or a cooldown makes it run less often"}.`;
   _el("hint").textContent = [TOOLSET_HINTS[toolset], order].filter(Boolean).join(" ");
 }
@@ -184,14 +184,15 @@ function _agentHost() {
 function _reach(f) {
   const { toolset, other_personas: others } = _settings(f);
   const host = _agentHost();
-  const model = `the model that runs the Agent${host ? ` (<b>${esc(host)}</b>)` : ""}`;
+  const model = `the model that runs the Agent${host ? `, now <b>${esc(host)}</b>` : ""}. If you change that model, it goes to the new one`;
   const shared = "It runs by itself before replies, whenever it is switched on. It can only read: it changes nothing.";
   if (toolset === "web") {
     const server = S.settings?.searxng_url;
     return [
       `It searches the web ${server ? `through your search server (<b>${esc(_host(server))}</b>)` : "through your search server, once you set one,"} and opens pages from the results.`,
       "<b>Its search words leave this machine, and they can reflect what happens in this chat.</b>",
-      `The recent messages of this chat and the pages it opens go to ${model}. It cannot read your other chats.`,
+      `The recent messages of this chat and the pages it opens go to ${model}.`,
+      "It cannot read your other chats.",
       shared,
     ];
   }
@@ -201,7 +202,8 @@ function _reach(f) {
       others
         ? "That includes chats you played as other personas."
         : "Chats you played only as another persona are left out. Older and imported chats do not say which persona was used, so it reads those.",
-      `What it reads goes to ${model}, and what it finds can turn up in this chat's replies.`,
+      `What it reads goes to ${model}.`,
+      "What it finds can turn up in this chat's replies.",
       shared,
     ];
   }

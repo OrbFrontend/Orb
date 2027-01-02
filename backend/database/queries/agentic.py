@@ -16,6 +16,7 @@ from ..connection import get_db, immediate_tx, select_rows
 from ..models import AgenticRunRow
 from .active_profile import get_active_profile_id
 from .interactive_fragments import decoded_fragment
+from .kept_branches import get_kept_message_ids
 
 
 async def get_agentic_grants(profile_id: str | None = None) -> dict[str, str]:
@@ -93,26 +94,29 @@ async def save_agentic_run(run: AgenticRunRow) -> None:
 
 
 async def _still_true(runs: Sequence[AgenticRunRow]) -> list[AgenticRunRow]:
-    """Those of *runs* whose every source message still exists with the text they were drawn from."""
-    named = {source["message_id"]: None for run in runs for source in run["sources"] if source["kind"] == "message"}
+    """Those of *runs* whose every source message still has the text they were drawn from and, in another chat, is still on the
+    branch that chat keeps. What is true of this chat's own sources follows from the messages a run is asked about."""
+    named = [(run, source) for run in runs for source in run["sources"] if source["kind"] == "message"]
     if not named:
         return list(runs)
     rows = await select_rows(
-        "SELECT id, content FROM messages WHERE id IN (SELECT value FROM json_each(?))", (json.dumps(list(named)),)
+        "SELECT id, content FROM messages WHERE id IN (SELECT value FROM json_each(?))",
+        (json.dumps(list({source["message_id"] for _, source in named})),),
     )
     texts = {row["id"]: text_hash(row["content"]) for row in rows}
-    return [
-        run
-        for run in runs
-        if all(
-            texts.get(source["message_id"]) == source["text_hash"] for source in run["sources"] if source["kind"] == "message"
-        )
-    ]
+    others = {source["message_id"] for run, source in named if source["conversation_id"] != run["conversation_id"]}
+    dropped = others - await get_kept_message_ids(list(others)) if others else set()
+
+    def stands(source: Mapping[str, Any]) -> bool:
+        mid = source.get("message_id")
+        return source["kind"] != "message" or (mid not in dropped and texts.get(mid) == source["text_hash"])
+
+    return [run for run in runs if all(map(stands, run["sources"]))]
 
 
 async def find_agentic_run(cid: str, fragment_key: str, anchor_message_id: int, input_digest: str) -> AgenticRunRow | None:
-    """The newest run about that message that was asked the same and searched to its end, unless what it found was edited or
-    deleted since."""
+    """The newest run about that message that was asked the same and searched to its end, unless what it found was edited,
+    deleted or left behind by a branch switch since."""
     rows = await select_rows(
         "SELECT * FROM agentic_runs WHERE conversation_id = ? AND fragment_key = ? AND anchor_message_id = ? AND input_digest = ? "
         "AND status IN (SELECT value FROM json_each(?)) ORDER BY created_at DESC, rowid DESC LIMIT 1",
@@ -125,7 +129,7 @@ async def get_finished_agentic_runs(
     cid: str, fragment_key: str, message_ids: Sequence[int], *, statuses: Collection[str] = AGENTIC_FINISHED, limit: int
 ) -> list[AgenticRunRow]:
     """The fragment's last finished runs about *message_ids*, latest message first, one a message: its newest, and only if that one
-    has one of *statuses*. One whose sources were edited or deleted since is left out."""
+    has one of *statuses*. One whose sources no longer stand is left out."""
     rows = await select_rows(
         """SELECT * FROM (
                SELECT *, ROW_NUMBER() OVER (PARTITION BY anchor_message_id ORDER BY created_at DESC, rowid DESC) AS nth

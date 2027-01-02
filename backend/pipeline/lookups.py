@@ -70,6 +70,8 @@ class _Lookup:
     task: asyncio.Task[None] | None = None
     # Whether it got one of the turn's lanes.
     began: bool = False
+    # Its Answer as the prompts carry it; empty when it has none. Made with the run, where a failure is the run's and not the turn's.
+    text: str = ""
     # Why the turn ended it, when it did.
     cut: Literal["", "late", "skipped", "stopped"] = ""
     error: Exception | None = None
@@ -77,11 +79,6 @@ class _Lookup:
     @property
     def status(self) -> str:
         return self.record.status if self.record.status in AGENTIC_FINISHED else self.cut or self.record.status
-
-    @property
-    def text(self) -> str:
-        """Its Answer as the prompts carry it; empty when it has none."""
-        return answer_text(self.record.text, self.record.sources) if self.record.status == "found" else ""
 
     @property
     def trace(self) -> dict[str, Any]:
@@ -349,7 +346,11 @@ def _reused(fragment: AgenticFragment, request: LookupRequest, run: AgenticRunRo
         chats=int(trace.get("chats") or 0),
         chats_left_out=int(trace.get("chats_left_out") or 0),
     )
-    return _Lookup(fragment, request, run_id=run["id"], record=record, reused=True, earlier_trace=trace)
+    return _Lookup(fragment, request, run_id=run["id"], record=record, text=_text(record), reused=True, earlier_trace=trace)
+
+
+def _text(record: RunRecord) -> str:
+    return answer_text(record.text, record.sources) if record.status == "found" else ""
 
 
 async def _run(
@@ -376,6 +377,7 @@ async def _run(
                 message=message,
                 record=lookup.record,
             )
+            lookup.text = _text(lookup.record)
 
     working = asyncio.ensure_future(work())
     cut = asyncio.ensure_future(token.wait())
@@ -394,7 +396,7 @@ async def _run(
             lookup.record.reason = reason
     elif isinstance(ended, Exception):
         logger.error("Agentic fragment %r failed", lookup.fragment.id, exc_info=ended)
-        lookup.error = ended
+        lookup.error, lookup.record.status = ended, "failed"
         lookup.record.reason = " ".join(part for part in _reason(ended) if part)
     try:
         await db.save_agentic_run(_row(ctx, lookup, anchor_id, created_at))

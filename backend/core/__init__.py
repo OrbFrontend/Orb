@@ -21,6 +21,7 @@ from .agentic import (
     marked_answers,
     parse_agentic_fragment,
     text_hash,
+    web_host,
 )
 from .card_scripts import CardScripts
 from .decisions import (

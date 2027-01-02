@@ -172,6 +172,15 @@ def _named(names: Sequence[str]) -> str:
     return ", ".join(unique[:_NAMED_SOURCES]) + (f" and {more} more" if more > 0 else "")
 
 
+def web_host(url: str) -> str:
+    """The host of an http(s) address; empty for anything else, a malformed one included."""
+    try:
+        parts = urlsplit(url)
+        return (parts.hostname or "") if parts.scheme in ("http", "https") else ""
+    except ValueError:
+        return ""
+
+
 def answer_text(text: str, sources: Sequence[Mapping[str, Any]]) -> str:
     """An Answer as the prompts and the Inspector show it: where it comes from, then what was found.
 
@@ -181,7 +190,7 @@ def answer_text(text: str, sources: Sequence[Mapping[str, Any]]) -> str:
     own = [f"#{source['number']}" for source in sources if source["kind"] == "message" and "chat" not in source]
     others = [f"“{source['chat']}” with {source.get('with') or 'no character'}" for source in sources if "chat" in source]
     pages = [
-        f"{source['title']} ({urlsplit(source['url']).hostname})" if source["title"] else source["url"]
+        f"{source['title']} ({web_host(source['url']) or source['url']})" if source["title"] else source["url"]
         for source in sources
         if source["kind"] == "page"
     ]

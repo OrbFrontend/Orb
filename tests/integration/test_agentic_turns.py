@@ -10,7 +10,7 @@ import pytest
 
 import backend.database as dbmod
 from backend.api import deps
-from backend.core import text_hash
+from backend.core import answer_text, text_hash
 from backend.features.assistant.tools import web
 from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient
@@ -198,8 +198,14 @@ async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(
     assert "brass key lies" not in request + model.requests[3] and "A spoon lies there." in request
     await writes(handle_regenerate(cid, reply))
     assert len(model.requests) == 4
-    await dbmod.delete_conversation(other)
+    # Off the branch the other chat keeps.
+    leaf = (await dbmod.get_messages(other))[-1]["id"]
+    await dbmod.add_message(other, "user", "Another way.", 0, parent_id=None, advance_leaf=True)
     assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 5
+    await dbmod.set_active_leaf(other, leaf)
+    assert "A spoon lies there." in await writes(handle_regenerate(cid, reply, look_up_again=True))
+    await dbmod.delete_conversation(other)
+    assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 7
 
 
 async def test_look_up_again_asks_anew_and_the_inspector_shows_what_was_found(client, llm_mock, monkeypatch):
@@ -231,7 +237,8 @@ async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_it
 
     async def results(base, query):
         asked.append((base, query))
-        return [{"title": "The Keep", "url": url, "content": "A castle."}]
+        bad = [{"title": "Bad", "url": address} for address in ("http://[bad", "ftp://wiki.example/keep", "https://")]
+        return [*bad, {"title": "The Keep", "url": url, "content": "A castle."}]
 
     async def fetch(address):
         return "The Keep", "The keep has four towers."
@@ -264,6 +271,24 @@ async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_it
     # Only the words the model chose left the machine, and it had no tool for the chats.
     assert asked == [("http://searx.local", "keep towers")]
     assert {tool["function"]["name"] for tool in sent[0]["tools"]} == {"finish", "search_web", "read_web_page"}
+    # No page, no source; and an address saved as one all the same is named as it is.
+    assert "http://[bad" not in sent[1]["messages"][-1]["content"] and '"url": "ftp' not in sent[1]["messages"][-1]["content"]
+    assert "Bad (http://[bad)" in answer_text("x", [{"kind": "page", "url": "http://[bad", "title": "Bad"}])
+
+
+async def test_what_goes_wrong_with_a_finished_run_is_the_runs_own_failure(client, llm_mock, monkeypatch):
+    _Model(monkeypatch)
+    await _allowed(client)
+    cid, _ = await _home(client)
+
+    def broken(text, sources):
+        raise ValueError("no such page")
+
+    monkeypatch.setattr(lookups, "answer_text", broken)
+    llm_mock.enqueue_writer("A reply.")
+    events = await _run(handle_turn(cid, "Where is the brass key?"))
+    assert not _data(events, "error") and [run["status"] for run in _data(events, "agentic")[-1]["runs"]] == ["failed"]
+    assert (await _last_reply(cid))["content"] == "A reply."
 
 
 async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client):

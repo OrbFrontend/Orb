@@ -40,6 +40,21 @@ async def get_branch_ends(card_ids: Sequence[str] | None = None) -> dict[str, in
     return {row["id"]: row["active_leaf_id"] for row in rows}
 
 
+async def get_kept_message_ids(message_ids: Sequence[int]) -> set[int]:
+    """Those of *message_ids* that are on the kept branch of their chat as it is now."""
+    wanted = json.dumps(list(message_ids))
+    chats = await select_rows(
+        "SELECT DISTINCT c.id, c.active_leaf_id FROM messages m JOIN conversations c ON c.id = m.conversation_id "
+        "WHERE m.id IN (SELECT value FROM json_each(?)) AND c.active_leaf_id IS NOT NULL",
+        (wanted,),
+    )
+    rows = await select_rows(
+        f"{_BRANCHES} SELECT id FROM branch WHERE id IN (SELECT value FROM json_each(?))",  # nosec B608 -- fixed text
+        (json.dumps({row["id"]: row["active_leaf_id"] for row in chats}), wanted),
+    )
+    return {row["id"] for row in rows}
+
+
 async def get_branch_personas(ends: Mapping[str, int]) -> dict[str, list[tuple[int | None, str]]]:
     """The personas, by id and name, the user wrote as on each of the branches that end at *ends*; a branch that records none
     has no entry."""

@@ -33,10 +33,10 @@ const _time = (ms) => (ms < 1000 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
 function _metaText(run) {
   const trace = run.trace || {};
   const bits = [_time(run.elapsed_ms || 0)];
-  if (trace.model_calls) bits.push(_count(trace.model_calls, "call"));
+  if (trace.model_calls) bits.push(_count(trace.model_calls, "model call"));
   if (trace.prompt_tokens || trace.completion_tokens) {
     bits.push(
-      `${(trace.prompt_tokens || 0).toLocaleString()} in, ${(trace.completion_tokens || 0).toLocaleString()} out`,
+      `${(trace.prompt_tokens || 0).toLocaleString()} tokens in, ${(trace.completion_tokens || 0).toLocaleString()} out`,
     );
   }
   // The time and tokens are those of the run that found it, not of this reply.
@@ -58,7 +58,7 @@ function _sourceHtml(source) {
 
 function _reachText(run) {
   if (!run.chats) return "";
-  const left = run.chats_left_out ? `, ${run.chats_left_out.toLocaleString()} left out for their persona` : "";
+  const left = run.chats_left_out ? `, ${run.chats_left_out.toLocaleString()} left out, played as another persona` : "";
   return `${_count(run.chats, "chat")} searched${left}`;
 }
 

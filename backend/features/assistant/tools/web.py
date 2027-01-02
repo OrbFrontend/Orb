@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import httpx
 from pydantic import Field
 
+from ....core import web_host
 from ....core.settings import Settings
 from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet, encode_result
 from .reads import text_page
@@ -240,6 +241,9 @@ def build_web_tools(settings: Settings, *, returned: dict[str, FoundPage] | None
         if not base:
             raise ToolFailure(_NOT_SET)
         found = await _search(base, args.query)
+        if returned is not None:
+            # What the run returns is a source later, which has to name a page.
+            found = [row for row in found if web_host(str(row["url"]))]
         rows = [
             {
                 "title": clip(row.get("title"), _TITLE_CHARS),
