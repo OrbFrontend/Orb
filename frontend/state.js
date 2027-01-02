@@ -77,6 +77,7 @@ export const S = {
   lastState: null, // the current turn's state changes, rejections, and dropped corrections
   // In-flight decisions; the Inspector reads stored records after the reply exists.
   lastDecisions: null,
+  lastLookups: null, // what the current turn's agentic fragments found, with why others did not run
   reasoningPassActive: 0,
   reasoningPassSelected: 0,
   reasoningUserOverride: false,
@@ -84,6 +85,7 @@ export const S = {
   toolCallsOpen: false,
   injectionBlockOpen: false,
   decisionsOpen: true,
+  lookupsOpen: true,
   feedbackOpen: true,
   stateChangesOpen: true,
   inlineInspectorOpen: true, // the in-chat Inspector blocks, shared by every reply
@@ -190,6 +192,7 @@ const conversationKeys = `
   expressionPlayback attachments contextSize pendingRefineDiff editorDraftBaseline turnError groupCast
   pinnedSpeakerId consumedSpeakerId directorState
   lastDirectorData reasoningDirector reasoningWriter reasoningEditor lastFeedback lastState lastDecisions
+  lastLookups
   reasoningPassActive reasoningPassSelected reasoningUserOverride inspectedMsgId inspectedDirectorData
   inspectedReasoning inspectedReasoningSelected reasoningByPass sceneIntro cardMoodFragments
   cardInteractiveFragments rejectedWorkflowAtts activeWorldIds

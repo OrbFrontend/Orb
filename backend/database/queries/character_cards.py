@@ -11,6 +11,7 @@ from typing import Any, cast
 import aiosqlite
 
 from ...core import (
+    AGENTIC_FIELD_TYPE,
     DECISION_COLUMNS,
     DECISION_FIELD_TYPE,
     DEFAULT_DECISION_INJECT,
@@ -180,6 +181,9 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
         # indefinitely, so they are mapped to state fragments here, permanently.
         entry = upgrade_legacy_fragment(raw_entry)
         raw_type = _text(entry, "field_type", "string")
+        if raw_type == AGENTIC_FIELD_TYPE:
+            # Not run from a card, which can be somebody else's; the card keeps the entry, and the fragment list says so.
+            continue
         is_state = raw_type == STATE_FIELD_TYPE
         condition = entry.get("gate_script", "") if raw_type in EDITOR_FIELD_TYPES else ""
         row = cast(
@@ -207,6 +211,7 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
                     key: int(raw_type in REPLY_EDIT_FIELD_TYPES and entry.get(key) is True)
                     for key in ("gate_script_strict", "gate_question_strict")
                 },
+                "agentic": None,
             },
         )
         if raw_type == DECISION_FIELD_TYPE:

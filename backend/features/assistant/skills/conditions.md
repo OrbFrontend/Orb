@@ -1,9 +1,11 @@
-The condition language of recast, rewrite and feedback fragments: syntax, what it can measure in the chat's messages, quoting, and {{condition}} in a fragment's description
-before writing or fixing a condition, or when explaining what makes a recast, rewrite or feedback fragment run or skip
+The condition language of recast, rewrite, feedback and agentic fragments: syntax, what it can measure in the chat's messages, quoting, and {{condition}} in a fragment's description
+before writing or fixing a condition, or when explaining what makes a recast, rewrite, feedback or agentic fragment run or skip
 
-A condition is an exact check on a reply's text that costs no model call. Only recast, rewrite and feedback fragments have one. The fragment runs only when it is true; an empty condition runs every turn. It is checked before any gate_question, so the Judge is asked only when it holds. A condition that cannot run, or whose patterns run past their shared 500 ms, never runs the fragment.
+A condition is an exact check on the chat's text that costs no model call. Only recast, rewrite, feedback and agentic fragments have one. The fragment runs only when it is true; an empty condition runs every turn. It is checked before any gate_question, so the Judge is asked only when it holds. A condition that cannot run, or whose patterns run past their shared 500 ms, never runs the fragment.
 
 A fragment is checked only while enabled, with the Agent switch on and the post_writer switch too (list_fragments notes when one is off), and not resting from cooldown_turns. What a condition read on a past turn is only in the Inspector's Tool Calls, as a fragment_condition entry with the values read, whether it passed, and any error.
+
+An agentic fragment in the director stage is checked before the reply is written, so its condition cannot read ai(0) or use echo: start at user(0) and ai(1). It needs the pre_writer switch. One in the editor stage runs on the finished reply, reads ai(0) like the others and needs post_writer. {{condition}} does not work in its description, and the Inspector lists a skip under Agentic fragments.
 
 Syntax: Python expression syntax, but only numbers, + - * / %, < <= > >= == != (they chain: 0 < ai(0).words < 100), in, not in, and, or, not, and parentheses. The condition, and each side of and, or and not, must be a check (a comparison, contains, starts_with, ends_with, any or all): ai(0).count("just") > 0, not ai(0).count("just"). A check is not a number: write ai(0).contains("just"), never ai(0).contains("just") > 0; there is no True or False. A condition that reads nothing is refused. x / 0 and x % 0 give 0. Quoted text is only a function's argument.
 

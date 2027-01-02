@@ -24,7 +24,7 @@ turn on **Think** in the [options](options.md) for harder requests.
 drawer's header. On a narrow screen it is in the header's actions menu, and in
 the document header as a speech-bubble icon.
 
-The panel opens on the right, in place of the Tools panel or the Inspector, and
+The panel opens on the right, in place of the Workflows panel or the Inspector, and
 stays open as you move between chats, documents, and the library. On a narrow
 screen it slides over the page; tap beside it or press Back to close it.
 
@@ -36,7 +36,7 @@ mark while one runs and counts the changes waiting for your review.
 | Area | It can | Try |
 |---|---|---|
 | Characters and personas | Read, create, and edit cards (description, greetings, tags…) and personas; switch the active persona; delete a character | "Tighten this character's description." |
-| Chats and messages | Read and search a chat, edit or delete messages, start, rename, copy, and delete chats, find and show a branch, lock a persona to a chat; regenerate, rewrite, or continue a reply, or send your next message | "Help me find a lost chat branch." |
+| Chats and messages | Read a chat, search one or all of them, edit or delete messages, start, rename, copy, and delete chats, find and show a branch, lock a persona to a chat; regenerate, rewrite, or continue a reply, or send your next message | "Help me find a lost chat branch." |
 | Worlds and lore | Create worlds and entries, edit entries, set keywords and switches, attach a world to a chat, link characters to a world, delete worlds and entries; list the entries in effect for a chat | "Update the active lorebooks based on how the story has progressed." |
 | Fragments | Read, create, and edit mood and interactive fragments, including decisions and [Condition gates](../fragment-conditions.md) | "Add a decision fragment: does she trust him yet?" |
 | Settings and phrase bank | Read the pipeline switches; turn Pre-Writer and Post-Writer Fragments, Output Auditor, Agentic Lorebook, and workflows on or off; add and delete banned phrases | "Turn off the Pre-Writer Fragments for now." |

@@ -5,7 +5,7 @@ machine by a small Whisper model; no audio leaves Orb.
 
 ## Start dictating
 
-1. Open the tools panel, choose **Secondary**, and find **Speech-to-Text**.
+1. Open **Workflows → Secondary** and enable **Speech-to-Text**.
 2. Select **Download speech recognizer** (about 250 MB).
 3. A microphone appears beside **Send**. The first time you use it, your browser
    asks for microphone access.

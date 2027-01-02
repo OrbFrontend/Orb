@@ -190,15 +190,15 @@ const COPY = {
     criterionPlaceholder: "What this outcome means",
   },
   choice: {
-    question: "a question the Judge answers by picking one option below",
-    questionPlaceholder: "Which of these best describes how {{char}} takes the current request?",
+    question: "the Judge selects one option below",
+    questionPlaceholder: "How does {{char}} react to the latest message?",
     outcome: "Option",
     criterionPlaceholder: "What this option means",
-    note: 'Tip: for a "none of these" case, put that option first with empty guidance and resolve with "First option gates, else random". When the Judge finds it likeliest, nothing is rolled or injected.',
+    note: "For a “none of these” outcome, make it the first option, leave its guidance blank, and select “First option gates, else random”. If the Judge ranks it first, Orb skips the roll and injects nothing.",
   },
   score: {
-    question: "what the Judge places on the scale below",
-    questionPlaceholder: "How far the current request pushes {{char}} past their patience.",
+    question: "what the Judge rates on the scale below",
+    questionPlaceholder: "How frustrated is {{char}} by the latest message?",
     outcome: "Level",
     criterionPlaceholder: "What this level means",
   },
@@ -261,7 +261,7 @@ function _innerHtml() {
   if (!_draft) return "";
   const config = decisionConfig();
   if (!config) {
-    return `<div class="decision-problem">Could not load the decision configuration, so the question controls cannot be rendered. Reopen this fragment once the app can reach <code>/api/decisions/config</code>.</div>`;
+    return `<div class="decision-problem">Could not load the decision settings. Check your connection to Orb and reopen the fragment.</div>`;
   }
   const { type, resolution } = _draft;
   const copy = COPY[type] || COPY.noul;
@@ -271,11 +271,11 @@ function _innerHtml() {
       ? [
           "confidence_floor",
           "Min confidence",
-          "Discard answers the Judge is less sure of than this; blank = never",
+          "Skip answers below this confidence level. Leave blank to accept any confidence level.",
           "off",
         ]
       : resolution === "threshold"
-        ? ["threshold", "Threshold", "Resolves true at or above this probability", "0.5"]
+        ? ["threshold", "Threshold", "Choose True when the probability meets or exceeds this threshold.", "0.5"]
         : null;
   return `
     ${config.configured ? "" : `<div class="decision-status">No Judge endpoint configured. Set one under <strong>Endpoints → Judge</strong>.</div>`}
@@ -337,7 +337,7 @@ function _optionsHtml(config, type, copy) {
         </div>
         <div class="decision-cell decision-cell-output">
           <span class="decision-cell-label" aria-hidden="true">${outputHead}</span>
-          <textarea rows="2" data-opt="${index}" data-field="output" aria-label="What the story does" placeholder="What happens on a hit">${esc(option.output)}</textarea>
+          <textarea rows="2" data-opt="${index}" data-field="output" aria-label="What the story does" placeholder="Guidance for this outcome">${esc(option.output)}</textarea>
         </div>
         ${
           editable

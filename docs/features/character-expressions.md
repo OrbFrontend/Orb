@@ -58,8 +58,8 @@ The first part appears automatically. Select **Next · Space**, or press **Space
 outside text inputs, to reveal more. Earlier text stays visible. Group replies
 play in speaker order, and the last expression stays until the next turn.
 
-Expression-based rendering keeps **Hide until baked** on. The full reply is
-saved even while parts are hidden.
+With expression playback on, **Hide replies until complete** always applies to
+characters with expressions. Orb saves the full reply even while parts are hidden.
 
 Characters without expression images and replies containing HTML or fenced code
 appear as one part. If emotion detection fails, the whole reply appears.

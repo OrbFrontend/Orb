@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Collection, Mapping, Sequence
 from typing import Any
 
-from ..core import REPLY_EDIT_FIELD_TYPES, STATE_FIELD_TYPE, ChatMessage, Macros
+from ..core import REPLY_EDIT_FIELD_TYPES, STATE_FIELD_TYPE, ChatMessage, Macros, is_director_fragment
 from ..core.settings import Settings
 from ..database.models import PhraseGroup
 from ..inference import CachedBase, LLMClient, lane_template_thinking
@@ -16,7 +16,6 @@ from ..workflows.enablement import disabled_workflow_tool_names
 from .passes.director import build_direct_scene_override
 from .passes.editor import build_feedback_override, feedback_active
 from .passes.state import StateContract
-from .passes.state.contract import NON_SCENE_FIELD_TYPES
 from .predicates import agent_enabled
 from .state import ModelLane, PipelineConfig
 from .tools import AGENT_PASS_TOOLS
@@ -113,7 +112,7 @@ def split_interactive_fragments(
     are routed by their own settings (see :class:`StateContract`). Reply edits are the recast and rewrite fragments
     together, because they run as one ordered step.
     """
-    scene = [df for df in fragments if df.get("field_type") not in NON_SCENE_FIELD_TYPES]
+    scene = [df for df in fragments if is_director_fragment(str(df.get("field_type") or ""))]
     feedback = [df for df in fragments if df.get("field_type") == "feedback"]
     state = [df for df in fragments if df.get("field_type") == STATE_FIELD_TYPE]
     reply_edits = [df for df in fragments if df.get("field_type") in REPLY_EDIT_FIELD_TYPES]

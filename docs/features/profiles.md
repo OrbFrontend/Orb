@@ -3,7 +3,7 @@
 A **profile** is a named setup you switch between from the picker under the Orb
 title. Each profile owns:
 
-- the pipeline switches: Agent, tools, agentic lorebook, individual Director
+- the settings for Main Workflows, Agentic Lorebook, individual Director
   fragments, Prevent prompt overrides, reasoning, and the Editor's audit
   checks
 - whether a reply streams or appears when it is done
@@ -16,7 +16,7 @@ title. Each profile owns:
 - Prose Rewriter's **Rewrite every reply automatically**
 - Image Generation's styles, camera, scene skills, and prompter options
 - its own [Prompt Layout](prompt-layout.md)
-- its own fragments: mood, state, decision, recast, and rewrite
+- its own mood, scene, state, decision, agentic, feedback, recast, and rewrite fragments
 - its own [phrase bank](anti-slop.md), with its suggestions and dismissals
 - which [Worlds](lorebooks.md) are global
 

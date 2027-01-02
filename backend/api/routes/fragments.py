@@ -26,10 +26,12 @@ from ...database import (
     update_interactive_fragment,
     update_mood_fragment,
 )
-from ...features.assistant.tools import retarget_fragment
+from ...features.assistant.tools import decide_saved_proposal, retarget_fragment, revise_saved_proposal
+from ..assistant import HOST
 from ..deps import profile_change_fence
-from ..fragments import DecisionProblems, checked_interactive_write
+from ..fragments import DecisionProblems, checked_interactive_write, with_problems
 from ..schemas import (
+    AgenticProposalRevise,
     FragmentConditionCheck,
     InteractiveFragmentCreate,
     InteractiveFragmentReorder,
@@ -104,7 +106,7 @@ async def api_delete_mood_fragment(fid: str):
 
 @router.get("/api/interactive-fragments")
 async def api_list_interactive_fragments():
-    return await get_interactive_fragments()
+    return with_problems(await get_interactive_fragments())
 
 
 @router.post("/api/interactive-fragments")
@@ -117,7 +119,7 @@ async def api_create_interactive_fragment(data: InteractiveFragmentCreate):
     result = await create_interactive_fragment(_checked(data.model_dump()))
     if not result:
         raise HTTPException(status_code=500, detail="Failed to create interactive fragment")
-    return result
+    return with_problems([result])[0]
 
 
 @router.get("/api/interactive-fragments/condition-vocabulary")
@@ -128,14 +130,14 @@ async def api_condition_vocabulary():
 @router.post("/api/interactive-fragments/condition-check")
 async def api_check_fragment_condition(data: FragmentConditionCheck):
     """Why a fragment condition would not run, for the form's live check, ``""`` when it would; and what it means."""
-    problem = validate_condition(data.script)
+    problem = validate_condition(data.script, before_reply=data.before_reply)
     return {"problem": problem, "meaning": "" if problem else describe_condition(data.script)}
 
 
 @router.put("/api/interactive-fragments/reorder")
 async def api_reorder_interactive_fragments(data: InteractiveFragmentReorder):
     try:
-        placed = await reorder_interactive_fragments(data.ids)
+        placed = await reorder_interactive_fragments(data.ids, stage=data.stage)
     except InteractiveFragmentReorderLaneMismatch as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
     if placed is None:
@@ -162,7 +164,7 @@ async def api_update_interactive_fragment(fid: str, data: InteractiveFragmentUpd
     result = await update_interactive_fragment(fid, payload)
     if not result:
         raise HTTPException(status_code=404, detail="Interactive fragment not found")
-    return result
+    return with_problems([result])[0]
 
 
 @router.delete("/api/interactive-fragments/{fid}")
@@ -170,3 +172,22 @@ async def api_delete_interactive_fragment(fid: str):
     if not await delete_interactive_fragment(fid):
         raise HTTPException(status_code=404, detail="Interactive fragment not found")
     return {"ok": True}
+
+
+# Changes that agentic fragments proposed --
+
+
+@router.post("/api/agentic-proposals/{proposal_id}/{decision}")
+async def api_decide_agentic_proposal(proposal_id: str, decision: Literal["apply", "undo", "reject"]):
+    """Apply, undo or reject one change; answers the verdict, what it wrote, and the proposal as it now stands.
+
+    ``applied``, ``undone`` and ``rejected`` are done. ``stale``, its text changed since; ``missing``, its target or the proposal
+    is gone; ``refused``, it was decided on already: nothing was written.
+    """
+    return await decide_saved_proposal(proposal_id, decision, HOST)
+
+
+@router.put("/api/agentic-proposals/{proposal_id}")
+async def api_revise_agentic_proposal(proposal_id: str, data: AgenticProposalRevise):
+    """Replace what one pending text change writes with the user's own *text*; ``revised``, or as above."""
+    return await revise_saved_proposal(proposal_id, data.text, HOST)

@@ -1,6 +1,7 @@
 import { registerActions } from "./actions.js";
+import { setProposalRefresh } from "./agentic_proposals.js";
 import { onRefreshRequired, reloadPage } from "./api.js";
-import { initAssistant } from "./assistant_chat.js";
+import { initAssistant, refreshResources } from "./assistant_chat.js";
 import { initAudioPlayer } from "./audio_transport.js";
 import {
   closeSidebarPortrait,
@@ -16,6 +17,7 @@ import {
   toggleInspector,
 } from "./chat.js";
 import { initComposer, renderComposerControls } from "./chat_composer.js";
+import { inspectMessage } from "./chat_inspector.js";
 import { initDocumentMode, leaveDocumentMode, loadDocuments } from "./document.js";
 import { renderDocAuditPane } from "./document_audit.js";
 import { handleExpressionPlaybackKey } from "./expression_playback.js";
@@ -164,6 +166,10 @@ async function initAll() {
   initMobileUi({ closeBurger, closeSidebarPortrait });
   setWorldProposalRefresh(refreshConversationMessages);
   initWorldProposalActions();
+  setProposalRefresh(async (resources) => {
+    await Promise.all([refreshResources(resources), refreshConversationMessages()]);
+    if (S.inspectedMsgId != null) await inspectMessage(S.inspectedMsgId);
+  });
   initDocumentMode();
   // Each panel's owner fills it as its data loads; the document pane waits for settings below.
   restoreUtilityPanel("tools-panel");

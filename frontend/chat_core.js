@@ -1,3 +1,4 @@
+import { agenticProposalsHtml } from "./agentic_proposals.js";
 import { api, apiFetch } from "./api.js";
 import { messageDisplaySource } from "./card_scripts.js";
 import { renderTurnError } from "./chat_error.js";
@@ -461,7 +462,7 @@ function _messageHtml(m, num, avatars, playback) {
   const attachmentsHtml = renderUserAttachments(m.user_attachments);
   const workflowArtifactsHtml = _renderWorkflowArtifacts(m);
   const rejectionHtml = _renderWorkflowRejection(m);
-  const proposalsHtml = messageProposalsHtml(m);
+  const proposalsHtml = messageProposalsHtml(m) + agenticProposalsHtml(m);
   const isProseRewriting = !!m.id && m.id === S.proseRewriteMsgId;
   const rewritingHtml = isProseRewriting
     ? `<span class="msg-rewriting"><span class="dot"></span>Rewriting prose…</span>`

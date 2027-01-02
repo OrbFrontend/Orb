@@ -3,6 +3,7 @@ const STEP_LABELS = {
   director: "Directing the scene…",
   rolling_compression: "Compressing earlier messages…",
   judge: "Judging decisions…",
+  agentic: "Waiting for agentic fragments…",
   lorebook: "Consulting the lorebook…",
   state: "Updating state…",
   writer: "Writing the reply…",
@@ -18,6 +19,7 @@ const STEP_LABELS = {
 // The verb alone, for a narrow strip that also names a fragment.
 const STEP_SHORT_LABELS = {
   director: "Directing",
+  agentic: "Waiting",
   state: "Updating state",
   recast: "Recasting",
   rewrite: "Rewriting",
@@ -46,6 +48,8 @@ const SKIP_NAMES = {
 const skipName = (scope) => {
   const name = SKIP_NAMES[scope?.step] || "step";
   const label = typeof scope?.label === "string" ? scope.label.trim() : "";
+  // The label is either a fragment name or a count such as "2 agentic fragments".
+  if (scope?.step === "agentic") return `wait for ${label || "agentic fragments"}`;
   return label ? `${name} “${label}”` : name;
 };
 

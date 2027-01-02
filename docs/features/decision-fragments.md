@@ -117,15 +117,14 @@ and middle rulings, and finally closing rulings. Each group keeps list order.
 A card's opening decision therefore comes before the global Director values,
 and a global closing decision comes after the card's values.
 
-The list marks a decision its place makes skip with **!**.
+The list marks decisions skipped because of their position with **!**.
 
 A character card's decisions follow the card's own Director fragments in the
 same way: above the card's first, between two, or below its last. A card with
 only decisions asks them above the Director.
 
-Decisions run under **Pre-Writer Fragments** in the Workflows panel. When it or
-the Agent is off, no decision is asked and none is injected; cooldowns still
-age.
+Enable **Main Workflows** and **Pre-Writer Fragments** under **Workflows → Main**.
+If either is off, Orb skips decisions and their cooldowns continue to count down.
 
 ## Inject
 

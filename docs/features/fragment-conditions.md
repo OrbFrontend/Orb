@@ -14,6 +14,11 @@ holds.
 The [Length Guard](length-guard.md) is a rewrite fragment with the condition
 `ai(0).words > 240`.
 
+Orb checks an [agentic fragment's](agentic-fragments.md) **Condition gate** when the
+fragment would run. In the **Judge & Director** section, you can reference your
+latest message (`user(0)`) and earlier replies (`ai(1)` and further back). The
+current reply (`ai(0)`) is available only in the **Editor** section.
+
 ## Use cases
 
 **Length and shape**

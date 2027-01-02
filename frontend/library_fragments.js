@@ -4,6 +4,15 @@ import { decisionConfig, loadDecisionConfig } from "./decisions.js";
 import { initDragReorder } from "./drag_reorder.js";
 import { GRIP_ICON } from "./icons.js";
 import {
+  agenticAdvancedHtml,
+  agenticRunsAfterReply,
+  agenticSettingsHtml,
+  openAgenticAdvanced,
+  readAgenticSettings,
+  runsAfterReply,
+  syncAgenticControls,
+} from "./library_agentic.js";
+import {
   applyDecisionProblems,
   decisionDraftProblems,
   decisionSectionHtml,
@@ -15,7 +24,7 @@ import {
 import { closeModal, closeSubModal, confirmDelete, showModal, showSubModal } from "./modal.js";
 import { S, subscribe, upgradeLegacyFragment } from "./state.js";
 import { refreshState, updateStateTab } from "./state_panel.js";
-import { $, boolFlag, esc, escAttr, toast } from "./utils.js";
+import { $, boolFlag, esc, escAttr, plural, toast } from "./utils.js";
 import { validate } from "./validate.js";
 
 const _dragAndDropContainers = new WeakSet();
@@ -65,18 +74,18 @@ export function renderMoodFragments() {
 function _moodFragFormHtml(d, lockId) {
   return `<div class="align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(unique identifier)</span></label>
         <input id="frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="terse"></div>
-      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(display name)</span></label>
         <input id="frag-label" value="${escAttr(d.label)}" placeholder="Terse"></div>
     </div>
-    <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(tells the Director when to activate)</span></label>
-      <input id="frag-desc" value="${escAttr(d.description)}" placeholder="The scene is finalizing and deserves a spontaneous haiku."></div>
-    <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into the writer context when this mood is active)</span></label>
-      <textarea id="frag-text" class="autosize" style="--rows:4" placeholder="Write the reply like a haiku, strictly following haiku format (5-7-5).">${esc(d.prompt_text)}</textarea></div>
+    <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(when the Director should activate this mood)</span></label>
+      <input id="frag-desc" value="${escAttr(d.description)}" placeholder="Use short replies during fast-paced action scenes."></div>
+    <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into Scene Guidance while active)</span></label>
+      <textarea id="frag-text" class="autosize" style="--rows:4" placeholder="Keep the reply to one or two short sentences.">${esc(d.prompt_text)}</textarea></div>
     <div class="field">
-      <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected if this fragment is removed next turn)</span></label>
-      <textarea id="frag-neg" class="autosize" style="--rows:3" placeholder="Stop writing like it's a haiku.">${esc(d.negative_prompt || "")}</textarea>
+      <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected when the Director deactivates this mood)</span></label>
+      <textarea id="frag-neg" class="autosize" style="--rows:3" placeholder="Return to the usual reply length.">${esc(d.negative_prompt || "")}</textarea>
     </div>
     <div class="field-row">
       <div class="field"><label>Cooldown (turns)</label>
@@ -172,19 +181,28 @@ const INTERACTIVE_LANES = [
   {
     id: "director",
     label: "Judge & Director",
-    hint: "Runs top to bottom: the Director directs the scene the writer works from, and a decision asks the Judge at its place",
+    hint: "The Judge and Director process fragments from top to bottom. Agentic fragments here start when the turn begins.",
   },
   {
     id: "state",
     label: "State",
-    hint: "Kept across turns; updated by the Agent or by you in the Inspector's State tab",
+    hint: "State carries over between turns. The Agent can update it, or you can edit it in Inspector → State.",
   },
-  { id: "editor", label: "Editor", hint: "Acts on the reply after it is written" },
+  {
+    id: "editor",
+    label: "Editor",
+    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes. Agentic fragments here run on the finished reply.",
+  },
 ];
+
+// In the Director's lane for their order, but never fields it fills; mirrors backend is_director_fragment.
+const BESIDE_DIRECTOR_TYPES = new Set(["decision", "agentic"]);
+const _isDirectorFragment = (f) => _interactiveLane(f) === "director" && !BESIDE_DIRECTOR_TYPES.has(f.field_type);
+const CARD_AGENTIC_SKIP = "Orb skips agentic fragments from character cards.";
 
 function _interactiveLane(f) {
   if (f.field_type === "state") return "state";
-  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) ? "editor" : "director";
+  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) || runsAfterReply(f) ? "editor" : "director";
 }
 
 export async function loadInteractiveFragments() {
@@ -230,23 +248,25 @@ export function renderInteractiveFragments() {
   }
 
   const sorted = _bySortOrder(S.interactiveFragments || []);
+  // An agentic fragment may move to a lane with nothing in it, which shows while one is dragged.
+  const movable = sorted.some((f) => f.field_type === "agentic");
 
   const lanes = INTERACTIVE_LANES.map((lane) => ({
     ...lane,
     items: sorted.filter((f) => _interactiveLane(f) === lane.id),
-  })).filter((lane) => lane.items.length);
+  })).filter((lane) => lane.items.length || (movable && lane.id !== "state"));
   // Only one lane in play needs no grouping at all: the section header already
   // accounts for it, and tinting every row would be decoration without a point.
   const grouped = lanes.length > 1;
 
-  const skips = _positionSkips(sorted);
+  const skips = _skipReasons(sorted);
   const html = lanes
     .map((lane) => {
       const rows = lane.items.map((f) => _interactiveFragmentRowHtml(f, skips.get(f.id))).join("");
       if (!grouped) return rows;
       // One band behind the whole lane, rather than a tint per row: the rows
       // keep the same shape and spacing they have under Mood Fragments.
-      return `<div class="frag-lane frag-lane-${lane.id}">
+      return `<div class="frag-lane frag-lane-${lane.id}" data-lane="${lane.id}">
       <div class="frag-lane-heading" title="${escAttr(lane.hint)}">${esc(lane.label)}</div>${rows}
     </div>`;
     })
@@ -259,19 +279,26 @@ export function renderInteractiveFragments() {
 const SCENE_GUIDANCE_MACRO = /\{\{\s*scene_guidance\s*\}\}/i;
 
 /**
- * Why each enabled decision's place in *rows* makes the Judge skip it, by id. Ahead of every Director fragment the plan does
- * not exist yet; after the last one the Director has already run. *enabled* reads a row's switch.
+ * Why each enabled fragment of *rows* is skipped, by id: an agentic one this version cannot run, or a decision for its place.
+ * Ahead of every Director fragment the plan does not exist yet; after the last one the Director has already run. *enabled*
+ * reads a row's switch.
  */
-function _positionSkips(rows, enabled = (f) => boolFlag(f.enabled)) {
+function _skipReasons(rows, enabled = (f) => boolFlag(f.enabled)) {
   const live = rows.filter((f) => enabled(f) && _interactiveLane(f) === "director");
-  const directors = live.flatMap((f, i) => (f.field_type === "decision" ? [] : [i]));
+  const directors = live.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const skips = new Map();
+  for (const f of rows) {
+    if (f.agentic_problem && enabled(f)) skips.set(f.id, `Fragment skipped. ${f.agentic_problem}`);
+  }
   live.forEach((f, i) => {
     if (f.field_type !== "decision") return;
     if ((!directors.length || i < directors[0]) && SCENE_GUIDANCE_MACRO.test(f.decision_state_template || "")) {
-      skips.set(f.id, "Skipped: its Situation reads {{scene_guidance}}, but it runs before any Director fragment");
+      skips.set(f.id, "Decision skipped. The Situation uses {{scene_guidance}} before the Director has prepared it.");
     } else if (directors.length && i > directors.at(-1) && f.decision_inject === "director") {
-      skips.set(f.id, "Skipped: it injects into the Director, but it runs after the last Director fragment");
+      skips.set(
+        f.id,
+        "Decision skipped. Inject is set to Director, but this decision runs after the last Director fragment.",
+      );
     }
   });
   return skips;
@@ -282,7 +309,7 @@ function _skipBadge(skip) {
 }
 
 /** Move the skip marks to where a reorder left the decisions, keeping the rows (and a keyboard reorder's focus) in place. */
-function _repaintSkipMarks(container, skips = _positionSkips(_bySortOrder(S.interactiveFragments || []))) {
+function _repaintSkipMarks(container, skips = _skipReasons(_bySortOrder(S.interactiveFragments || []))) {
   for (const item of container.querySelectorAll(".fragment-item[data-id]")) {
     item.querySelector(".frag-skip-badge")?.remove();
     item
@@ -318,28 +345,48 @@ function setupDragAndDrop(container) {
   initDragReorder(container, {
     itemSelector: ".fragment-item",
     handleSelector: ".frag-drag-handle",
-    itemContainer: (item, root) => item.closest(".frag-lane") || root,
+    // Only an agentic fragment runs on either side of the Writer.
+    itemContainer: (item, root) =>
+      S.interactiveFragments.find((f) => f.id === item.dataset.id)?.field_type === "agentic"
+        ? [...root.querySelectorAll('.frag-lane:not([data-lane="state"])')]
+        : item.closest(".frag-lane") || root,
     onReorder: updateFragmentOrder,
   });
 }
 
-function updateFragmentOrder(container) {
+// One save at a time, in the order they were made: a later one may move a row that an earlier one still names.
+let _reordering = Promise.resolve();
+
+function updateFragmentOrder(container, row, left) {
   const ids = Array.from(container.querySelectorAll(".fragment-item"), (item) => item.dataset.id);
-  api
-    .put("/interactive-fragments/reorder", { ids })
-    .then(({ sort_orders }) => {
+  const stage = container.dataset.lane;
+  _reordering = _reordering.then(async () => {
+    try {
+      const { sort_orders } = await api.put("/interactive-fragments/reorder", stage ? { ids, stage } : { ids });
+      if (left) {
+        // Its settings changed with its place, and so may what keeps it from running.
+        const held = row.contains(document.activeElement);
+        await loadInteractiveFragments();
+        if (held) _dragHandle(row.dataset.id)?.focus();
+        const lane = INTERACTIVE_LANES.find(({ id }) => id === stage);
+        toast(`Moved to ${lane.label}`);
+        return;
+      }
       for (const frag of S.interactiveFragments) {
         if (frag.id in sort_orders) frag.sort_order = sort_orders[frag.id];
       }
       _repaintSkipMarks(container);
       toast("Interactive fragments reordered");
-    })
-    .catch((e) => {
+    } catch (e) {
       console.error("Reorder failed", e);
       toast("Failed to save order", true);
       renderInteractiveFragments();
-    });
+    }
+  });
 }
+
+const _dragHandle = (id) =>
+  document.querySelector(`#interactive-frag-list .fragment-item[data-id="${CSS.escape(id)}"] .frag-drag-handle`);
 
 const INTERACTIVE_FRAGMENT_EXAMPLES = {
   string: {
@@ -347,47 +394,53 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     label: "e.g. Pacing",
     injection_label: "e.g. Pacing",
     description: "Set the pace of the narration, e.g. 'slow', 'fast', 'time-skip'",
-    inj_hint: "sent to the writer",
-    desc_hint: "tells the Director what this is about",
+    inj_hint: "sent to the Writer",
+    desc_hint: "what the Director should provide",
   },
   array: {
     id: "e.g. plot_threads",
     label: "e.g. Plot Threads",
     injection_label: "e.g. Active Threads",
     description: "List the active plot threads, e.g. 'unresolved rivalry', 'looming deadline'",
-    inj_hint: "sent to the writer",
-    desc_hint: "tells the Director what this is about",
+    inj_hint: "sent to the Writer",
+    desc_hint: "what the Director should provide",
   },
   state: {
     id: "e.g. trust",
     label: "e.g. Trust",
     injection_label: "e.g. Trust",
-    description:
-      "How far the character trusts the user now, and what earned or cost it, e.g. 'wary: the user lied about the key'",
-    inj_hint: "state block heading",
+    description: "Track how much the character trusts the user and what changed that trust.",
+    inj_hint: "heading for the saved state",
     desc_hint: "tells the Agent what to record",
   },
   feedback: {
     id: "e.g. next_actions",
     label: "e.g. Next Actions",
     injection_label: "e.g. What you could do next",
-    description:
-      "A short out-of-character note shown to you after each reply, e.g. 'suggest what the player could do or say next'",
+    description: "Suggest two things the player could say or do next. Keep the suggestions short and out of character.",
     inj_hint: "shown to you",
-    desc_hint: "tells the Editor what this is about",
+    desc_hint: "what feedback the Editor should give you",
   },
   decision: {
     id: "e.g. outcome",
     label: "e.g. Outcome",
     injection_label: "e.g. Outcome",
-    inj_hint: "for Director & Writer",
+    inj_hint: "heading for the decision guidance",
+  },
+  agentic: {
+    id: "e.g. long_memory",
+    label: "e.g. Long Memory",
+    injection_label: "e.g. From earlier chats",
+    description:
+      "Search earlier chats for people or places mentioned in the latest message. Summarize relevant facts in up to two sentences. Return nothing if you find no matches.",
+    inj_hint: "heading for the answer",
   },
   recast: {
     id: "e.g. tighten_dialogue",
     label: "e.g. Tighten Dialogue",
     injection_label: "e.g. Tighten Dialogue",
     description:
-      "Rewrite spoken dialogue to be shorter and more natural. Preserve meaning and characterization; do not change narration.",
+      "Shorten the dialogue while preserving each speaker's voice and meaning. Leave the narration unchanged.",
     inj_hint: "sent to the Editor",
     desc_hint: "editing instruction for the Editor",
   },
@@ -395,18 +448,21 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     id: "e.g. trim",
     label: "e.g. Trim",
     injection_label: "e.g. Trim",
-    description:
-      "Combine wordy phrases into fewer, more impactful words, and drop filler and loose beats that add nothing to the scene.",
+    description: "Tighten the prose. Remove filler and repeated details while preserving the events of the scene.",
     inj_hint: "sent to the Editor",
     desc_hint: "rewriting instruction for the Editor",
   },
 };
 
-// Track whether changing the current type will clear saved decision fields.
-let _editingStoredDecision = false;
+// What saving the open fragment as another type clears, by its stored type.
+const TYPE_CHANGE_CLEARS = {
+  decision: "the question, outcomes, and guidance",
+  agentic: "the selected tools and advanced settings",
+};
+let _editingStoredType = "";
 
 function _openDecisionDraft(fragment) {
-  _editingStoredDecision = fragment.field_type === "decision";
+  _editingStoredType = fragment.id ? fragment.field_type : "";
   initDecisionDraft(fragment);
   loadDecisionConfig().then((config) => {
     repaintDecisionSection(config);
@@ -430,17 +486,17 @@ let _conditionMeaning = null;
 
 /** The gates as they are set, said as what will happen: when the fragment runs and when a
  * strict fragment edits again. Mirrors the backend's gate order and retry rules. */
-function _gateSummary({ gated, condition, meaning, question, judgeReady, strictCondition, strictJudge }) {
-  const holds = meaning || "the condition holds";
+function _gateSummary({ every, gated, condition, meaning, question, judgeReady, strictCondition, strictJudge }) {
+  const holds = meaning || "the condition is met";
   const judge = gated && !!question && judgeReady;
   const reJudge = judge && strictJudge;
-  let when = "Runs on every reply";
-  if (condition && judge) when = `Runs when ${holds} and then the Judge says yes`;
+  let when = `Runs on every eligible ${every}`;
+  if (condition && judge) when = `Runs when ${holds} and the Judge answers yes`;
   else if (condition) when = `Runs when ${holds}`;
-  else if (judge) when = "Runs when the Judge says yes";
+  else if (judge) when = "Runs when the Judge answers yes";
   if (gated && ((condition && strictCondition) || reJudge)) {
-    const stop = condition && reJudge ? "either gate fails" : reJudge ? "the Judge says no" : "the condition fails";
-    when += `, and keeps editing until ${stop}`;
+    const stop = condition && reJudge ? "either gate fails" : reJudge ? "the Judge answers no" : "the condition fails";
+    when += `. Repeats until ${stop} or the retry limit is reached`;
   }
   return `${when}.`;
 }
@@ -457,8 +513,10 @@ function _repaintGateSummary() {
     el.style.display = "none";
     return;
   }
+  const fieldType = value("interactive-frag-type");
   el.textContent = _gateSummary({
-    gated: GATED_FIELD_TYPES.has(value("interactive-frag-type")),
+    every: _formRunsBeforeReply() ? "turn" : "reply",
+    gated: GATED_FIELD_TYPES.has(fieldType),
     condition,
     meaning: _conditionMeaning,
     question: value("interactive-frag-gate"),
@@ -493,7 +551,7 @@ const CONDITION_TYPE_PROBLEM = "Condition must be text.";
 // has nothing to be strict about, so its box starts unchecked and stays disabled until the gate has text.
 function _strictToggleHtml(id, checked, gate, gated, set) {
   return `<label class="modal-checkbox-label ifrag-strict" id="${id}-wrap" style="${gated ? "" : "display:none"}"
-      title="After each edit, check the ${gate} again, and edit again while it still triggers (up to ${STRICT_MAX_RETRIES} retries).">
+      title="Recheck the ${gate} after each edit. Retry up to ${STRICT_MAX_RETRIES} times while it still applies.">
       <input type="checkbox" id="${id}" ${checked && set ? "checked" : ""} ${set ? "" : "disabled"}> Strict</label>`;
 }
 
@@ -501,6 +559,11 @@ function _syncStrict(boxId, inputId) {
   const box = document.getElementById(boxId);
   if (box) box.disabled = !document.getElementById(inputId)?.value.trim();
 }
+
+// What runs before the reply has a condition that reads the user's message.
+const _conditionExample = (beforeReply) => (beforeReply ? "user(0).words > 5" : "ai(0).words > 240");
+const _formRunsBeforeReply = () =>
+  document.getElementById("interactive-frag-type")?.value === "agentic" && !agenticRunsAfterReply();
 
 function _conditionRowHtml(d) {
   const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
@@ -510,7 +573,7 @@ function _conditionRowHtml(d) {
         <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" class="ifrag-gate-link">syntax guide</a></label>
         ${_strictToggleHtml("interactive-frag-condition-strict", d.gate_script_strict, "condition", GATED_FIELD_TYPES.has(d.field_type), !!script.trim())}
       </div>
-      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="ai(0).words > 240" value="${escAttr(script)}">
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="${_conditionExample(d.field_type === "agentic" && !runsAfterReply(d))}" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
@@ -532,7 +595,8 @@ let _conditionCheckSeq = 0;
 async function _conditionCheck(input, script) {
   if (input.hasAttribute("data-malformed-condition")) return { problem: CONDITION_TYPE_PROBLEM, meaning: "" };
   if (!script) return { problem: "", meaning: "" };
-  const { problem, meaning } = await api.post("/interactive-fragments/condition-check", { script });
+  const before_reply = _formRunsBeforeReply();
+  const { problem, meaning } = await api.post("/interactive-fragments/condition-check", { script, before_reply });
   return { problem: problem || "", meaning: meaning || "" };
 }
 
@@ -733,29 +797,33 @@ function _gateRowHtml(d) {
   return `<div class="ifrag-gate" id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="ifrag-gate-head">
         <label for="interactive-frag-gate">Judge gate <span class="ifrag-gate-sub">(yes/no question)</span></label>
-        <span class="ifrag-gate-history" id="interactive-frag-gate-history" style="${hidden}" title="Previous replies to send to the Judge">
+        <span class="ifrag-gate-history" id="interactive-frag-gate-history" style="${hidden}" title="Number of previous replies to include with the Judge question">
           <label for="interactive-frag-gate-replies">History</label>
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}"></span>
         ${_strictToggleHtml("interactive-frag-gate-strict", d.gate_question_strict, "Judge gate", true, !!(d.gate_question || "").trim())}
       </div>
       <textarea id="interactive-frag-gate" class="autosize" style="--rows:2" data-gate-question placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
       <div class="field-warning" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
-        No Judge endpoint is configured, so the Judge question is skipped.
+        Orb skips the Judge gate until you configure an endpoint under Endpoints → Judge.
       </div>
     </div>`;
 }
 
-// Both gates of an Editor fragment, grouped under one heading.
+const _hasCondition = (fieldType) => EDITOR_LANE_FIELD_TYPES.has(fieldType) || fieldType === "agentic";
+
+// Both gates of an Editor fragment, grouped under one heading; an agentic one has only the condition.
 // A new form's summary waits for its condition's first check; one without a condition is filled in when it opens.
 function _gatesSectionHtml(d) {
   _conditionMeaning = null;
-  return `<div class="ifrag-gates" id="interactive-frag-gates" style="${EDITOR_LANE_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
+  return `<div class="ifrag-gates" id="interactive-frag-gates" style="${_hasCondition(d.field_type) ? "" : "display:none"}">
       <div class="frag-divider">When it runs</div>
       ${_conditionRowHtml(d)}
       ${_gateRowHtml(d)}
       <div class="field-hint ifrag-gates-summary" id="interactive-frag-gates-summary" style="display:none"></div>
     </div>`;
 }
+
+const _descTitle = (fieldType) => (fieldType === "agentic" ? "Instructions" : "Description");
 
 function updateInteractiveFragmentExample(fieldType) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[fieldType] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
@@ -774,6 +842,8 @@ function updateInteractiveFragmentExample(fieldType) {
   };
   setHint("interactive-frag-inj-hint", ex.inj_hint);
   setHint("interactive-frag-desc-hint", ex.desc_hint || "");
+  const descTitle = document.getElementById("interactive-frag-desc-title");
+  if (descTitle) descTitle.textContent = _descTitle(fieldType);
   // Decision definitions use their own question and outcome fields.
   const descRow = document.getElementById("interactive-frag-desc-row");
   if (descRow) descRow.style.display = isDecision ? "none" : "";
@@ -781,19 +851,34 @@ function updateInteractiveFragmentExample(fieldType) {
     const el = document.getElementById(elId);
     if (el) el.style.display = on ? "" : "none";
   };
-  show("interactive-frag-gates", EDITOR_LANE_FIELD_TYPES.has(fieldType));
+  show("interactive-frag-gates", _hasCondition(fieldType));
   // A feedback fragment edits nothing, so it has no Judge gate and nothing to be strict about.
   for (const elId of ["interactive-frag-gate-row", "interactive-frag-condition-strict-wrap"]) {
     show(elId, GATED_FIELD_TYPES.has(fieldType));
   }
   _repaintGateNote();
   _syncStateControls();
+  syncAgenticControls();
+  _syncConditionPlace();
   const decisionSection = document.getElementById("decision-section");
   if (decisionSection) decisionSection.style.display = isDecision ? "" : "none";
   if (isDecision) fitDecisionTextareas();
-  const leaving = document.getElementById("interactive-frag-decision-warning");
-  // Warn before a type change clears the saved decision fields.
-  if (leaving) leaving.style.display = _editingStoredDecision && !isDecision ? "" : "none";
+  const leaving = document.getElementById("interactive-frag-type-warning");
+  const clears = fieldType === _editingStoredType ? "" : TYPE_CHANGE_CLEARS[_editingStoredType];
+  if (leaving) {
+    leaving.textContent = clears ? `Saving this as another field type clears ${clears}.` : "";
+    leaving.style.display = clears ? "" : "none";
+  }
+}
+
+/** Check the condition again where its fragment now runs: it may read a reply that is not written yet there. */
+function _syncConditionPlace() {
+  const condition = document.getElementById("interactive-frag-condition");
+  if (!condition) return;
+  condition.placeholder = _conditionExample(_formRunsBeforeReply());
+  const fieldType = document.getElementById("interactive-frag-type")?.value;
+  if (condition.value.trim() && _hasCondition(fieldType)) _checkConditionSoon(condition);
+  else _repaintGateSummary();
 }
 
 // The state settings; new fragments start from the backend defaults.
@@ -820,7 +905,7 @@ const STATE_CHOICES = {
 /** Required applies where the Director fills the field: scene fields, and a value it sets before the Writer. */
 function _requiredApplies(fieldType, mode, update) {
   if (fieldType === "state") return (mode || STATE_DEFAULTS.mode) === "value" && update === "before_writer";
-  return !GATED_FIELD_TYPES.has(fieldType) && fieldType !== "decision";
+  return !GATED_FIELD_TYPES.has(fieldType) && !BESIDE_DIRECTOR_TYPES.has(fieldType);
 }
 
 function _stateSelectValue(setting) {
@@ -835,14 +920,15 @@ function _stateMaxEntries() {
 function _stateHint(mode, update, maxEntries) {
   const modeText =
     mode === "entries"
-      ? `Keeps ${maxEntries ? `up to ${maxEntries}` : "any number of"} entries; updates add new ones and retire stale ones.`
-      : "Keeps one value; each update replaces it.";
+      ? `Keeps ${maxEntries ? `up to ${plural(maxEntries, "entry", "entries")}` : "any number of entries"}. Updates can add or retire entries.`
+      : "Each update replaces the current value.";
   const updateText = {
-    after_reply: "Updated after the reply, from what it actually showed.",
-    before_writer: `Updated with the Director's scene direction, so it records intent the Writer may not carry out. Kept as is while the Agent or Pre-Writer Fragments is off.`,
-    manual: "Only you change it, in the Inspector's State tab.",
+    after_reply:
+      "The Agent records what happened in the saved reply. Requires Main Workflows and Post-Writer Fragments.",
+    before_writer: `The Agent records the Director's plan, which may differ from the final reply. Requires Main Workflows and Pre-Writer Fragments.`,
+    manual: "Edit the saved state yourself in Inspector → State.",
   }[update];
-  return `${modeText} ${updateText} Changing the mode keeps saved state.`;
+  return `${modeText} ${updateText} Changing modes preserves saved state.`;
 }
 
 function _stateSectionHtml(d) {
@@ -863,7 +949,7 @@ function _stateSectionHtml(d) {
       ${select("inject", "Inject")}
       <div class="field field-narrow ifrag-state-max" id="interactive-frag-state-max-row" style="${current.mode === "entries" ? "" : "display:none"}">
         <label>Max entries</label>
-        <input id="interactive-frag-state-max" data-state-setting="max" type="number" min="0" max="1000" step="1" value="${maxEntries || ""}" placeholder="No limit" title="The most entries the list keeps; empty is no limit"></div>
+        <input id="interactive-frag-state-max" data-state-setting="max" type="number" min="0" max="1000" step="1" value="${maxEntries || ""}" placeholder="No limit" title="Maximum number of active entries. Leave blank for no limit."></div>
     </div>
     <div class="field-hint" id="interactive-frag-state-hint">${esc(_stateHint(current.mode, current.update, maxEntries))}</div>
   </div>`;
@@ -894,19 +980,20 @@ for (const type of ["change", "input"]) {
   });
 }
 
-function _interactiveFragFormHtml(d, lockId) {
+/** The form for *d*. A character's fragment (*card*) cannot be agentic: Orb does not run one that comes with a card. */
+function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[d.field_type] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
   return `<div class="ifrag-form align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(unique identifier)</span></label>
         <input id="interactive-frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="${escAttr(ex.id)}"></div>
-      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(display name)</span></label>
         <input id="interactive-frag-label" value="${escAttr(d.label)}" placeholder="${escAttr(ex.label)}"></div>
       <div class="field field-narrow"><label>Cooldown</label>
-        <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Turns to wait before this fragment can fire again"></div>
+        <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Number of turns to skip before this fragment can run again"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
+      <div class="field" id="interactive-frag-inj-row"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
         <input id="interactive-frag-inj-label" value="${escAttr(d.injection_label)}" placeholder="${escAttr(ex.injection_label)}"></div>
       <div class="field"><label>Field Type</label>
         <select id="interactive-frag-type" data-wf-action="fragments:exampleType" data-wf-on="change">
@@ -917,14 +1004,17 @@ function _interactiveFragFormHtml(d, lockId) {
           <option value="recast" ${d.field_type === "recast" ? "selected" : ""}>recast (patches reply)</option>
           <option value="rewrite" ${d.field_type === "rewrite" ? "selected" : ""}>rewrite (rewrites reply)</option>
           <option value="decision" ${d.field_type === "decision" ? "selected" : ""}>decision (asks the Judge)</option>
+          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (uses tools)</option>`}
         </select>
       </div>
     </div>
     ${_stateSectionHtml(d)}
+    ${card ? "" : agenticSettingsHtml(d)}
     <div class="field" id="interactive-frag-desc-row" style="${d.field_type === "decision" ? "display:none" : ""}">
-      <label>Description <span id="interactive-frag-desc-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
+      <label><b class="ifrag-desc-title" id="interactive-frag-desc-title">${_descTitle(d.field_type)}</b> <span id="interactive-frag-desc-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.desc_hint || "")})</span></label>
       <textarea id="interactive-frag-desc" class="autosize" style="--rows:4" placeholder="${escAttr(ex.description || "")}">${esc(d.description)}</textarea></div>
     ${_gatesSectionHtml(d)}
+    ${card ? "" : agenticAdvancedHtml(d)}
     <div class="field-row" id="interactive-frag-required-row" style="${_requiredApplies(d.field_type, d.state_mode, d.state_update) ? "" : "display:none"}">
       <div class="field" style="align-self:flex-end;padding-bottom:4px">
         <label class="modal-checkbox-label">
@@ -932,9 +1022,7 @@ function _interactiveFragFormHtml(d, lockId) {
         </label>
       </div>
     </div>
-    <div class="field-warning" id="interactive-frag-decision-warning" style="display:none">
-      Saving this as another field type clears the question, its outcomes and its guidance.
-    </div>
+    <div class="field-warning" id="interactive-frag-type-warning" style="display:none"></div>
     ${decisionSectionHtml(d.field_type)}
   </div>`;
 }
@@ -942,18 +1030,19 @@ function _interactiveFragFormHtml(d, lockId) {
 function _readInteractiveFragForm() {
   const fieldType = document.getElementById("interactive-frag-type").value;
   const gate = GATED_FIELD_TYPES.has(fieldType) ? document.getElementById("interactive-frag-gate").value.trim() : "";
-  const condition = EDITOR_LANE_FIELD_TYPES.has(fieldType)
-    ? document.getElementById("interactive-frag-condition").value.trim()
-    : "";
+  const condition = _hasCondition(fieldType) ? document.getElementById("interactive-frag-condition").value.trim() : "";
+  const label = document.getElementById("interactive-frag-label").value.trim();
+  const unlabelled = document.getElementById("interactive-frag-inj-row").style.display === "none";
   const base = {
     id: document.getElementById("interactive-frag-id").value.trim(),
-    label: document.getElementById("interactive-frag-label").value.trim(),
+    label,
     description: fieldType === "decision" ? "" : document.getElementById("interactive-frag-desc").value.trim(),
     field_type: fieldType,
     required: _requiredApplies(fieldType, _stateSelectValue("mode"), _stateSelectValue("update"))
       ? document.getElementById("interactive-frag-required").checked
       : false,
-    injection_label: document.getElementById("interactive-frag-inj-label").value.trim(),
+    // A hidden field cannot be the one that is missing.
+    injection_label: document.getElementById("interactive-frag-inj-label").value.trim() || (unlabelled ? label : ""),
     cooldown_turns: parseInt(document.getElementById("interactive-frag-cooldown").value, 10) || 0,
     // Always sent, so a type change also clears a card fragment's stale gate.
     gate_question: gate,
@@ -971,7 +1060,8 @@ function _readInteractiveFragForm() {
     base.state_inject = _stateSelectValue("inject");
     base.state_max_entries = base.state_mode === "entries" ? _stateMaxEntries() : 0;
   }
-  // The backend clears decision fields when a write names another type.
+  if (fieldType === "agentic") base.agentic = readAgenticSettings();
+  // The backend clears decision and agentic fields when a write names another type.
   return fieldType === "decision" ? { ...base, ...readDecisionFields() } : base;
 }
 
@@ -1000,7 +1090,8 @@ function showInteractiveFragmentModal(fragId = null) {
     </div>`,
     { size: "wide", focusFirst: !isEdit },
   );
-  if (EDITOR_LANE_FIELD_TYPES.has(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
+  syncAgenticControls();
+  if (_hasCondition(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
 }
 
 async function saveInteractiveFragment(editId) {
@@ -1023,6 +1114,7 @@ async function saveInteractiveFragment(editId) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
     if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
+    if (e.status === 422 && d.field_type === "agentic") openAgenticAdvanced();
     if (e.status === 422 && e.message.startsWith("Condition:")) _setConditionProblem(e.message.slice(10).trim());
     toast(e.message, true);
   }
@@ -1074,13 +1166,15 @@ function _interactiveTypeBadge(f) {
           ? ` <span class="frag-type-badge" title="Rewrite fragment">W</span>`
           : f.field_type === "decision"
             ? ` <span class="frag-type-badge" title="Decision fragment">?</span>`
-            : "";
+            : f.field_type === "agentic"
+              ? ` <span class="frag-type-badge" title="Agentic fragment">A</span>`
+              : "";
 }
 
 /** Why a state fragment's automatic updates do not run, or "" when they do. */
 function _stateUpdatesOffReason(f) {
   if (f.field_type !== "state" || f.state_update === "manual") return "";
-  if (!S.agentEnabled) return "The Agent is off";
+  if (!S.agentEnabled) return "Main Workflows is off";
   if (f.state_update === "before_writer" && !S.enabledTools.direct_scene) return "Pre-Writer Fragments is off";
   if (f.state_update === "after_reply" && !S.editorReplyEditsEnabled) return "Post-Writer Fragments is off";
   return "";
@@ -1089,7 +1183,7 @@ function _stateUpdatesOffReason(f) {
 /** The Workflows-panel switch a non-state fragment runs under, or "" when it has none. */
 function _stageSwitchOff(f) {
   if (f.field_type === "state") return "";
-  if (EDITOR_LANE_FIELD_TYPES.has(f.field_type)) return S.editorReplyEditsEnabled ? "" : "Post-Writer Fragments is off";
+  if (_interactiveLane(f) === "editor") return S.editorReplyEditsEnabled ? "" : "Post-Writer Fragments is off";
   return S.enabledTools.direct_scene ? "" : "Pre-Writer Fragments is off";
 }
 
@@ -1101,13 +1195,13 @@ function _featureGate(f) {
   // Without a Judge, decisions remain enabled but are skipped at runtime.
   const judgeOff = f.field_type === "decision" && decisionConfig()?.configured === false;
   const title = stateUpdatesOff
-    ? `${stateUpdatesOff} -- this fragment is still injected and editable in the Inspector's State tab, but not updated automatically`
+    ? `${stateUpdatesOff}. Automatic updates are paused. You can still edit saved state in Inspector → State. Inject settings still apply.`
     : agentOff
-      ? "Agent is disabled -- enable it to use this fragment"
+      ? "Enable Main Workflows under Workflows → Main to use this fragment."
       : switchOff
-        ? `${switchOff} -- enable it in the Workflows panel to use this fragment`
+        ? `${switchOff}. Enable it under Workflows → Main to use this fragment.`
         : judgeOff
-          ? "No Judge endpoint is configured -- this decision is skipped"
+          ? "Orb skips this decision until you configure an endpoint under Endpoints → Judge."
           : f.description || "";
   return { disabled: Boolean(agentOff || switchOff), title };
 }
@@ -1124,8 +1218,9 @@ function _cardInteractiveSidepanelHtml() {
   if (!frags.length) return "";
   const items = frags
     .map((f) => {
+      const skip = f.field_type === "agentic" ? CARD_AGENTIC_SKIP : "";
       const { disabled, title } = _featureGate(f);
-      return `<span${disabled ? ' class="frag-feature-disabled"' : ""} title="${escAttr(title)}">${esc(f.label)}${_interactiveTypeBadge(f)}</span>`;
+      return `<span${disabled || skip ? ' class="frag-feature-disabled"' : ""} title="${escAttr(skip || title)}">${esc(f.label)}${_interactiveTypeBadge(f)}${_skipBadge(skip)}</span>`;
     })
     .join("");
   return `<div class="frag-divider">From character</div><div class="frag-card-list">${items}</div>`;
@@ -1133,7 +1228,6 @@ function _cardInteractiveSidepanelHtml() {
 
 let _cardFragPending = null;
 
-const _isCardDirectorFragment = (f) => _interactiveLane(f) === "director" && f.field_type !== "decision";
 const _cardEnabled = (f) => f.enabled !== false;
 
 /**
@@ -1142,14 +1236,14 @@ const _cardEnabled = (f) => f.enabled !== false;
  */
 function _upgradeDecisionOrder(entries) {
   if (!entries.some((f) => f && "decision_placement" in f)) return entries;
-  const marks = entries.flatMap((f, i) => (_isCardDirectorFragment(f) ? [i] : []));
+  const marks = entries.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const moved = (placement, wrongSide) =>
     marks.length ? entries.filter((f, i) => f.decision_placement === placement && wrongSide(i)) : [];
   const early = moved("before_director", (i) => i > marks[0]);
   const late = moved("after_director", (i) => i < marks.at(-1));
   const order = entries.filter((f) => !early.includes(f) && !late.includes(f));
-  if (early.length) order.splice(order.findIndex(_isCardDirectorFragment), 0, ...early);
-  if (late.length) order.splice(order.findLastIndex(_isCardDirectorFragment) + 1, 0, ...late);
+  if (early.length) order.splice(order.findIndex(_isDirectorFragment), 0, ...early);
+  if (late.length) order.splice(order.findLastIndex(_isDirectorFragment) + 1, 0, ...late);
   return order.map(({ decision_placement: _legacy, ...rest }) => rest);
 }
 
@@ -1163,7 +1257,9 @@ export function initCardFragments(fragments) {
 }
 
 function _cardSkips() {
-  return _positionSkips(_cardFragPending.interactive, _cardEnabled);
+  const skips = _skipReasons(_cardFragPending.interactive, _cardEnabled);
+  for (const f of _cardFragPending.interactive) if (f.field_type === "agentic") skips.set(f.id, CARD_AGENTIC_SKIP);
+  return skips;
 }
 
 export function readCardFragments() {
@@ -1202,7 +1298,9 @@ export function renderCardFragmentsTab() {
       if (!item) return;
       if (e.target.closest("[data-action='toggle'], .frag-drag-handle")) return; // handled on change, or a reorder
       const { type, id } = item.dataset;
-      if (type === "mood") showCardMoodFragmentModal(id);
+      // The form has no agentic settings for a character, and saving it would turn the entry into another type.
+      if (_cardFragPending[type].find((f) => f.id === id)?.field_type === "agentic") toast(CARD_AGENTIC_SKIP);
+      else if (type === "mood") showCardMoodFragmentModal(id);
       else showCardInteractiveFragmentModal(id);
     });
     el.addEventListener("change", (e) => {
@@ -1272,9 +1370,9 @@ function _wireCardFragModal(type, isEdit, fragId) {
       for (const key of STATE_SETTING_KEYS) delete existing[key];
     }
     if (existing) Object.assign(existing, d);
-    else if (d.field_type === "decision" && _cardFragPending.interactive.some(_isCardDirectorFragment)) {
+    else if (d.field_type === "decision" && _cardFragPending.interactive.some(_isDirectorFragment)) {
       // As in the Library: a new decision asks the Judge ahead of the Director.
-      _cardFragPending.interactive.splice(_cardFragPending.interactive.findIndex(_isCardDirectorFragment), 0, d);
+      _cardFragPending.interactive.splice(_cardFragPending.interactive.findIndex(_isDirectorFragment), 0, d);
     } else _cardFragPending[type].push(d);
     closeSubModal();
     renderCardFragmentsTab();
@@ -1316,7 +1414,8 @@ export function showCardInteractiveFragmentModal(fragId = null) {
     injection_label: "",
     cooldown_turns: 0,
   };
-  _showCardFragModal("interactive", "Interactive", fragId, blank, _interactiveFragFormHtml);
+  const form = (d, lockId) => _interactiveFragFormHtml(d, lockId, { card: true });
+  _showCardFragModal("interactive", "Interactive", fragId, blank, form);
 }
 
 // A row opens its editor; clicks on its toggle or drag handle are theirs alone.

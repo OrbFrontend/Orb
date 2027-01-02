@@ -52,11 +52,14 @@ LEGACY_DOMAIN_PARTS: dict[str, str] = {
 }
 
 # Excluded tables whose rows an install derives from its own data and rebuilds on its own: the suggestion miner's output and
-# bookkeeping, the subject tagger's per-reply cache, and the prompt behind each chat's latest reply. An export clears them: they
-# quote or describe chat replies, which may not ride along in a preset that leaves the chats out.
-DERIVED_TABLES: frozenset[str] = frozenset({"slop_suggestions", "slop_mining_state", "message_subjects", "reply_prompts"})
+# bookkeeping, the subject tagger's per-reply cache, the prompt behind each chat's latest reply, and the agentic runs with
+# the changes they proposed. An export clears them: they quote or describe chat replies, which may not ride along in a preset that leaves the chats out, and a run can
+# quote a chat other than its own.
+DERIVED_TABLES: frozenset[str] = frozenset(
+    {"slop_suggestions", "slop_mining_state", "message_subjects", "reply_prompts", "agentic_runs", "agentic_proposals"}
+)
 
-# Machine-local tables: never exported, and a full restore keeps the live rows.
+# Machine-local tables: never exported, and a full restore keeps the live rows, so none may have a foreign key.
 LOCAL_TABLES: frozenset[str] = frozenset({"access_password", "assistant_chats"})
 
 # Exclude bookkeeping, caches and historical artifacts from export/merge.

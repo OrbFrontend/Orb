@@ -145,6 +145,11 @@ function closeMobileUtilityPanels() {
   syncMobilePanelState();
 }
 
+/** On the narrow layout a side panel covers the chat: close it, so that what it linked to can be seen. */
+export function closePanelOverChat() {
+  if (isMobileSidebarViewport()) closeMobileUtilityPanels();
+}
+
 function hasOpenMobileOverlay() {
   if (!isMobileSidebarViewport()) return false;
 

@@ -108,6 +108,8 @@ class FakeLLMClient:
         # render_prompt captures (doc-mode text+assisted patch re-render).
         self.render_calls: list[dict] = []
         self.completion_mode = "chat"
+        # How many requests the server says it runs at once; None where it does not say.
+        self.slots: int | None = None
         self._gates: dict[str, list[PassGate]] = {name: [] for name in _PASSES}
         # One-shot failures, FIFO per pass: [calls still to let through, exception, mid_stream].
         self._failures: dict[str, list[list]] = {}
@@ -314,6 +316,9 @@ class FakeLLMClient:
 
         payload = self._queues["director"].pop(0) if self._queues["director"] else {"tool_calls": []}
         yield {"type": "done", "message": {"role": "assistant", "content": "", "tool_calls": payload.get("tool_calls", [])}}
+
+    async def slot_count(self, model: str) -> int | None:
+        return self.slots
 
     async def render_prompt(self, messages, *, model, prefill=None, reasoning=False, fmt=None) -> str:
         """Deterministic /apply-template stand-in (doc-mode text+assisted patch).

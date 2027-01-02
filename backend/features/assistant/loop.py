@@ -20,6 +20,7 @@ from ...inference import (
     LLMCallError,
     LLMClient,
     assistant_tool_call,
+    assistant_tool_calls,
     honors_forced_tool_choice,
     parse_tool_calls,
     reasoning_cfg,
@@ -32,10 +33,9 @@ from .contracts import (
     CONTEXT_BUDGET_CHARS,
     CONTEXT_SLACK_CHARS,
     IMAGE_CONTEXT_CHARS,
-    MAX_MODEL_CALLS,
+    MAX_READS_TOGETHER,
     MAX_RESULT_CHARS,
     MAX_SAME_CALLS,
-    MAX_TOOL_EXECUTIONS,
     REPLY,
     STEP_TOOL_NAME,
     AssistantEvent,
@@ -52,7 +52,7 @@ from .contracts import (
     is_request_message,
     tool_images,
 )
-from .prompt import reply_tool, request_message, step_tool, system_prompt, tool_schema
+from .prompt import PANEL, RunStyle, finishing_tool, reply_tool, request_message, step_tool, system_prompt, tool_schema
 
 logger = logging.getLogger(__name__)
 
@@ -61,7 +61,7 @@ _NOT_IMAGE_STATUSES = frozenset({401, 403, 408, 429})
 _UNREADABLE = "The model's reply was not a readable step."
 _SEVERAL = "The model's reply made several calls at once, where one was asked for."
 _CORRECT = "Nothing ran. Choose the tool again and correct its arguments."
-_LAST_RUN = f"That was the last tool run for this request. Choose {REPLY} now and answer from what you have."
+_LAST_RUN = "That was the last tool run for this request. Choose {finish} now and answer from what you have."
 _NOT_RUN = "Not run: the request was stopped before this change started. Nothing was changed."
 _HANDED_OFF = "Handed to the chat, which starts the work there if it is still open."
 _CONTEXT_CHANGED = "This request ends here, since what it would read next has changed; ask again to go on from there."
@@ -72,7 +72,11 @@ _CUT_OFF = (
     "[Nothing ran: the previous reply was cut off at the output limit before it was complete. Make it smaller: change a "
     "long text by naming one part at a time in find, or give a shorter answer.]"
 )
-_SAME_AGAIN = "This is the same call as the one before it. One more in a row ends the request: make a different call, or reply."
+_SAME_AGAIN = (
+    "This is the same call as the one before it. One more in a row ends the request: make a different call, or {finish}."
+)
+_NO_ROOM = "Not run: this request had no room for another tool run. Nothing is known from this call."
+_UNREAD_PROSE = "[Nothing was read: the previous reply was plain text. Choose {finish} now to report what you found.]"
 # What the conversation keeps of a request that ended without an answer, for the requests after it.
 _NO_RESULT = "No result was received: the request ended while this ran. It may have happened; check before running it again."
 _STOPPED = "The user stopped this request before it finished."
@@ -195,8 +199,9 @@ def _newest_requests(history: Sequence[WireMessage], room: int) -> list[WireMess
 def _closed(messages: list[WireMessage], note: str) -> list[WireMessage]:
     """*messages* as the next request can extend them: every call answered, and *note* saying how an unanswered request ended."""
     last: Mapping[str, Any] = messages[-1]
-    if calls := last.get("tool_calls"):
-        messages.append(tool_result(calls[0]["id"], _NO_RESULT))
+    # Reads made together are answered together, so the calls left open are always the last message's.
+    for call in last.get("tool_calls") or ():
+        messages.append(tool_result(call["id"], _NO_RESULT))
     if note:
         messages.append({"role": "assistant", "content": note})
     return messages
@@ -292,19 +297,21 @@ def _one_at_a_time(forced: str | None) -> str:
     )
 
 
-def _fault(response: Mapping[str, Any], forced: str | None, names: Mapping[str, Any]) -> str:
+def _fault(response: Mapping[str, Any], forced: str | None, names: Mapping[str, Any], finish: str) -> str:
     """What made a reply unusable, and the call to make instead, for the retry to carry."""
     calls = parse_tool_calls(response)
     name = str(calls[0].get("name") or "")[:80] if calls else ""
     if forced:
         wanted = f"Call {forced} now"
+    elif finish:
+        wanted = f"Call one listed tool now, or {finish} to end"
     else:
         wanted = f"Call one listed tool now, or {REPLY} with your whole answer in `message`"
     if not calls:
         what = "the previous reply was plain text, not a tool call"
     elif forced and name != forced:
         what = f"the previous reply called {name}, not {forced}"
-    elif not forced and name not in names and name != REPLY:
+    elif not forced and name not in names and (finish or name != REPLY):
         what = f"no tool is named {name}"
     else:
         what = f"the arguments to {name} were not one complete JSON object holding exactly the fields its schema lists"
@@ -324,24 +331,63 @@ def _prose_answer(response: Mapping[str, Any]) -> str:
     return content.strip() if isinstance(content, str) else ""
 
 
-def _any_call(response: Mapping[str, Any], names: Mapping[str, Any]) -> tuple[str, dict[str, Any]] | None:
-    """The single-call protocol's ``(tool, arguments)``: one whole call to a listed tool, or to ``reply`` with its answer."""
+_Calls = list[tuple[str, dict[str, Any]]]
+
+
+def _step_calls(response: Mapping[str, Any], names: Mapping[str, AssistantTool], *, replies: bool) -> _Calls | None:
+    """The single-call protocol's calls, each ``(tool, arguments)``: one whole call to a listed tool, or to ``reply`` with its
+    answer where the run *replies*; or several, when each is a whole call to a tool that only reads."""
     calls = parse_tool_calls(response)
-    name = calls[0].get("name") if len(calls) == 1 else None
-    if not isinstance(name, str) or (name not in names and name != REPLY):
+    if len(calls) > 1:
+        return _reads_together(response, names)
+    name = calls[0].get("name") if calls else None
+    if not isinstance(name, str) or (name not in names and not (replies and name == REPLY)):
         return None
     arguments = strict_tool_arguments(response, name)
     if arguments is None:
         return None
-    if name == REPLY:
+    if name not in names:
         message = arguments.get("message")
         if set(arguments) != {"message"} or not isinstance(message, str) or not message.strip():
             return None
-    return name, arguments
+    return [(name, arguments)]
+
+
+def _reads_together(response: Mapping[str, Any], names: Mapping[str, AssistantTool]) -> _Calls | None:
+    """Every call of a reply that made several, or ``None`` unless each one is a whole, native call to a read tool."""
+    made: _Calls = []
+    for call in response.get("tool_calls") or ():
+        name = (call.get("function") or {}).get("name")
+        tool = names.get(name) if isinstance(name, str) else None
+        arguments = strict_tool_arguments({"tool_calls": [call]}, tool.name) if tool and tool.behavior == "read" else None
+        if tool is None or arguments is None:
+            return None
+        made.append((tool.name, arguments))
+    return made or None
+
+
+async def _attempted(tool: AssistantTool, arguments: ToolArguments) -> ToolOutput | str:
+    """*tool*'s output, or the failure it reports."""
+    try:
+        return await tool.run(arguments)
+    except ToolFailure as exc:
+        return str(exc)
+
+
+async def _all(operations: Sequence[Awaitable[_T]]) -> list[_T]:
+    """Every result, in order; the first error, or a cancellation, ends the others before it leaves."""
+    tasks = [asyncio.ensure_future(operation) for operation in operations]
+    try:
+        return await asyncio.gather(*tasks)
+    except BaseException:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        raise
 
 
 def _step_choice(
-    arguments: Mapping[str, Any], names: Mapping[str, Any], *, plain_answer: bool = False
+    arguments: Mapping[str, Any], names: Mapping[str, Any], *, plain_answer: bool = False, replies: bool = True
 ) -> tuple[str, str] | None:
     """The step's ``(tool, message)``, or ``None`` when it is not exactly that pair of usable strings.
 
@@ -350,7 +396,7 @@ def _step_choice(
     tool, message = arguments.get("tool"), arguments.get("message")
     if set(arguments) != {"tool", "message"} or not isinstance(tool, str) or not isinstance(message, str):
         return None
-    if tool not in names and tool != REPLY:
+    if tool not in names and not (replies and tool == REPLY):
         return None
     message = message.strip()
     return (tool, message) if message or tool != REPLY or plain_answer else None
@@ -386,7 +432,8 @@ async def run_assistant(
     settings: Settings,
     tools: Sequence[AssistantTool],
     request: str,
-    view: ViewContext,
+    view: ViewContext | None = None,
+    style: RunStyle = PANEL,
     transcript: Transcript | None = None,
     progress: asyncio.Queue[str | Mapping[str, Any]] | None = None,
     single_call: bool | None = None,
@@ -396,6 +443,7 @@ async def run_assistant(
     request_id: str = "",
     chat: ChatSeen | None = None,
     withheld: Sequence[str] = (),
+    used: Callable[[Mapping[str, Any] | None], None] | None = None,
 ) -> AsyncIterator[AssistantEvent]:
     """Answer *request*, yielding progress and exactly one ``done`` unless the model or provider fails.
 
@@ -419,18 +467,26 @@ async def run_assistant(
 
     *single_call* makes each step one call over every tool's schema plus ``reply``, in place of a step call followed by an
     argument call. Left ``None``, the run takes it wherever the endpoint sends native tool schemas and honours forced tool
-    choice, and two calls a step elsewhere; the assistant benchmark (scripts/bench/assistant_bench.py) measures both.
+    choice, and two calls a step elsewhere; the assistant benchmark (scripts/bench/assistant_bench.py) measures both. A
+    single-call reply may make up to ``MAX_READS_TOGETHER`` calls when every one only reads: they run together, each counts as a
+    tool run and has its own result, and a call past what the request has left is answered as not run.
+
+    *style* is the kind of run: its opening, standing rules and limits. An unattended run has no *view*, and one of its *tools* is
+    a ``finish`` tool, which ends the run with ``finish`` once it succeeds, in place of ``reply``. Its findings are only ever
+    what that call held, so a plain-text answer is asked for again through it.
 
     *note* is the caller's word about state the request should know of, such as changes earlier requests proposed that still
     wait for the user; it follows the view note. *request_id* is the browser's name for this request, kept with it so a
     later edit of the request can find where it began. *chat* is the chat in view as it stood at
-    Send, kept with the request so a later one can be told the chat moved on.
+    Send, kept with the request so a later one can be told the chat moved on. *used* is told each model call's token usage, as
+    the provider reported it.
 
     *reasoning* turns thinking on for every call of the run. Its reasoning replays under the names it streamed, and the template
     is asked to keep it on earlier turns, so a later request renders what this run read. A run with thinking off sends no
     reasoning back, the conversation's earlier reasoning included.
     """
     by_name = {tool.name: tool for tool in tools}
+    finish = finishing_tool(tools)
     latest = request_message(request, view, note=note)
     endpoint = str(getattr(client, "base_url", ""))
     # Restrict the tool list when forced choice is unreliable.
@@ -442,10 +498,10 @@ async def run_assistant(
         # schemas to choose among, and an endpoint that ignores forced choice may ignore ``required`` too.
         single_call = shared_tools and native_tools
     # A JSON grammar ends a string at the first bare quote, so a grammar-decoded step cannot carry the answer.
-    plain_answer = not single_call and not native_tools
+    plain_answer = not single_call and not native_tools and not finish
     step = step_tool(tools, plain_answer=plain_answer)
     if single_call:
-        schemas = [reply_tool(), *(tool_schema(tool, described=True) for tool in tools)]
+        schemas = [*([] if finish else [reply_tool()]), *(tool_schema(tool, described=True) for tool in tools)]
     else:
         schemas = [step, *(tool_schema(tool) for tool in tools if tool.takes_arguments)]
     # The same call path and samplers as the pipeline's agent passes: the lane's own hyperparameters, its max_tokens included,
@@ -459,7 +515,8 @@ async def run_assistant(
             single_call=single_call,
             plain_answer=plain_answer,
             withheld=withheld,
-            instructions=settings["assistant_instructions"],
+            instructions=settings["assistant_instructions"] if style.opening is None else style.opening,
+            rules=style.rules,
         ),
     }
     history: list[WireMessage] = []
@@ -476,7 +533,9 @@ async def run_assistant(
     # What this run's writes committed: one line each for an early ``done``, and each exact call so it is never made twice.
     committed: list[str] = []
     made: dict[str, ToolOutput] = {}
-    last_call, same_calls = "", 0
+    last_call, last_tools, same_calls = "", "", 0
+    # Cleared by a reply that mixed a change into several calls: the rest of the request asks for one call at a time.
+    several_allowed = True
     # Whether the last tool this request ran returned output, so a plain-text reply after it can be taken as the answer.
     tool_succeeded = False
     # Set when the budget drops the oldest requests, until the browser has been told where the conversation now begins.
@@ -509,12 +568,30 @@ async def run_assistant(
         ids = dict(output.ids) if output else {}
         return {"type": "tool_result", "call_id": call_id, "tool": name, "ok": bool(output), "summary": summary, "ids": ids}
 
-    async def issue(label: str, offered: Sequence[dict[str, Any]], tool_choice: dict | str, note: str) -> CompletionMessage:
-        """One model call over the run so far; *note* joins the message it answers."""
+    def counted(calls: _Calls) -> None:
+        """Note the step's *calls*; raise once the same ones have come ``MAX_SAME_CALLS`` times in a row."""
+        nonlocal last_call, last_tools, same_calls
+        this_call = "\n".join(sorted({f"{name}:{json.dumps(arguments, sort_keys=True)}" for name, arguments in calls}))
+        same_calls = same_calls + 1 if this_call == last_call else 1
+        last_call, last_tools = this_call, " and ".join(sorted({name for name, _ in calls}))
+        if same_calls >= MAX_SAME_CALLS:
+            raise _Repeating
+
+    def reminders() -> str:
+        """What a step's last result adds: that the tool runs are spent, or that the call repeats the one before it."""
+        last = f"\n\n{_LAST_RUN.format(finish=finish or REPLY)}" if executions >= style.tool_limit else ""
+        if same_calls == MAX_SAME_CALLS - 1:
+            last += f"\n\n{_SAME_AGAIN.format(finish=finish or REPLY)}"
+        return last
+
+    async def issue(
+        label: str, offered: Sequence[dict[str, Any]], tool_choice: dict | str, note: str, *, several: bool = False
+    ) -> CompletionMessage:
+        """One model call over the run so far; *note* joins the message it answers, and *several* lets it make several calls."""
         nonlocal model_calls
         if client.is_aborted:
             raise _Stopped
-        if model_calls >= MAX_MODEL_CALLS:
+        if model_calls >= style.model_calls:
             raise _Limit
         model_calls += 1
         trailing: list[Mapping[str, Any]] = [latest, *run]
@@ -537,16 +614,18 @@ async def run_assistant(
                 resolve=_text_only_messages if text else None,
             ).complete(
                 client,
-                label=f"assistant:{label}",
+                label=f"{style.label}:{label}",
                 trailing=trailing,
                 tool_choice=tool_choice,
                 # An endpoint that answers a forced choice as ``auto`` may otherwise reply with several calls at once.
-                single_tool_call=True,
+                parallel_tool_calls=several,
                 **samplers,
                 **thinking,
             ):
                 if event["type"] == "done":
                     response = event.get("message") or {}
+                    if used is not None:
+                        used(event.get("usage"))
             return response
 
         try:
@@ -564,20 +643,24 @@ async def run_assistant(
             raise _Stopped
         return response
 
-    async def ask(forced: str | None) -> tuple[CompletionMessage, str, dict[str, Any]]:
-        """One forced call, its tool and its arguments, retried once when the reply is cut off or unusable.
+    async def ask(forced: str | None) -> tuple[CompletionMessage, _Calls]:
+        """One forced call, as its tool and arguments, retried once when the reply is cut off or unusable.
 
-        *forced* ``None`` is the single-call protocol's step: one call to any tool, or to ``reply``.
+        *forced* ``None`` is the single-call protocol's step: one call to any tool, or to ``reply``, or several reads at once.
         """
+        nonlocal several_allowed
         problem = note = ""
+        # With its tool runs spent an unattended run can only finish, so that is the one call it is asked for.
+        ending_now = bool(finish) and executions >= style.tool_limit
         for attempt in range(2):
             offered = (
                 schemas
                 if forced is None or shared_tools
                 else [step if forced == STEP_TOOL_NAME else tool_schema(by_name[forced])]
             )
-            choice = {"type": "function", "function": {"name": forced}} if forced else "required"
-            response = await issue(forced or "step", offered, choice, note)
+            named = forced or (finish if ending_now else None)
+            choice = {"type": "function", "function": {"name": named}} if named else "required"
+            response = await issue(forced or "step", offered, choice, note, several=not named and several_allowed)
             note = ""
             # A reply cut at the budget can decode to arguments that look complete while missing their tail.
             if response.get("finish_reason") == "length":
@@ -586,16 +669,17 @@ async def run_assistant(
                 # Only arguments that arrived as one whole object: a salvaged or degraded ``{}`` would run as another call,
                 # its optional fields filled with defaults that name a different target.
                 if forced is None:
-                    picked = _any_call(response, by_name)
+                    picked = _step_calls(response, by_name, replies=not finish)
                     if picked is not None:
-                        return response, *picked
+                        return response, picked
                     arguments = None
                 else:
                     arguments = strict_tool_arguments(response, forced)
                     if arguments is not None and (
-                        forced != STEP_TOOL_NAME or _step_choice(arguments, by_name, plain_answer=plain_answer)
+                        forced != STEP_TOOL_NAME
+                        or _step_choice(arguments, by_name, plain_answer=plain_answer, replies=not finish)
                     ):
-                        return response, forced, arguments
+                        return response, [(forced, arguments)]
                 # An endpoint that cannot force a call (the Messages surface refuses ``tool_choice: tool``/``any`` for some
                 # models and the transport retries with ``auto``) lets the model answer the request directly. That prose is
                 # the answer, carried as the ``reply`` call it stands in for, not an unusable reply. Re-checked here because
@@ -609,16 +693,18 @@ async def run_assistant(
                 # final answer says nothing about named forcing, which the workflows rely on.
                 answered = forced is None and tool_succeeded and response.get("finish_reason") == "stop"
                 prose = _prose_answer(response) if coerced or answered else ""
+                if prose and not finish:
+                    return response, [
+                        (REPLY, {"message": prose}) if forced is None else (STEP_TOOL_NAME, {"tool": REPLY, "message": prose})
+                    ]
                 if prose:
-                    return (
-                        (response, REPLY, {"message": prose})
-                        if forced is None
-                        else (response, STEP_TOOL_NAME, {"tool": REPLY, "message": prose})
-                    )
-                if arguments is None and _several_calls(response):
+                    problem, note = _UNREADABLE, _UNREAD_PROSE.format(finish=finish)
+                    ending_now = True
+                elif arguments is None and _several_calls(response):
                     problem, note = _SEVERAL, _one_at_a_time(forced)
+                    several_allowed = False
                 else:
-                    problem, note = _UNREADABLE, _fault(response, forced, by_name)
+                    problem, note = _UNREADABLE, _fault(response, forced, by_name, finish)
             logger.warning("Assistant: %s reply unusable on attempt %d: %s", forced or "step", attempt + 1, problem)
         raise AssistantUnavailable(f"{problem} The assistant stopped after one retry.")
 
@@ -637,22 +723,80 @@ async def run_assistant(
             logger.warning("Assistant: answer unusable on attempt %d: %s", attempt + 1, problem)
         raise AssistantUnavailable(f"{problem} The assistant stopped after one retry.")
 
+    async def read_together(response: CompletionMessage, calls: _Calls, ids: Sequence[str]) -> AsyncGenerator[AssistantEvent]:
+        """Run the several reads one reply made, and answer each in the order it was called.
+
+        A refused call says what to correct and the others still run. Only as many run as the request has tool runs, and room in
+        its context for full results, left, and never more than ``MAX_READS_TOGETHER``; the rest are answered as not run.
+        """
+        nonlocal executions, tool_succeeded
+        run.append(assistant_tool_calls(response, [(ids[i], name, arguments) for i, (name, arguments) in enumerate(calls)]))
+        counted(calls)
+        fitting = (CONTEXT_BUDGET_CHARS - _chars([latest, *run])) // MAX_RESULT_CHARS
+        room = max(1, min(MAX_READS_TOGETHER, style.tool_limit - executions, fitting))
+        outcomes: dict[str, ToolOutput | str] = {}
+        admitted: dict[str, tuple[AssistantTool, ToolArguments]] = {}
+        for call_id, (name, arguments) in zip(ids, calls, strict=True):
+            yield {"type": "tool_start", "call_id": call_id, "tool": name, "arguments": _shown(arguments)}
+            checked = _validated(by_name[name], arguments)
+            if isinstance(checked, str):
+                outcomes[call_id] = f"{checked} Nothing ran for this call."
+            elif len(admitted) >= room:
+                outcomes[call_id] = _NO_ROOM
+            else:
+                admitted[call_id] = by_name[name], checked
+        if client.is_aborted:
+            raise _Stopped
+        executions += len(admitted)
+        outcomes.update(zip(admitted, await _all([_attempted(*read) for read in admitted.values()]), strict=True))
+        tool_succeeded = any(isinstance(outcome, ToolOutput) for outcome in outcomes.values())
+        images: list[WireMessage] = []
+        events: list[AssistantEvent] = []
+        for call_id, (name, _) in zip(ids, calls, strict=True):
+            outcome = outcomes[call_id]
+            last = reminders() if call_id == ids[-1] else ""
+            if isinstance(outcome, str):
+                run.append(tool_result(call_id, f"{_encode({'error': outcome})}{last}"))
+                events.append(result(call_id, name, outcome))
+                continue
+            run.append(tool_result(call_id, f"{_encode(outcome.data, outcome.summary, outcome.max_chars)}{last}"))
+            if outcome.images:
+                images.append(tool_images(name, call_id, outcome.images))
+            events.append(result(call_id, name, outcome.summary, outcome))
+        # Every result follows the calls directly; the images, which are user messages, come after them all.
+        run.extend(images)
+        for event in events:
+            yield event
+
     # How a request that got no answer ended, for the conversation to keep; a reply or a handoff needs no such line.
     ending = _FAILED
-    fit()
     try:
-        for step_number in _step_numbers(history):
+        for step_number in (numbers := _step_numbers(history)):
+            fits = fit()
             if trimmed:
                 trimmed = False
                 yield oldest_held()
+            if not fits:
+                ending = "This request gathered more than the assistant can hold at once. Ask for less at a time."
+                yield done("limit", ending)
+                return
             yield {"type": "progress", "label": "Thinking…"}
             if single_call:
-                response, name, arguments = await ask(None)
+                response, calls = await ask(None)
+                if len(calls) > 1:
+                    if executions >= style.tool_limit:
+                        raise _Limit
+                    ids = [f"call{number}" for number in (step_number, *itertools.islice(numbers, len(calls) - 1))]
+                    async with contextlib.aclosing(read_together(response, calls, ids)) as events:
+                        async for event in events:
+                            yield event
+                    continue
+                [(name, arguments)] = calls
                 message = str(arguments.get("message") or "").strip() if name == REPLY else ""
                 call_id = f"call{step_number}"
                 called = assistant_tool_call(response, name, arguments, call_id)
             else:
-                response, _, chosen = await ask(STEP_TOOL_NAME)
+                response, [(_, chosen)] = await ask(STEP_TOOL_NAME)
                 name, message = _step_choice(chosen, by_name, plain_answer=plain_answer) or (REPLY, "")
                 arguments = {}
                 call_id = f"step{step_number}"
@@ -670,24 +814,21 @@ async def run_assistant(
                 yield {"type": "assistant_message", "text": message, "final": True}
                 yield done("reply")
                 return
-            # Once the tool runs are spent the model still gets this one step, to answer from what it has.
-            if executions >= MAX_TOOL_EXECUTIONS:
-                raise _Limit
             tool = by_name[name]
+            finishes = tool.behavior == "finish"
+            # Once the tool runs are spent the model still gets this one step, to answer from what it has.
+            if executions >= style.tool_limit and not finishes:
+                raise _Limit
             run.append(called)
             if message:
                 yield {"type": "assistant_message", "text": message, "final": False}
             if tool.takes_arguments and not single_call:
                 run.append(tool_result(call_id, f"Call {name} with its arguments now."))
                 yield {"type": "progress", "label": f"Preparing {name}…"}
-                response, _, arguments = await ask(name)
+                response, [(_, arguments)] = await ask(name)
                 call_id = f"call{step_number}"
                 run.append(assistant_tool_call(response, name, arguments, call_id))
-            this_call = f"{name}:{json.dumps(arguments, sort_keys=True)}"
-            same_calls = same_calls + 1 if this_call == last_call else 1
-            last_call = this_call
-            if same_calls >= MAX_SAME_CALLS:
-                raise _Repeating
+            counted([(name, arguments)])
             checked = _validated(tool, arguments)
             write = tool.behavior == "write"
             # An idempotent write names an explicit state, so repeating it is harmless and may be what the user asked for. An
@@ -711,7 +852,7 @@ async def run_assistant(
             elif key in made:
                 failure = _repeated(made[key]) if write else _reproposed(made[key])
             else:
-                executions += 1
+                executions += not finishes
                 try:
                     # Once admitted, a write settles whole, even through a Stop or a dropped connection.
                     running = settled(tool.run(checked)) if write else tool.run(checked)
@@ -731,9 +872,7 @@ async def run_assistant(
                 except ToolFailure as exc:
                     failure = str(exc)
             tool_succeeded = output is not None
-            last = f"\n\n{_LAST_RUN}" if executions >= MAX_TOOL_EXECUTIONS else ""
-            if same_calls == MAX_SAME_CALLS - 1:
-                last += f"\n\n{_SAME_AGAIN}"
+            last = reminders()
             if output is None:
                 run.append(tool_result(call_id, f"{_encode({'error': failure})}{last}"))
                 yield result(call_id, name, failure)
@@ -749,7 +888,12 @@ async def run_assistant(
                 if output.images:
                     run.append(tool_images(name, call_id, output.images))
                 yield result(call_id, name, output.summary, output)
-                if tool.behavior == "confirm" and output.proposal is not None:
+                if finishes:
+                    ending = ""
+                    yield done("finish")
+                    return
+                # An unattended run goes on: its proposals wait for the user after it.
+                if tool.behavior == "confirm" and output.proposal is not None and not finish:
                     # Review is a checkpoint: no more model calls until the user decides in a new request.
                     yield {"type": "confirm", "call_id": call_id, "tool": name, "proposal": dict(output.proposal)}
                     ending = "Paused for the user's decision on the proposal. Nothing has been applied."
@@ -770,22 +914,14 @@ async def run_assistant(
                     yield {"type": "assistant_message", "text": ending, "final": True}
                     yield done("reply")
                     return
-            if not fit():
-                if trimmed:
-                    yield oldest_held()
-                ending = "This request gathered more than the assistant can hold at once. Ask for less at a time."
-                yield done("limit", ending)
-                return
     except _Stopped:
         ending = _STOPPED
         yield done("stopped")
     except _Repeating:
-        ending = (
-            f"The model made the same {last_call.split(':', 1)[0]} call {MAX_SAME_CALLS} times in a row, so it was stopped."
-        )
+        ending = f"The model made the same {last_tools} call {MAX_SAME_CALLS} times in a row, so it was stopped."
         yield done("limit", ending)
     except _Limit:
-        spent = f"{MAX_TOOL_EXECUTIONS} tool runs" if executions >= MAX_TOOL_EXECUTIONS else f"{MAX_MODEL_CALLS} model calls"
+        spent = f"{style.tool_limit} tool runs" if executions >= style.tool_limit else f"{style.model_calls} model calls"
         ending = f"The assistant reached its limit of {spent} for one request."
         yield done("limit", ending)
     finally:

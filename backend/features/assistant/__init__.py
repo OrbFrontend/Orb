@@ -31,3 +31,4 @@ from .session import (
     hold_transcript,
     rewound,
 )
+from .unattended import RunRecord, chat_scope, run_unattended

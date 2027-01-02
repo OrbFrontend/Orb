@@ -249,13 +249,15 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     gate_question TEXT NOT NULL DEFAULT '',
     -- Recast and rewrite only: how many previous replies the gate shows the Judge before the draft.
     gate_replies INTEGER NOT NULL DEFAULT 0,
-    -- Recast, rewrite and feedback only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
+    -- Recast, rewrite, feedback and agentic only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
     -- always runs. Checked before the Judge gate.
     gate_script TEXT NOT NULL DEFAULT '',
     -- Recast and rewrite only: 1 re-checks the condition after each edit and edits again while it still holds.
     gate_script_strict INTEGER NOT NULL DEFAULT 0,
     -- Recast and rewrite only: 1 asks the Judge gate again after each edit and edits again while it still answers yes.
     gate_question_strict INTEGER NOT NULL DEFAULT 0,
+    -- Agentic only: its tools, Situation, wait, thinking and who reads its Answer, as JSON (core/agentic.py); NULL for other types.
+    agentic TEXT DEFAULT NULL,
     PRIMARY KEY (profile_id, id)
 );
 
@@ -278,6 +280,8 @@ CREATE TABLE IF NOT EXISTS conversation_logs (
     reasoning_writer TEXT,
     reasoning_editor TEXT,
     feedback TEXT NOT NULL DEFAULT '{}',
+    -- The agentic runs the turn used, by id, and the agentic fragments it skipped and why; never the text of an Answer.
+    agentic_report TEXT NOT NULL DEFAULT '{}',
     -- State operations the turn rejected and user corrections it could not carry.
     state_report TEXT NOT NULL DEFAULT '{}'
 );
@@ -667,6 +671,49 @@ CREATE TABLE IF NOT EXISTS assistant_chats (
     transcript TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- What each agentic run was asked and found. fragment_key is the fragment's id, as the chat's other records name it, and the
+-- anchor the message the run is about. The id is random and unique per chat, so a copied chat can keep its runs' ids.
+CREATE TABLE IF NOT EXISTS agentic_runs (
+    id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    fragment_key TEXT NOT NULL,
+    anchor_message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    input_digest TEXT NOT NULL,
+    status TEXT NOT NULL,
+    answer TEXT DEFAULT NULL,
+    sources TEXT NOT NULL DEFAULT '[]',
+    trace TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    finished_at TEXT DEFAULT NULL,
+    PRIMARY KEY (conversation_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agentic_runs_anchor ON agentic_runs(anchor_message_id, fragment_key);
+
+-- Changes agentic runs proposed about the reply message_id, as the user decides on them: pending, applied, rejected, or superseded
+-- by a later run's change to the same field. target, before, after and options are JSON.
+CREATE TABLE IF NOT EXISTS agentic_proposals (
+    id TEXT PRIMARY KEY,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    run_id TEXT NOT NULL,
+    fragment_label TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    action TEXT NOT NULL,
+    target TEXT NOT NULL,
+    label TEXT NOT NULL,
+    field TEXT NOT NULL,
+    before TEXT NOT NULL,
+    after TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at TEXT NOT NULL,
+    decided_at TEXT DEFAULT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_agentic_proposals_message ON agentic_proposals(message_id);
+CREATE INDEX IF NOT EXISTS idx_agentic_proposals_run ON agentic_proposals(conversation_id, run_id);
 
 """
 

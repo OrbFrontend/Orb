@@ -49,6 +49,7 @@ CATEGORIES: tuple[ToolCategory, ...] = (
         frozenset(
             {
                 "read_messages",
+                "search_messages",
                 "read_chat_state",
                 "start_chat",
                 "set_chat",

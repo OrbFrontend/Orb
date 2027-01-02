@@ -8,6 +8,9 @@ inside any scope nested in it, and the turn carries on once the scope closes. Tw
 * ``is_cut`` -- the call running now must end and its partial output is discarded: Stop, or a Skip of the innermost open
   scope (or of a scope enclosing it). Outside every scope it is ``is_aborted``, so callers that never open one see Stop only.
 
+Work that runs beside the turn's steps has a :meth:`AbortToken.child` of its own, since the scopes nest and a Skip of the step
+open now would otherwise cut it too.
+
 Waits race :meth:`AbortToken.wait_cut`, which binds to the innermost scope open when it is called, so a Skip never reaches a
 call started outside the scope it targets. Scope ids grow monotonically per token and a closed scope leaves the stack, so a
 Skip that names a scope already closed is refused and can never cut a later step.
@@ -77,6 +80,7 @@ class AbortToken:
     def __init__(self) -> None:
         self._event = asyncio.Event()
         self._scopes: list[SkipScope] = []
+        self._children: list[AbortToken] = []
         self._last_id = 0
 
     def abort(self) -> None:
@@ -84,6 +88,16 @@ class AbortToken:
         self._event.set()
         for scope in self._scopes:
             scope.cut_event.set()
+        for child in self._children:
+            child.abort()
+
+    def child(self) -> AbortToken:
+        """A token for work that runs beside this turn's steps: Stop reaches it, a Skip of one of the steps never does."""
+        child = AbortToken()
+        self._children.append(child)
+        if self.is_aborted:
+            child.abort()
+        return child
 
     @property
     def is_aborted(self) -> bool:

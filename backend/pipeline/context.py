@@ -66,6 +66,7 @@ from ..prompting.lorebook import (
 from .config import build_writer_tools_blob, resolve_pipeline_config, split_interactive_fragments
 from .events import PublicTurnEvent, StepEvent, WarningEvent
 from .failures import step_failure_warning
+from .lookups import TurnLookups
 from .passes.judge import DecisionCandidate, InvalidDecision, JudgeConfig, JudgePlan, judge_points
 from .passes.state import StateContract
 from .predicates import agent_enabled, world_proposal_active
@@ -119,6 +120,8 @@ class PipelineContext:
     judge_plan: JudgePlan = field(default_factory=JudgePlan)
     # The active prompt layout, read once so every pass and speaker in the turn renders the same blocks.
     layout: tuple[LayoutBlock, ...] = field(default_factory=default_layout)
+    # The turn's agentic runs. Empty until the turn starts them; the turn handler closes it.
+    lookups: TurnLookups = field(default_factory=TurnLookups)
 
 
 async def load_pipeline_context(conversation_id: str, *, abort_token: AbortToken | None = None) -> PipelineContext | None:

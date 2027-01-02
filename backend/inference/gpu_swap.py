@@ -537,6 +537,8 @@ class _Arbiter:
         self.comfy_inflight = 0
         self.holds = 0
         self.switching = False
+        # The switch to an LLM under way, referenced here until it is done, as the call that began it may be gone.
+        self.claim: asyncio.Future[None] | None = None
         self.plan_identity: tuple | None = None
         self.saved: dict[tuple[str, str], tuple[int, ...]] = {}
         self.swap_ids: dict[tuple[str, str], str] = {}
@@ -548,8 +550,14 @@ class _Arbiter:
             self._changed.set()
         self._changed = None
 
-    async def wait_until(self, ready: Callable[[], bool], cap: float, busy: str, stop: Stop | None = None) -> bool:
-        """Wait for *ready*; False when *stop* fired first, :class:`GpuSwapError` after *cap* seconds."""
+    def holds_up_llm(self) -> str:
+        """What an LLM call that has to wait is waiting for."""
+        return "the LLM to load" if self.claim is not None else "ComfyUI to finish with the GPU"
+
+    async def wait_until(
+        self, ready: Callable[[], bool], cap: float, awaited: Callable[[], str], stop: Stop | None = None
+    ) -> bool:
+        """Wait for *ready*; False when *stop* fired first, :class:`GpuSwapError` naming what is *awaited* after *cap* seconds."""
         if ready():
             return True
         deadline = time.monotonic() + cap
@@ -561,7 +569,7 @@ class _Arbiter:
                     return False
                 remaining = deadline - time.monotonic()
                 if remaining <= 0:
-                    raise GpuSwapError(f"Timed out waiting for {busy} to finish with the GPU ({cap:.0f}s)")
+                    raise GpuSwapError(f"Timed out waiting for {awaited()} ({cap:.0f}s)")
                 if self._changed is None:
                     self._changed = asyncio.Event()
                 change = asyncio.ensure_future(self._changed.wait())
@@ -716,7 +724,7 @@ async def comfy_lease(notify: Notify | None = None) -> AsyncIterator[None]:
 
     if not ready():
         await _notify(notify, "waiting")
-    await arb.wait_until(ready, plan.wait_cap, "the LLM")
+    await arb.wait_until(ready, plan.wait_cap, lambda: "the LLM to finish with the GPU")
     if arb.comfy_inflight == 0:
         arb.switching = True
         arb.owner = None
@@ -762,6 +770,21 @@ async def _claim_for_llm(plan: SwapPlan, target: LlmTarget, model: str) -> None:
             raise GpuSwapError(f"Could not reload {spec['model_name']} on {target.root}: {exc}") from exc
 
 
+async def _switch_to_llm(plan: SwapPlan, target: LlmTarget, model: str) -> None:
+    try:
+        await _claim_for_llm(plan, target, model)
+    except httpx.HTTPError as exc:
+        raise GpuSwapError(f"Could not free ComfyUI before the LLM reloads: {exc}") from exc
+    finally:
+        _arbiter.switching, _arbiter.claim = False, None
+        _arbiter.changed()
+
+
+def _log_abandoned(claim: asyncio.Future[None]) -> None:
+    if not claim.cancelled() and (error := claim.exception()) is not None:
+        logger.warning("gpu swap: the claim of a cut call failed: %s", error)
+
+
 @contextlib.asynccontextmanager
 async def llm_lease(root: str, model: str, *, stop: Stop | None = None) -> AsyncIterator[bool]:
     """Hold the GPU for one LLM call to *root*; yields False when *stop* fired while waiting.
@@ -775,18 +798,19 @@ async def llm_lease(root: str, model: str, *, stop: Stop | None = None) -> Async
         yield True
         return
     arb = _arbiter
-    if not await arb.wait_until(lambda: not arb.switching and arb.comfy_inflight == 0, plan.wait_cap, "ComfyUI", stop):
+    if not await arb.wait_until(lambda: not arb.switching and arb.comfy_inflight == 0, plan.wait_cap, arb.holds_up_llm, stop):
         yield False
         return
     if arb.owner != "llm" or arb.restoring(target, model) or target.root in arb.reloads:
         arb.switching = True
+        # Finished even when the call that began it is cut, as a lookup out of time is: half a claim would lose the saved slots
+        # and the settings to reload with. The next call waits for it.
+        claim = arb.claim = asyncio.ensure_future(_switch_to_llm(plan, target, model))
         try:
-            await _claim_for_llm(plan, target, model)
-        except httpx.HTTPError as exc:
-            raise GpuSwapError(f"Could not free ComfyUI before the LLM reloads: {exc}") from exc
-        finally:
-            arb.switching = False
-            arb.changed()
+            await asyncio.shield(claim)
+        except asyncio.CancelledError:
+            claim.add_done_callback(_log_abandoned)
+            raise
     arb.llm_inflight += 1
     try:
         yield True

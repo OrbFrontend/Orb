@@ -42,6 +42,9 @@ Select **Snapshot current**, choose the domains, then what to save of each
 | Phrase bank | Phrase-bank entries and dismissed suggestions |
 | Global lorebooks | Which Worlds are global |
 
+Exported backups omit [agentic fragment](agentic-fragments.md) answers and proposed
+changes because they can quote other chats.
+
 Selecting **Chats** also includes **Characters**, because a conversation needs its
 character. Selecting **Global lorebooks** also includes **Lorebooks**, because a
 mark needs its World.
@@ -55,6 +58,9 @@ mark needs its World.
 
 Use **Apply** to merge a file into the current database. Matching items are
 overwritten and new items are added. Other items stay unchanged.
+Orb disables [agentic fragments](agentic-fragments.md#when-it-may-run) imported with **Apply**.
+
+For a file to try this with, see [Curated Fragments](curated-fragments.md).
 
 Use **Restore** to replace the domains covered by the file. A full backup replaces
 the whole database. A partial file replaces only its included domains and profile
@@ -62,9 +68,10 @@ parts. Older backups with profile selections use a partial restore when Orb
 cannot verify that the export included every source profile.
 
 Apply and Restore list each profile in the file with its parts. Clear a part to
-leave it out, and choose where the profile goes: onto the profile it came from,
-when this database has it, or onto a **New profile**. A profile's parts replace
-only that profile's parts; other profiles are untouched. The active profile stays
+leave it out, and choose where the profile goes: onto any profile here, or onto a
+**New profile**. Orb preselects the profile it came from when this database has it.
+The parts go only to the profile you choose, which keeps its name; other profiles
+are untouched. The active profile stays
 active, and its switches and lane models stay as they were unless the file
 restores its setup.
 

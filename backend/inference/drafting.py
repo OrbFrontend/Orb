@@ -36,6 +36,13 @@ def fence_quote(text: str) -> str:
 def assistant_tool_call(
     response: Mapping[str, Any], name: str, arguments: Mapping[str, Any], call_id: str
 ) -> AssistantToolMessage:
+    return assistant_tool_calls(response, [(call_id, name, arguments)])
+
+
+def assistant_tool_calls(
+    response: Mapping[str, Any], calls: Sequence[tuple[str, str, Mapping[str, Any]]]
+) -> AssistantToolMessage:
+    """The turn that made *calls*, each an ``(id, name, arguments)``."""
     # Structured forced calls all come back as ``call_0``; the id is assigned
     # here so every replayed call answers to exactly one result.
     message: AssistantToolMessage = {
@@ -47,6 +54,7 @@ def assistant_tool_call(
                 "type": "function",
                 "function": {"name": name, "arguments": json.dumps(arguments, ensure_ascii=False)},
             }
+            for call_id, name, arguments in calls
         ],
         **replay_reasoning(response),
     }
@@ -114,7 +122,7 @@ async def forced_turn(
         tools=tools,
         tool_choice={"type": "function", "function": {"name": forced}},
         **agent_lane_params(settings),
-        **({"single_tool_call": True} if one_call else {}),
+        **({"parallel_tool_calls": False} if one_call else {}),
         **reasoning_cfg(reasoning_on, reasoning_prefill),
     ):
         if event["type"] == "done":

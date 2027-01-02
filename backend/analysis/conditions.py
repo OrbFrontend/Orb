@@ -691,12 +691,28 @@ def condition_vocabulary() -> dict[str, Any]:
     }
 
 
-def validate(src: str) -> str:
-    """Why *src* is not a valid condition; ``""`` when it is, or when it is blank (no condition)."""
+def _refuse_reply_reads(tree: ast.AST, src: str) -> None:
+    """Refuse a read of ``ai(0)``, which ``echo`` makes too, in a condition checked before that reply is written."""
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Attribute) and node.attr == _ECHO:
+            raise ConditionError(
+                f"{_segment(src, node)} compares ai(0), the reply, which is not written yet when this is checked."
+            )
+        if isinstance(node, ast.Call) and (texts := _texts(node, src)) and texts.speaker == _AI and texts.first == 0:
+            raise ConditionError(
+                f"{_segment(src, node)} reads the reply, which is not written yet when this is checked: start at ai(1)."
+            )
+
+
+def validate(src: str, *, before_reply: bool = False) -> str:
+    """Why *src* is not a valid condition; ``""`` when it is, or when it is blank (no condition). *before_reply* is for one
+    checked before the turn's reply exists."""
     if not src.strip():
         return ""
     try:
-        _parsed(src)
+        tree = _parsed(src)
+        if before_reply:
+            _refuse_reply_reads(tree, src.strip())
     except ConditionError as exc:
         return str(exc)
     return ""

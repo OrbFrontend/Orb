@@ -110,7 +110,7 @@ async function toggleAgentSameAsWriter(checked) {
   try {
     await saveSettings({ agent_same_as_writer: checked });
   } catch (_e) {
-    toast("Failed to save agent toggle", true);
+    toast("Could not save the Same as Writer setting.", true);
     return;
   }
   const container = document.getElementById("agent-fields");
@@ -155,7 +155,7 @@ export function renderEndpoints() {
             : "google/gemma-4-31b-it";
       const warningHtml =
         f.k === "agent_model_name"
-          ? `<div id="agent-model-match-warning" class="field-warning" style="display:none">Warning: Same endpoint and model as writer detected - this increases cache cost significantly.</div>`
+          ? `<div id="agent-model-match-warning" class="field-warning" style="display:none">The Agent and Writer use the same endpoint and model. Turn on “Same as Writer” to improve prompt cache reuse.</div>`
           : "";
       const aliasListId = cliSelected && f.k.endsWith("model_name") ? `claude-code-aliases-${f.k}` : "";
       return `<div class="field"><label>${cliSelected && f.k.endsWith("model_name") ? "CLI model alias" : f.l}</label>
@@ -257,7 +257,7 @@ export function renderEndpoints() {
             <span class="tog-slider"></span>
           </label>
         </div>
-        <div class="tool-card-desc">Use the same endpoint and model for Agent passes as the Writer.</div>
+        <div class="tool-card-desc">Use the Writer's endpoint and model for Agent passes.</div>
       </div>
       <div id="agent-fields"${agentHidden}>
         ${renderForm(AGENT_SETTING_FIELDS, true)}
@@ -561,7 +561,7 @@ function _updateAgentBadge(writerModel) {
   if (!badge) return;
   badge.hidden = S.agentSameAsWriter;
   const agentModel = S.agentEndpointId ? _laneModel(AGENT_CTX) : "";
-  badge.textContent = agentModel ? "+1" : "No agent";
+  badge.textContent = agentModel ? "+1" : "No Agent";
   badge.classList.toggle("missing", !agentModel);
   badge.title = `Writer: ${writerModel || "not set"}\nAgent: ${agentModel || "not set"}`;
 }

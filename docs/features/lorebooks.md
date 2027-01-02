@@ -26,8 +26,8 @@ Choose the placement with **Constant** and **@ Depth**:
 
 ## Keyword triggers
 
-Orb scans the latest six messages for keywords when Agentic Lorebook is off or
-the global Agent is off.
+Orb scans the latest six messages for keywords when **Agentic Lorebook** or
+**Main Workflows** is off.
 
 - Matching is case-insensitive by default and uses substring matching.
 - **Case sensitive** changes the case behavior.

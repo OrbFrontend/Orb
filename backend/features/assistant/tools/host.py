@@ -104,18 +104,19 @@ class Deletes(Protocol):
 
 
 class AppReads(Protocol):
-    """What the layers above know: a chat's context size and scene state, the Judge's readiness and a decision's problems."""
+    """What the layers above know: a chat's context size and scene state, the Judge's readiness and a definition's problems."""
 
     async def context_size(self, conv: ConversationRow) -> Mapping[str, Any]: ...
 
-    async def chat_state(self, cid: str) -> Mapping[str, Any]:
-        """The Inspector's State tab for chat *cid*; :class:`HostRefusal` when it cannot be read."""
+    async def chat_state(self, cid: str, up_to: int | None = None) -> Mapping[str, Any]:
+        """The Inspector's State tab for chat *cid*, as it was at the message *up_to* when one is named; :class:`HostRefusal` when
+        it cannot be read."""
         ...
 
     async def judge_configured(self, settings: Settings) -> bool: ...
 
     def definition_problems(self, row: Mapping[str, Any]) -> list[str]:
-        """Why a decision definition would not run; empty when it would."""
+        """Why a decision or agentic definition would not run; empty when it would."""
         ...
 
 
@@ -241,3 +242,18 @@ class MediaJobs(Protocol):
 
 class AssistantHost(ChatGuards, Writes, Deletes, AppReads, WorkflowSwitches, MediaJobs, Protocol):
     """Everything the tools take from the app for one request."""
+
+
+_host: AssistantHost | None = None
+
+
+def set_host(host: AssistantHost) -> None:
+    """Install the app's host, for the runs a turn starts below the layer that implements it."""
+    global _host
+    _host = host
+
+
+def current_host() -> AssistantHost:
+    if _host is None:
+        raise RuntimeError("No assistant host is installed")
+    return _host

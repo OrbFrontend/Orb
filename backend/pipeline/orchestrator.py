@@ -16,6 +16,7 @@ from ..core import (
     StateView,
     carry_events,
     fragment_stage,
+    is_agentic_row,
 )
 from ..core.prompt_layout import LayoutBlock
 from ..core.settings import Settings
@@ -36,6 +37,7 @@ from .failures import (
     staged,
     step_failure_warning,
 )
+from .lookups import TurnLookups
 from .passes.director import DirectorJudge, apply_state_step_result, cooldown, director_stage, state_event_payload
 from .passes.editor import editor_stage, feedback_stage, turn_conditions
 from .passes.judge import JudgeConfig, JudgeResult
@@ -108,6 +110,7 @@ async def run_director_stage(
     macros: Macros,
     speaker_keys: str = "",
     director_judge: DirectorJudge | None = None,
+    lookups: TurnLookups | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
     """Announce the state changes *state* was seeded with, then direct the turn.
 
@@ -124,7 +127,10 @@ async def run_director_stage(
             director=director,
             mood_fragments=mood_fragments,
             guidance_fragments=[
-                row for row in interactive_fragments if fragment_stage(str(row.get("field_type") or "")) == "director"
+                # An agentic fragment that runs after the reply belongs here too: its last Answer is for this one.
+                row
+                for row in interactive_fragments
+                if fragment_stage(row) == "director" or is_agentic_row(row)
             ],
             direct_scene_fragments=state_contract.direct_scene_rows(interactive_fragments),
             state_contract=state_contract,
@@ -134,6 +140,7 @@ async def run_director_stage(
             macros=macros,
             speaker_keys=speaker_keys,
             judge=director_judge,
+            lookups=lookups,
         ):
             yield ev
     except Exception as exc:
@@ -173,6 +180,7 @@ async def run_pipeline(
     director_seed: TurnState | None = None,
     judge: JudgeResult | None = None,
     director_judge: DirectorJudge | None = None,
+    lookups: TurnLookups | None = None,
     run_exchange_final: bool = True,
     state_contract: StateContract | None = None,
     judge_config: JudgeConfig | None = None,
@@ -246,6 +254,7 @@ async def run_pipeline(
             lorebook=lorebook,
             macros=macros,
             director_judge=director_judge,
+            lookups=lookups,
         ):
             yield ev
 
@@ -369,6 +378,7 @@ async def run_pipeline(
             kv_tracker=kv_tracker,
             world_proposal=world_proposal,
             sheet_update=sheet_update,
+            lookups=lookups,
         ):
             yield ev
 
@@ -500,8 +510,9 @@ async def _reply_stages(
     kv_tracker: KVCacheTracker,
     world_proposal: WorldProposalTurn | None,
     sheet_update: SheetUpdateTurn | None,
+    lookups: TurnLookups | None,
 ) -> AsyncIterator[CoreTurnEvent]:
-    """The steps that judge the finished reply: after-reply state, then world changes, then sheet updates.
+    """The steps that judge the finished reply: after-reply state, world changes, sheet updates, then agentic fragments.
 
     Last, deliberately: they judge the prose that was persisted, so they sit after the editor, after any draft-rewriting
     post-pipeline hook, and after the save. Each is skipped on an empty draft (no message to anchor the changes to, nothing to
@@ -523,6 +534,11 @@ async def _reply_stages(
 
     if sheet_update is not None and _reply_stands(state, client):
         async for ev in staged(STAGE_AFTER_REPLY, sheet_update_stage(cfg, state, settings=settings, turn=sheet_update)):
+            yield ev
+
+    # After the rest: on a single slot their own prompts evict the chat's, which the steps above go on from.
+    if lookups is not None and _reply_stands(state, client):
+        async for ev in staged(STAGE_AFTER_REPLY, lookups.after_reply(state, client.abort_token)):
             yield ev
 
 

@@ -84,6 +84,48 @@ class MessageSubjectsRow(TypedDict):
     probs: dict[str, list[float]]
 
 
+class AgenticRunRow(TypedDict):
+    """An ``agentic_runs`` row, its JSON decoded. ``answer`` is the text alone; ``sources`` says where it comes from."""
+
+    id: str
+    conversation_id: str
+    fragment_key: str
+    anchor_message_id: int
+    input_digest: str
+    # "found", "nothing", "limit", "late", "skipped", "stopped" or "failed".
+    status: str
+    answer: str | None
+    sources: list[dict[str, Any]]
+    # Each tool run, the calls, tokens and time, and why a run without an Answer ended. Blanked with old logs.
+    trace: dict[str, Any]
+    created_at: str
+    finished_at: str | None
+
+
+class AgenticProposalRow(TypedDict):
+    """An ``agentic_proposals`` row, its JSON decoded: one change a run about the reply ``message_id`` proposed."""
+
+    id: str
+    conversation_id: str
+    message_id: int
+    run_id: str
+    # The fragment's label when it ran.
+    fragment_label: str
+    # What changes, as the assistant's proposals name it: its kind and ids, "edit" or "delete", its name for the user, the field.
+    kind: str
+    action: str
+    target: dict[str, Any]
+    label: str
+    field: str
+    before: str | list[str]
+    after: str | list[str]
+    options: dict[str, Any]
+    # "pending", "applied", "rejected" or "superseded".
+    status: str
+    created_at: str
+    decided_at: str | None
+
+
 class ReplyPromptRow(TypedDict):
     """A ``reply_prompts`` row: the raw prompt and generated head behind a chat's latest reply."""
 
@@ -338,6 +380,19 @@ class ImageAttachmentRef(TypedDict):
     active_sibling_id: int | None
 
 
+class KeptMessageRow(TypedDict):
+    """One message of a kept branch as a search across chats reads it; *depth* counts back from the last message read."""
+
+    id: int
+    conversation_id: str
+    depth: int
+    role: str
+    content: str
+    created_at: str
+    persona_name: str | None
+    speaker_member_id: str | None
+
+
 class MessageWithAttachments(MessageRow, total=False):
     """A ``MessageRow`` after the query layer glues on its attachment rows in place. The extra keys are not columns;
     _attach_attachments() populates them, hence ``total=False``.
@@ -571,11 +626,13 @@ class InteractiveFragmentRow(TypedDict):
     gate_question: str
     # Recast and rewrite only; previous replies the gate shows the Judge (0 = draft alone).
     gate_replies: int
-    # Recast, rewrite and feedback only; '' = always, None = a malformed value on an imported card.
+    # Recast, rewrite, feedback and agentic only; '' = always, None = a malformed value on an imported card.
     gate_script: str | None
     # Recast and rewrite only; 1 = re-check that gate after each edit and edit again while it still holds.
     gate_script_strict: int
     gate_question_strict: int
+    # Agentic only, NULL for other fragment types; decoded at the query boundary, parsed by ``core.agentic``.
+    agentic: dict[str, Any] | None
 
 
 class ProfileModels(TypedDict):
@@ -736,6 +793,8 @@ class ConversationLogRow(TypedDict):
     # JSON-decoded ``{"rejected": [...], "dropped": [...]}`` for the turn's state
     # operations; ``{}`` for rows that predate it or had nothing to report.
     state_report: dict
+    # The turn's agentic runs by id, and the agentic fragments it skipped and why; ``{}`` when it had none.
+    agentic_report: dict
     # Decision records joined from the reply message; empty when the turn had none.
     decision_evaluations: dict
 

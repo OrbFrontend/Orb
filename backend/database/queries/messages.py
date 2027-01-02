@@ -19,6 +19,7 @@ from ..models import (
     UserAttachmentRow,
     WorkflowAttachmentRowBase,
 )
+from .agentic import copy_agentic_runs
 from .director_state import update_director_state
 from .fragment_state import insert_state_events
 from .reply_prompts import drop_reply_prompt_outdated_by
@@ -375,13 +376,16 @@ async def copy_message_path(
                 """INSERT INTO conversation_logs (
                        conversation_id, turn_index, tool_calls, active_moods_after, injection_block,
                        injection_block_without_moods, agent_latency_ms, created_at, message_id,
-                       reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models)
+                       reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models,
+                       agentic_report)
                    SELECT ?, turn_index, tool_calls, active_moods_after, injection_block,
                           injection_block_without_moods, agent_latency_ms, ?, ?,
-                          reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models
+                          reasoning_director, reasoning_writer, reasoning_editor, feedback, latency_breakdown, models,
+                          agentic_report
                    FROM conversation_logs WHERE message_id = ? AND conversation_id = ? ORDER BY id""",
                 [(target_cid, now, new, old, source_cid) for old, new in id_map.items()],
             )
+            await copy_agentic_runs(db, source_cid, target_cid, id_map)
         await db.execute(
             "UPDATE conversations SET updated_at = ?, active_leaf_id = ? WHERE id = ?", (now, parent_id, target_cid)
         )

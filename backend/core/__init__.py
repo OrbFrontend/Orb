@@ -2,6 +2,26 @@
 
 from __future__ import annotations
 
+from .agentic import (
+    AGENTIC_AFTER_REPLY,
+    AGENTIC_DEFAULTS,
+    AGENTIC_FIELD_TYPE,
+    AGENTIC_FINISHED,
+    AGENTIC_TOOL_LIMIT,
+    AGENTIC_TOOLS,
+    ANSWER_NOT_KEPT,
+    AgenticFragment,
+    agentic_definition_errors,
+    answer_mark,
+    answer_text,
+    fill_answers,
+    is_agentic_row,
+    marked_answers,
+    parse_agentic_fragment,
+    runs_after_reply,
+    text_hash,
+    web_host,
+)
 from .card_scripts import CardScripts
 from .decisions import (
     DECISION_COLUMNS,
@@ -26,11 +46,14 @@ from .decisions import (
 )
 from .domain_types import CastMember, GroupContextMode, TurnCast
 from .fragment_stages import (
+    BESIDE_DIRECTOR_FIELD_TYPES,
+    CONDITION_FIELD_TYPES,
     EDITOR_FIELD_TYPES,
     FRAGMENT_STAGES,
     REPLY_EDIT_FIELD_TYPES,
     STRICT_MAX_RETRIES,
     FragmentStage,
+    condition_precedes_reply,
     fragment_stage,
     is_director_fragment,
 )

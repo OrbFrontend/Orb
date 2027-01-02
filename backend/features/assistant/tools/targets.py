@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import Any, Literal, get_args
 
 from pydantic import Field
@@ -18,6 +19,7 @@ from ....database import (
     get_lorebook_entry,
     get_message_by_id,
     get_mood_fragment,
+    get_path_to_leaf,
     get_user_persona,
     get_world,
     resolve_cast,
@@ -29,6 +31,7 @@ from ....database.models import (
     InteractiveFragmentRow,
     LorebookEntryRow,
     MessageRow,
+    MessageWithAttachments,
     MoodFragmentRow,
     UserPersonaRow,
     WorldRow,
@@ -132,7 +135,7 @@ async def chat_in_view(
     *idle* also refuses a chat that is generating.
     """
     cid = chat_id(conversation_id, view)
-    conv = await get_conversation(cid)
+    conv = await get_conversation(cid) if view.ends is None or cid in view.ends else None
     if conv is None:
         raise ToolFailure(f"No chat has the id {cid}. query_library finds chats.")
     if changes and guards.chat_deleting(cid):
@@ -153,6 +156,44 @@ async def message_of(cid: str, message_id: int) -> MessageRow:
         )
         raise ToolFailure(f"That chat has no message {message_id}. read_messages or query_library shows the ids.{numbered}")
     return message
+
+
+# Where a fragment's search looks, as the model chooses it.
+SearchedChats = Literal["this_chat", "character_chats", "every_chat"]
+
+
+@dataclass(frozen=True)
+class ChatScope:
+    """The chats a fragment may read: each on the one branch that ends at the message *ends* names there. Every id it passes is
+    resolved against this, and one outside it is answered as not found."""
+
+    # The chat it works in.
+    home: str
+    ends: Mapping[str, int]
+    # The messages the run is about, which its request shows.
+    asked: frozenset[int]
+    # The chats with the characters of its own, without those that record only other personas.
+    cast: frozenset[str] = frozenset()
+
+    def covered(self, chats: SearchedChats) -> Mapping[str, int]:
+        """The branches a search of *chats* covers."""
+        if chats == "every_chat":
+            return self.ends
+        near = {self.home, *self.cast} if chats == "character_chats" else {self.home}
+        return {cid: end for cid, end in self.ends.items() if cid in near}
+
+    async def path(self, cid: str) -> list[MessageWithAttachments]:
+        """What may be read of chat *cid*, from its first message on; empty outside the scope."""
+        return await get_path_to_leaf(cid, self.ends[cid]) if cid in self.ends else []
+
+    async def path_with(self, message_id: int) -> tuple[list[MessageWithAttachments], int]:
+        """The readable path that holds *message_id*, and where on it the message is."""
+        message = await get_message_by_id(message_id)
+        path = await self.path(message["conversation_id"]) if message else []
+        index = next((i for i, row in enumerate(path) if row["id"] == message_id), None)
+        if index is None:
+            raise ToolFailure(f"There is no message {message_id} here. Use an id a result gave.")
+        return path, index
 
 
 async def document_of(document_id: str, view: ViewContext) -> DocumentRow:

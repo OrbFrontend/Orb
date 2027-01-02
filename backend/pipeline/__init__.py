@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from .agentic import agentic_problems
 from .context import (
     card_macros,
     conversation_turn_macros,

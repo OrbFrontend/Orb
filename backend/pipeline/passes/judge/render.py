@@ -5,8 +5,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ....core import CastMember, DecisionDefinition, Macros, outside_literals, resolve_inline
-from ....prompting import format_message_with_attachments, group_speaker_label, member_place
+from ....core import CastMember, DecisionDefinition, Macros, StateFragment, StateView, outside_literals, resolve_inline
+from ....prompting import format_message_with_attachments, group_speaker_label, member_place, render_state_body
 
 DECISION_RENDERER_VERSION = "1"
 _RECENT_HISTORY_DEPTH = 6
@@ -26,11 +26,14 @@ _STATE_MACRO_ORDER = (
 )
 STATE_MACROS = frozenset(_STATE_MACRO_ORDER)
 TEXT_MACROS = frozenset(_TEXT_MACRO_ORDER)
+# An agentic fragment's Situation: it runs before the plan exists.
+AGENTIC_MACROS = STATE_MACROS - {"scene_guidance"}
 # Names, resolved before inline macros as the main prompt path does, so they can
 # sit inside a {{random}} option. Message bodies are inserted after, and never can.
 _IDENTITY_MACROS = TEXT_MACROS
 # What each macro produced by a later stage needs to have run first.
 LATER_STAGE_MACROS: Mapping[str, str] = {"draft": "the Writer"}
+AGENTIC_LATER_MACROS: Mapping[str, str] = {**LATER_STAGE_MACROS, "scene_guidance": "the Director"}
 # Inline macros resolve in every decision field; listed here as authors write them.
 _INLINE_MACROS = ("roll::1d20", "random::a::b", "pick::a::b", "time", "date", "trim", "// note")
 # State macros that take a "::" argument, as authors write them, shown after the bare name.
@@ -159,6 +162,12 @@ def build_snapshot(
     )
 
 
+def state_text(fragments: Sequence[StateFragment], macros: Macros, view: StateView, prior: StateView | None = None) -> str:
+    """``{{state}}`` for a Situation: every enabled state fragment, whatever it injects, resolved at the Writer's state place."""
+    body = render_state_body(fragments, view, prior=prior)
+    return macros.at("state").resolve_message(body) if body else ""
+
+
 def card_snapshots(snapshot: DecisionSnapshot, members: Iterable[CastMember]) -> dict[str, DecisionSnapshot]:
     """Scope card-embedded decisions to each card's first cast member."""
     scoped: dict[str, DecisionSnapshot] = {}
@@ -221,7 +230,13 @@ def _nested_state_macros(text: str) -> list[str]:
     return found
 
 
-def macro_errors(text: str, *, allowed: frozenset[str] = STATE_MACROS, field: str = "Template") -> list[str]:
+def macro_errors(
+    text: str,
+    *,
+    allowed: frozenset[str] = STATE_MACROS,
+    field: str = "Template",
+    later: Mapping[str, str] = LATER_STAGE_MACROS,
+) -> list[str]:
     errors = [
         f"{field} cannot put {{{{{name}}}}} inside {{{{random}}}}, {{{{pick}}}} or {{{{roll}}}}"
         for name in _nested_state_macros(text)
@@ -237,8 +252,8 @@ def macro_errors(text: str, *, allowed: frozenset[str] = STATE_MACROS, field: st
     for name in macros_used(text):
         if name in allowed:
             continue
-        if name in LATER_STAGE_MACROS:
-            stage = LATER_STAGE_MACROS[name]
+        if name in later:
+            stage = later[name]
             errors.append(f"{field} cannot use {{{{{name}}}}} before {stage}: it does not exist yet at this stage")
         else:
             errors.append(f"{field} does not support {{{{{name}}}}} (available: {', '.join(sorted(allowed))})")

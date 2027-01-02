@@ -22,6 +22,8 @@ from .host import (
     NamedWorkflow,
     SchemaName,
     ViewedImage,
+    current_host,
+    set_host,
 )
 from .layout import build_layout_tools
 from .media import build_media_tools
@@ -35,6 +37,7 @@ from .proposals import (
     undo_proposals,
 )
 from .reads import build_read_tools
+from .saved import decide_saved_proposal, proposal_card, revise_saved_proposal
 from .setters import build_setter_tools
 from .skills import build_skill_tools
 from .targets import reply_target
@@ -56,11 +59,16 @@ __all__ = [
     "ViewedImage",
     "apply_proposals",
     "build_tools",
+    "current_host",
+    "decide_saved_proposal",
     "open_proposals",
     "pending_note",
+    "proposal_card",
     "reply_target",
     "retarget_fragment",
     "revise_proposal",
+    "revise_saved_proposal",
+    "set_host",
     "switch_summary",
     "undo_proposals",
     "withheld_labels",

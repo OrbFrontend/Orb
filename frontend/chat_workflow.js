@@ -30,12 +30,15 @@ function _evictedAttachmentHtml(msg, att) {
   const canRehydrate = !!att.seed;
   let btn;
   if (!canRehydrate) {
-    btn = `<span class="workflow-rehydrate-disabled" title="No stored seed -- bytes cannot be recovered">Bytes evicted</span>`;
+    btn = `<span class="workflow-rehydrate-disabled" title="No saved seed is available to recreate this file.">File unavailable</span>`;
   } else if (!effectiveWorkflowEnabled(att.workflow_id)) {
-    btn = `<span class="workflow-rehydrate-disabled" title="Re-enable ${escAttr(_workflowLabel(att))} to restore">Workflow off</span>`;
+    btn = `<span class="workflow-rehydrate-disabled" title="Enable ${escAttr(_workflowLabel(att))} to restore this file.">Workflow off</span>`;
   } else {
-    const stop = stopButtonState(_workflowRehydrateInFlight.get(att.id)?.job, "Rehydrate");
-    btn = `<button class="workflow-rehydrate-button${stop.cls}"${stop.attrs} data-wf-action="artifact:rehydrate" data-msg-id="${msg.id}" data-att-id="${att.id}"><span>Rehydrate</span></button>`;
+    const stop = stopButtonState(
+      _workflowRehydrateInFlight.get(att.id)?.job,
+      "Recreate the file with its saved settings. Cloud providers may charge for this request.",
+    );
+    btn = `<button class="workflow-rehydrate-button${stop.cls}"${stop.attrs} data-wf-action="artifact:rehydrate" data-msg-id="${msg.id}" data-att-id="${att.id}"><span>Restore</span></button>`;
   }
   return `<div class="workflow-artifact-evicted">
     <span class="workflow-artifact-evicted-label">${filename}</span>
@@ -97,7 +100,7 @@ function _activeIndexForGroup(atts, root) {
 function _workflowRejectionChipHtml(entries) {
   if (!entries.length) return "";
   const items = entries.map((r) => `${esc(r.filename || r.workflow_id || "artifact")} (${esc(r.reason)})`).join(", ");
-  return `<div class="workflow-rejected-warning">Workflow attachment(s) rejected: ${items}</div>`;
+  return `<div class="workflow-rejected-warning">Could not save ${items}</div>`;
 }
 
 function _workflowLabel(att) {
@@ -348,7 +351,7 @@ export async function rehydrateWorkflowAttachment(msgId, attId, btn) {
   const wid = _resolveWorkflowId(msgId, attId);
   const ch = `workflow:${wid || "op"}:rehydrate:${attId}`;
   try {
-    setWorkflowPhase(ch, workflowPhaseLabel(wid, "restoring..."), conversationState(convId));
+    setWorkflowPhase(ch, workflowPhaseLabel(wid, "restoring…"), conversationState(convId));
     await api.post(job.url(convUrl(convId, "messages", msgId, "workflow-attachments", attId, "rehydrate")), {});
     await refreshConversationMessages(msgId, convId);
     broadcastWorkflowMutation({ convId, msgId });
@@ -366,7 +369,7 @@ export async function rehydrateWorkflowAttachment(msgId, attId, btn) {
       if (container && !container.querySelector(".workflow-rehydrate-error")) {
         const cap = document.createElement("div");
         cap.className = "workflow-rehydrate-error";
-        cap.textContent = "Rehydrate failed";
+        cap.textContent = "Could not restore the attachment.";
         container.appendChild(cap);
       }
     }
@@ -689,7 +692,7 @@ export async function regenerateWorkflowAttachment(msgId, attId, btn) {
     }
   };
   try {
-    setWorkflowPhase(ch, workflowPhaseLabel(wid, "regenerating..."), conversationState(convId));
+    setWorkflowPhase(ch, workflowPhaseLabel(wid, "regenerating…"), conversationState(convId));
     const result = await _regenerateStreamed(
       job.url(convUrl(convId, "messages", msgId, "workflow-attachments", attId, "regenerate")),
       body,
@@ -734,7 +737,7 @@ async function _rerollWorkflowAttachment(msgId, attId, btn) {
     rootId,
   );
   try {
-    setWorkflowPhase(ch, workflowPhaseLabel(wid, "rerolling..."), conversationState(convId));
+    setWorkflowPhase(ch, workflowPhaseLabel(wid, "rerolling…"), conversationState(convId));
     let extra = null;
     try {
       extra = S.workflowRerollParams[wid]?.(msgId, attId) || null;
@@ -829,7 +832,7 @@ async function _sendAttachmentDelete(msgId, rootId, activeId, scope, convId, see
   const wid = _resolveWorkflowId(msgId, activeId);
   const ch = `workflow:${wid || "op"}:delete:${rootId}`;
   try {
-    setWorkflowPhase(ch, workflowPhaseLabel(wid, "deleting..."), conversationState(convId));
+    setWorkflowPhase(ch, workflowPhaseLabel(wid, "deleting…"), conversationState(convId));
     const res = await api.post(convUrl(convId, "messages", msgId, "workflow-attachments", aid, "delete"), {
       scope,
       seen,

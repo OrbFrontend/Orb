@@ -27,6 +27,7 @@ import {
   savedReplyIdInView,
   syncGenerationStatus,
 } from "./chat_inspector.js";
+import { setLookups } from "./chat_lookups.js";
 import {
   awaitStep,
   beginTurn,
@@ -647,7 +648,7 @@ async function afterStream(op, { settled = true } = {}) {
   // Install the buffer before any saved-message repaint can reveal its text.
   if (buffered && synced && settled) playHeldReplies(op, turn, state.messages);
 
-  const finalized = !wasGroupExchange && !turn.worldProposalArrived && !!saved && finalizeStreamingDiv(saved, turn);
+  const finalized = !wasGroupExchange && !turn.proposalArrived && !!saved && finalizeStreamingDiv(saved, turn);
 
   if (finalized) {
     if (pendingUserMsg) patchPendingUserMessage(pendingUserMsg);
@@ -712,6 +713,7 @@ async function processSSEStream(resp, container, holder, signal, state = S, seed
   fullResponse = seed;
   // Reset once per exchange; later speakers reuse its result.
   state.lastDecisions = null;
+  setLookups(state, null);
 
   for await (const { event, data } of sseEvents(resp.body, { signal })) {
     if (event === "done" || event === "error") terminalReceived = true;
@@ -928,6 +930,15 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
       } catch (_) {}
       break;
     }
+    case "agentic": {
+      try {
+        const report = JSON.parse(data);
+        setLookups(state, report);
+        if (report.runs.some((run) => run.proposals?.length)) state.turn.proposalArrived = true;
+        if (isViewing(state)) renderInspector();
+      } catch (_) {}
+      break;
+    }
     case "feedback": {
       try {
         const d = JSON.parse(data);
@@ -1029,7 +1040,7 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
       break;
     }
     case "world_change_proposed": {
-      state.turn.worldProposalArrived = true;
+      state.turn.proposalArrived = true;
       break;
     }
     case "workflow_attachments_rejected": {

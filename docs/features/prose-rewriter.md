@@ -24,7 +24,7 @@ receive the final prose without another Format Consistency pass. In
 group chats, Orb runs the rewriter separately for each speaker. The retained
 snapshot and final reply are committed together after the workflows finish.
 
-Prose Rewriter does not require the Agent toggle. Its workflow toggle turns the
+Prose Rewriter works even when **Main Workflows** is off. Its own switch turns the
 rewriter on; **Rewrite every reply automatically**, on by default, decides whether
 generated turns run through it. Turning off the toggle or Secondary Workflows
 turns the rewriter off for chats. In Document mode it rewrites only the text you
@@ -53,7 +53,7 @@ closed tab leaves the saved reply unchanged.
 
 ## Rewrite selected text in Document mode
 
-Open **🛠️ Workflow** in a document, turn on **Prose Rewriter**, and download or
+Open **🛠️ Workflows** in a document, turn on **Prose Rewriter**, and download or
 pick a model there. Then select text and press **Rewrite** in the editor footer.
 
 This switch is separate from the chat toggle and Secondary Workflows: turning
@@ -70,7 +70,7 @@ those off leaves it on. Both share the same model, GPU, and batch settings.
 
 ## Install it
 
-Open **Workflow → Secondary**, turn on **Prose Rewriter**, and select **Download**
+Open **Workflows → Secondary**, turn on **Prose Rewriter**, and select **Download**
 beside a model variant.
 
 ### Runtime

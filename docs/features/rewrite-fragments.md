@@ -15,9 +15,9 @@ Create or edit an Interactive Fragment and choose **rewrite (rewrites reply)**
 as its Field Type. The **Injection Label** becomes the Editor task heading, and
 **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent, the **Post-Writer Fragments**
-toggle in the Workflows panel, and at least one rewrite or recast fragment are enabled. Card-embedded fragments use the same fields and behavior;
-their `field_type` is `rewrite`.
+Enable **Main Workflows** and **Post-Writer Fragments** under **Workflows → Main**,
+then enable a rewrite fragment. Fragments from character cards use the same
+fields and behavior. Their `field_type` is `rewrite`.
 
 ## Pipeline placement
 
@@ -52,7 +52,7 @@ Its text replaces the draft. The draft is kept unchanged when:
   later fragments still run.
 
 Orb does not retry a fragment unless it is [strict](recast-fragments.md#strict). The tool is already in the per-turn tool list
-whenever the Agent is on, so adding or toggling a rewrite fragment never
+while **Main Workflows** is on, so adding or toggling a rewrite fragment never
 changes the cached tools.
 
 ## Gating

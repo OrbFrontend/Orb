@@ -148,7 +148,7 @@ function validateMoodFragment(data) {
   return text.valid ? integerRange(data.cooldown_turns, 0, Infinity, "Cooldown") : text;
 }
 
-const FRAGMENT_FIELD_TYPES = ["string", "array", "state", "feedback", "recast", "rewrite", "decision"];
+const FRAGMENT_FIELD_TYPES = ["string", "array", "state", "feedback", "recast", "rewrite", "decision", "agentic"];
 const STATE_SETTINGS = {
   state_mode: ["value", "entries"],
   state_update: ["after_reply", "before_writer", "manual"],
@@ -172,6 +172,18 @@ function validateInteractiveFragment(data) {
         return { valid: false, error: `${key} must be one of: ${allowed.join(", ")}` };
       }
     }
+  }
+
+  if (data.field_type === "agentic") {
+    if (!data.description?.trim()) return { valid: false, error: "Instructions are required" };
+    if (!data.agentic.tools.length) {
+      return {
+        valid: false,
+        error: "Select at least one tool. For a task without tools, use a single or list fragment.",
+      };
+    }
+    const wait = integerRange(data.agentic.wait_seconds, 2, 60, "Max wait (seconds)");
+    if (!wait.valid) return wait;
   }
 
   const maxEntries = integerRange(data.state_max_entries, 0, 1000, "Max entries");

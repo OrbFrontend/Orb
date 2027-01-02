@@ -167,7 +167,7 @@ async def test_a_run_streams_steps_and_results_then_one_terminal_event(client, l
     assert [tool["function"]["name"] for tool in calls[0]["tools"]][0] == "assistant_step"
     # Every tool and reply, the three media tools last.
     enum = calls[0]["tools"][0]["function"]["parameters"]["properties"]["tool"]["enum"]
-    assert len(enum) == 67 and enum[-6:] == [
+    assert len(enum) == 68 and enum[-6:] == [
         "illustrate_reply",
         "generate_speech",
         "list_image_styles",
@@ -641,7 +641,7 @@ async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_s
     await client.put_checked("/api/settings", json={"enable_agent": False})
     output = await toggle.run(toggle.arguments.model_validate({"toggle": "pre_writer", "enabled": True}))
     assert output.data["switches"]["pre_writer"] == {"stored": True, "effective": False}
-    assert "Agent" in output.data["note_gates"] and "no effect" in output.summary
+    assert "Main Workflows" in output.data["note_gates"] and "no effect" in output.summary
     assert (await get_settings())["enable_agent"] == 0
 
     for bad in ({"toggle": "pre_writer"}, {"toggle": "pre_writer", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):
@@ -744,7 +744,7 @@ async def test_an_edit_after_the_preview_is_a_409_and_concurrent_applies_commit_
     await asyncio.wait_for(writing.wait(), 5)
     second = asyncio.create_task(_apply(client, preview["proposal_id"]))
     await asyncio.sleep(0.05)
-    assert not second.done() and proposals.get_proposal(preview["proposal_id"]).lock.locked()
+    assert not second.done() and proposals.PANEL_PROPOSALS.get(preview["proposal_id"]).lock.locked()
     release.set()
     [first], [second] = await asyncio.wait_for(asyncio.gather(first, second), 5)
     assert first["verdict"] == second["verdict"] == "applied" and len(writes) == 1

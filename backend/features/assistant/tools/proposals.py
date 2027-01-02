@@ -3,8 +3,9 @@
 A proposal is server-owned: it holds the canonical target, the one field it changes (or that it deletes the target), and the
 text the preview showed before and after. Apply and Undo name proposals and nothing else, so a client cannot substitute a
 target, and the database compares and writes each in one transaction. The one text a client may send is the user's own
-revision of a pending edit, which replaces what Apply writes and is shown again before it is applied. Proposals live in this
-process only; Orb runs one server process, and a restart leaves every proposal expired.
+revision of a pending edit, which replaces what Apply writes and is shown again before it is applied. The panel's proposals live
+in this process only; Orb runs one server process, and a restart leaves every one of them expired. What an agentic fragment
+proposes is saved with its run, and decided on through ``saved``.
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ import os
 import secrets
 import time
 from collections import OrderedDict
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -122,74 +123,82 @@ class Proposal:
     result: dict[str, Any] | None = None
 
 
-_proposals: OrderedDict[str, Proposal] = OrderedDict()
 _clock: Callable[[], float] = time.monotonic
 
 
-def _clean() -> None:
-    """Forget expired proposals, except one an Apply is still working on."""
-    now = _clock()
-    for proposal_id in [key for key, item in _proposals.items() if item.expires < now and not item.lock.locked()]:
-        del _proposals[proposal_id]
+class ProposalStore:
+    """Proposals by id, oldest first: the panel's, or those one agentic run goes on from and makes."""
+
+    def __init__(self, held: Sequence[Proposal] = ()) -> None:
+        self._held: OrderedDict[str, Proposal] = OrderedDict((proposal.id, proposal) for proposal in held)
+
+    def __iter__(self) -> Iterator[Proposal]:
+        return iter(self._held.values())
+
+    def _clean(self) -> None:
+        """Forget expired proposals, except one an Apply is still working on."""
+        now = _clock()
+        for proposal_id in [key for key, item in self._held.items() if item.expires < now and not item.lock.locked()]:
+            del self._held[proposal_id]
+
+    def _evict(self) -> bool:
+        """Forget the oldest proposal not yet applied, else the oldest applied one; never one an Apply is working on."""
+        idle = [item for item in self._held.values() if not item.lock.locked()]
+        victim = next((item for item in idle if item.result is None), idle[0] if idle else None)
+        if victim is None:
+            return False
+        del self._held[victim.id]
+        return True
+
+    def get(self, proposal_id: str) -> Proposal | None:
+        self._clean()
+        return self._held.get(proposal_id)
+
+    def add(
+        self,
+        kind: ProposalKind,
+        target: Mapping[str, Any],
+        label: str,
+        name: str,
+        before: str | list[str],
+        after: str | list[str],
+        *,
+        action: ProposalAction = "edit",
+        options: Mapping[str, Any] | None = None,
+        replaces: Proposal | None = None,
+    ) -> Proposal:
+        """Hold a new proposal to change field *name* of *target* from *before* to *after*, forgetting the oldest if full.
+
+        *replaces* is an earlier request's proposal for the same change, which the store forgets now: its preview is superseded.
+        """
+        self._clean()
+        if replaces is not None and self._held.get(replaces.id) is replaces and not replaces.lock.locked():
+            del self._held[replaces.id]
+        while len(self._held) >= MAX_PROPOSALS and self._evict():
+            pass
+        proposal = Proposal(
+            secrets.token_hex(16),
+            kind,
+            dict(target),
+            label,
+            name,
+            before,
+            after,
+            expires=_clock() + PROPOSAL_TTL_SECS,
+            action=action,
+            options=dict(options or {}),
+            replaces=replaces.id if replaces is not None else "",
+        )
+        self._held[proposal.id] = proposal
+        return proposal
+
+    def is_open(self, proposal: Proposal) -> bool:
+        """Whether *proposal* is still held and not yet applied, so an edit may still stack on it."""
+        return self.get(proposal.id) is proposal and proposal.result is None
 
 
-def _evict() -> bool:
-    """Forget the oldest proposal not yet applied, else the oldest applied one; never one an Apply is working on."""
-    idle = [item for item in _proposals.values() if not item.lock.locked()]
-    victim = next((item for item in idle if item.result is None), idle[0] if idle else None)
-    if victim is None:
-        return False
-    del _proposals[victim.id]
-    return True
-
-
-def get_proposal(proposal_id: str) -> Proposal | None:
-    _clean()
-    return _proposals.get(proposal_id)
-
-
-def store(
-    kind: ProposalKind,
-    target: Mapping[str, Any],
-    label: str,
-    name: str,
-    before: str | list[str],
-    after: str | list[str],
-    *,
-    action: ProposalAction = "edit",
-    options: Mapping[str, Any] | None = None,
-    replaces: Proposal | None = None,
-) -> Proposal:
-    """Hold a new proposal to change field *name* of *target* from *before* to *after*, forgetting the oldest if full.
-
-    *replaces* is an earlier request's proposal for the same change, which the store forgets now: its preview is superseded.
-    """
-    _clean()
-    if replaces is not None and _proposals.get(replaces.id) is replaces and not replaces.lock.locked():
-        del _proposals[replaces.id]
-    while len(_proposals) >= MAX_PROPOSALS and _evict():
-        pass
-    proposal = Proposal(
-        secrets.token_hex(16),
-        kind,
-        dict(target),
-        label,
-        name,
-        before,
-        after,
-        expires=_clock() + PROPOSAL_TTL_SECS,
-        action=action,
-        options=dict(options or {}),
-        replaces=replaces.id if replaces is not None else "",
-    )
-    _proposals[proposal.id] = proposal
-    return proposal
-
-
-def is_open(proposal: Proposal) -> bool:
-    """Whether *proposal* is still held and not yet applied, so an edit may still stack on it."""
-    _clean()
-    return _proposals.get(proposal.id) is proposal and proposal.result is None
+# What the panel's requests proposed.
+PANEL_PROPOSALS = ProposalStore()
 
 
 def revise(proposal: Proposal, after: str | list[str]) -> None:
@@ -198,14 +207,14 @@ def revise(proposal: Proposal, after: str | list[str]) -> None:
 
 
 def retarget_fragment(kind: ProposalKind, old: str, new: str) -> None:
-    for proposal in _proposals.values():
+    for proposal in PANEL_PROPOSALS:
         if proposal.kind == kind and proposal.target.get("fragment_id") == old:
             proposal.target = {**proposal.target, "fragment_id": new}
 
 
 def open_proposals(proposal_ids: Sequence[str]) -> list[Proposal]:
     """The proposals *proposal_ids* name that are still held and not applied: what earlier requests left for the user."""
-    held = (get_proposal(proposal_id) for proposal_id in dict.fromkeys(proposal_ids))
+    held = (PANEL_PROPOSALS.get(proposal_id) for proposal_id in dict.fromkeys(proposal_ids))
     return [proposal for proposal in held if proposal is not None and proposal.result is None]
 
 
@@ -249,9 +258,18 @@ def pending_note(held: Sequence[Proposal], *, gone: bool = False) -> str:
             if gone
             else ""
         )
+    return (
+        "[Proposed in earlier requests and still waiting for the user's Apply. Reads show the stored text, not these. A further "
+        "edit to one of these fields builds on its pending text and replaces it on the user's card. Do not propose any of "
+        "them again. Anything proposed earlier and not listed was applied, cancelled or has expired.]\n" + proposal_lines(held)
+    )
+
+
+def proposal_lines(proposals: Sequence[Proposal]) -> str:
+    """What each of *proposals* would change, a line or its text each."""
     lines: list[str] = []
     room = _PENDING_NOTE_CHARS
-    for proposal in held:
+    for proposal in proposals:
         if proposal.action == "delete":
             lines.append(f"- Deleting {proposal.label}.")
             continue
@@ -262,11 +280,7 @@ def pending_note(held: Sequence[Proposal], *, gone: bool = False) -> str:
             shown = clip(after, max(0, min(_PENDING_TEXT_CHARS, room)))
             lines.append(f"- An edit to {change_label(proposal)} ({len(after):,} characters); its pending text:\n{shown}")
         room -= len(lines[-1])
-    return (
-        "[Proposed in earlier requests and still waiting for the user's Apply. Reads show the stored text, not these. A further "
-        "edit to one of these fields builds on its pending text and replaces it on the user's card. Do not propose any of "
-        "them again. Anything proposed earlier and not listed was applied, cancelled or has expired.]\n" + "\n".join(lines)
-    )
+    return "\n".join(lines)
 
 
 _MISSING = "What this proposal changes no longer exists."
@@ -515,17 +529,28 @@ async def apply_proposals(proposal_ids: Sequence[str], host: AssistantHost) -> l
     """
     verdicts = []
     for proposal_id in dict.fromkeys(proposal_ids):
-        proposal = get_proposal(proposal_id)
+        proposal = PANEL_PROPOSALS.get(proposal_id)
         if proposal is None:
             verdicts.append(_expired(proposal_id))
             continue
         async with proposal.lock:
-            try:
-                verdict = await settled(_apply(proposal, host))
-            except _Refused as refused:
-                verdict = refused.verdict
+            verdict = await apply_verdict(proposal, host)
         verdicts.append({"proposal_id": proposal_id, **verdict})
     return verdicts
+
+
+async def apply_verdict(proposal: Proposal, host: AssistantHost) -> dict[str, Any]:
+    try:
+        return await settled(_apply(proposal, host))
+    except _Refused as refused:
+        return refused.verdict
+
+
+async def undo_verdict(proposal: Proposal, guards: ChatGuards) -> dict[str, Any]:
+    try:
+        return await settled(_undo(proposal, guards))
+    except _Refused as refused:
+        return refused.verdict
 
 
 async def _undo(proposal: Proposal, guards: ChatGuards) -> dict[str, Any]:
@@ -556,15 +581,12 @@ async def undo_proposals(proposal_ids: Sequence[str], guards: ChatGuards) -> lis
     """
     verdicts = []
     for proposal_id in dict.fromkeys(proposal_ids):
-        proposal = get_proposal(proposal_id)
+        proposal = PANEL_PROPOSALS.get(proposal_id)
         if proposal is None:
             verdicts.append(_expired(proposal_id))
             continue
         async with proposal.lock:
-            try:
-                verdict = await settled(_undo(proposal, guards))
-            except _Refused as refused:
-                verdict = refused.verdict
+            verdict = await undo_verdict(proposal, guards)
         verdicts.append({"proposal_id": proposal_id, **verdict})
     return verdicts
 
@@ -594,31 +616,31 @@ async def revise_proposal(proposal_id: str, text: str, rules: AppReads) -> dict[
 
     Only a pending edit of a text field can be revised: a list is edited item by item, and a delete has no text.
     """
-    proposal = get_proposal(proposal_id)
+    proposal = PANEL_PROPOSALS.get(proposal_id)
     if proposal is None:
         return _expired(proposal_id)
     async with proposal.lock:
-        if proposal.result is not None:
-            return {"proposal_id": proposal_id, "verdict": "refused", "message": "That edit is already applied."}
-        if proposal.action != "edit" or not isinstance(proposal.after, str):
-            return {"proposal_id": proposal_id, "verdict": "refused", "message": "Only a text edit can be revised."}
-        # A message's macros resolve here, as when it was proposed, so Apply commits the text this preview shows.
-        after = resolve_inline(text) if proposal.kind == "message" else text
-        fragment_required = proposal.kind in _FRAGMENT_KINDS and proposal.name in REQUIRED_TEXT
-        block_required = proposal.kind == "prompt_block" and proposal.name == "label"
-        required = proposal.name in ("name", "title") or proposal.kind == "message" or fragment_required or block_required
-        if required and not after.strip():
-            return {"proposal_id": proposal_id, "verdict": "refused", "message": "That cannot be left empty."}
-        problem = await _fragment_problem(proposal, after, rules)
-        if proposal.kind == "document" and proposal.name == "title" and len(after) > DOCUMENT_TITLE_CHARS:
-            problem = f"A document's title may be at most {DOCUMENT_TITLE_CHARS} characters."
-        if problem:
+        if problem := await revision_problem(proposal, text, rules):
             return {"proposal_id": proposal_id, "verdict": "refused", "message": problem}
-        if after == proposal.before:
-            return {
-                "proposal_id": proposal_id,
-                "verdict": "refused",
-                "message": "That is the stored text unchanged; Cancel the edit instead.",
-            }
-        revise(proposal, after)
+        # A message's macros resolve here, as when it was proposed, so Apply commits the text this preview shows.
+        revise(proposal, resolve_inline(text) if proposal.kind == "message" else text)
         return {"proposal_id": proposal_id, "verdict": "revised", "proposal": preview(proposal)}
+
+
+async def revision_problem(proposal: Proposal, text: str, rules: AppReads) -> str:
+    """Why the user's own *text* cannot become what *proposal* writes, or nothing."""
+    if proposal.result is not None:
+        return "That edit is already applied."
+    if proposal.action != "edit" or not isinstance(proposal.after, str):
+        return "Only a text edit can be revised."
+    after = resolve_inline(text) if proposal.kind == "message" else text
+    fragment_required = proposal.kind in _FRAGMENT_KINDS and proposal.name in REQUIRED_TEXT
+    block_required = proposal.kind == "prompt_block" and proposal.name == "label"
+    required = proposal.name in ("name", "title") or proposal.kind == "message" or fragment_required or block_required
+    if required and not after.strip():
+        return "That cannot be left empty."
+    if problem := await _fragment_problem(proposal, after, rules):
+        return problem
+    if proposal.kind == "document" and proposal.name == "title" and len(after) > DOCUMENT_TITLE_CHARS:
+        return f"A document's title may be at most {DOCUMENT_TITLE_CHARS} characters."
+    return "That is the stored text unchanged." if after == proposal.before else ""

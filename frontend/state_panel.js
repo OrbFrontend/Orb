@@ -5,7 +5,7 @@ import { requestSendPermission } from "./tabLock.js";
 import { $, convUrl, esc, escAttr, toast } from "./utils.js";
 
 const SOURCE_LABELS = { agent: "Agent", user: "You", carried: "Carried" };
-const UPDATE_LABELS = { after_reply: "After reply", before_writer: "Before Writer", manual: "Manual" };
+const UPDATE_LABELS = { after_reply: "After the reply", before_writer: "Before the Writer", manual: "Manual only" };
 const INJECT_LABELS = { off: "Not injected", director: "To Director", writer: "To Writer", both: "To both" };
 const HISTORY_VERBS = { add: "added", revise: "revised", retire: "retired" };
 
@@ -115,7 +115,7 @@ function render() {
   }
   if (!panel) return;
   if (!panel.fragments.length) {
-    el.innerHTML = `<div class="state-empty">No state fragments. Add an interactive fragment of type State.</div>`;
+    el.innerHTML = `<div class="state-empty">To track state, add an Interactive Fragment and set Field Type to state.</div>`;
     return;
   }
   // A re-render replaces the editor; keep the caret of someone typing in it.
@@ -153,10 +153,11 @@ function badge(label, tip, cls = "") {
 
 function badgesHtml(f) {
   let html = "";
-  if (!f.configured) html += badge("Deleted", "The fragment was deleted; its saved state is read-only.");
-  else if (!f.enabled) html += badge("Disabled", "The fragment is disabled: not updated, not injected.");
+  if (!f.configured) html += badge("Deleted", "This fragment was deleted. Its saved state is read-only.");
+  else if (!f.enabled) html += badge("Disabled", "Orb skips updates and injection for disabled fragments.");
   if (f.origin === "card") html += badge("Card", "Embedded in the character card.");
-  if (f.full) html += badge("Full", "The list holds its Max entries. Retire one before adding.", " danger");
+  if (f.full)
+    html += badge("Full", "This list has reached its entry limit. Retire an entry to add another.", " danger");
   return html;
 }
 
@@ -214,7 +215,7 @@ function bodyHtml(f) {
   const rows = entries.map((entry) => entryHtml(f, entry, "entries")).join("");
   const parts = [];
   if (f.several_values) {
-    parts.push(`<div class="state-note">Several values are active; the next update keeps only one.</div>`);
+    parts.push(`<div class="state-note">Several values are active. The next update will keep only one.</div>`);
   }
   const adding = isEditing(f, f.mode === "value" ? "set" : "add");
   if (!entries.length && !adding)
@@ -232,7 +233,7 @@ function bodyHtml(f) {
   } else if (isEditing(f, "add")) {
     parts.push(editorHtml());
   } else {
-    const tip = f.full ? "The list is full: retire an entry first" : "";
+    const tip = f.full ? "This list is full. Retire an entry first." : "";
     parts.push(`<div class="state-frag-actions">${button("add", "Add entry", { disabled: f.full, title: tip })}</div>`);
   }
   return parts.join("");

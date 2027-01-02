@@ -10,10 +10,10 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .. import database as db
-from ..core import Macros, StateView, card_description, card_personality, resolve_inline
+from ..core import Macros, card_description, card_personality, resolve_inline
 from ..inference import AbortToken, CachedBase, DecisionCancelled, KVCacheTracker, SkipTarget, TextCallRecord
 from ..inference.gpu_swap import turn_hold
-from ..prompting import continue_context_mode, prefix_cache_shape, prefix_is_speaker_scoped, render_state_body
+from ..prompting import continue_context_mode, prefix_cache_shape, prefix_is_speaker_scoped
 from ..workflows.enablement import pipeline_needs_history_bytes
 from .cast import choose_speakers
 from .config import resolve_pipeline_config
@@ -32,6 +32,7 @@ from .passes.judge import (
     card_snapshots,
     decision_cooldown_baseline,
     judge_pass,
+    state_text,
     stored_evaluations,
 )
 from .passes.writer import continue_pass, raw_continue_pass
@@ -47,6 +48,7 @@ from .turn_plan import (
     exchange_frame,
     exchange_history,
     latest_user_id,
+    lookup_input,
     new_exchange_id,
     next_turn_index,
     place_turn,
@@ -104,12 +106,16 @@ async def _run_turn_handler(
         announced: list[SkipTarget] = []
         # Held for the whole turn, so a ComfyUI render never slips into the gap between two passes.
         async with turn_hold():
-            async for event in reported_once(body(ctx), token):
-                yield event
-                # The pipeline is suspended at this event, so the open scopes are exactly those around it.
-                if event.get("event") not in ("done", "error") and (targets := token.skip_targets()) != announced:
-                    announced = targets
-                    yield {"event": "skippable", "data": {"scopes": targets}}
+            try:
+                async for event in reported_once(body(ctx), token):
+                    yield event
+                    # The pipeline is suspended at this event, so the open scopes are exactly those around it.
+                    if event.get("event") not in ("done", "error") and (targets := token.skip_targets()) != announced:
+                        announced = targets
+                        yield {"event": "skippable", "data": {"scopes": targets}}
+            finally:
+                # Here, in the generator the stream itself closes: one closed deeper down settles only after the chat is released.
+                await ctx.lookups.close()
     except Exception as e:
         # A call the stop cut short can fail on the way out; the stop is its own
         # explanation. A reply that could not be saved still is not.
@@ -119,12 +125,6 @@ async def _run_turn_handler(
             return
         logger.exception("%s error", log_label)
         yield {"event": "error", "data": describe_failure(e)}
-
-
-def _judge_state(ctx: PipelineContext, macros: Macros, view: StateView, prior: StateView | None = None) -> str:
-    """``{{state}}`` for the Judge: every enabled state fragment, whatever it injects, resolved at the Writer's state place."""
-    body = render_state_body(ctx.state_contract.fragments, view, prior=prior)
-    return macros.at("state").resolve_message(body) if body else ""
 
 
 def _judge_turn(
@@ -151,7 +151,7 @@ def _judge_turn(
         description=None if ctx.cast.grouped else card_description(ctx.card),
         personality=None if ctx.cast.grouped else card_personality(ctx.card),
         anchor_message_id=anchor_message_id,
-        state=_judge_state(ctx, macros, starting_state_view(ctx.director)),
+        state=state_text(ctx.state_contract.fragments, macros, starting_state_view(ctx.director)),
     )
     return JudgeTurn(
         snapshot=snapshot,
@@ -262,7 +262,7 @@ def _director_judge(ctx: PipelineContext, opened: _OpenedTurn) -> DirectorJudge 
         yield tuple(result.rulings_after(order).get(after, ()))
 
     async def closing(state: TurnState, plan: str) -> AsyncIterator[CoreTurnEvent]:
-        judged_state = _judge_state(ctx, macros, state.state_view, prior=state.state_prior)
+        judged_state = state_text(ctx.state_contract.fragments, macros, state.state_view, state.state_prior)
         async for ev in ask(state, CLOSING, plan, judged_state):
             yield ev
 
@@ -371,10 +371,12 @@ async def _open_turn(
     decision_history: Sequence[Mapping[str, Any]],
     decision_request: str,
     decision_anchor: int | None,
+    lookup: tuple[Sequence[Mapping[str, Any]], str, int | None],
     committed: JudgeResult | None = None,
 ) -> AsyncIterator[PublicTurnEvent | _OpenedTurn]:
     """Freeze the turn's context, then settle its decisions, for either driver.
 
+    *lookup* is what the agentic fragments look things up for (see ``lookup_input``); they start here and run beside what follows.
     *committed* is a result an earlier reply of the same exchange already persisted; it is re-announced rather than re-judged.
     Ends without an ``_OpenedTurn`` when stop was pressed by then: cancellation is not a provider failure, and the Director pass
     would refuse to call anyway, so the caller closes the request instead of announcing a directing phase it will not run.
@@ -397,6 +399,12 @@ async def _open_turn(
     pre_writer_on = agent_enabled(ctx.settings) and any(
         setup.merged_enabled_tools.get(name, False) for name in DIRECTOR_LOOP_TOOL_NAMES
     )
+    await ctx.lookups.start(ctx, *lookup, pre_writer_on=pre_writer_on)
+    if pre_writer_on:
+        async for ev in ctx.lookups.before_judge(ctx.client.abort_token):
+            yield ev
+        if ctx.client.is_aborted:
+            return
     judge: JudgeResult | None = None
     judge_turn: JudgeTurn | None = None
     async for ev in staged(
@@ -459,6 +467,7 @@ async def _generate_reply(
         decision_anchor=(
             user_msg_id if user_msg_id is not None else (decision_history[-1]["id"] if decision_history else None)
         ),
+        lookup=lookup_input(decision_history, last_user_message, user_msg_id),
     ):
         if isinstance(ev, _OpenedTurn):
             opened = ev
@@ -494,6 +503,7 @@ async def _generate_reply(
         world_proposal=setup.world_proposal,
         judge=opened.judge,
         director_judge=_director_judge(ctx, opened),
+        lookups=ctx.lookups,
         state_contract=ctx.state_contract,
         judge_config=ctx.judge_config,
         layout=ctx.layout,
@@ -557,6 +567,13 @@ async def _generate_group_exchange(
         decision_history=decision_history,
         decision_request=decision_request,
         decision_anchor=decision_anchor,
+        # A steered regenerate is looked up for by the original message, which its audit branch ends with.
+        lookup=lookup_input(
+            history if editor_audit_history is None else editor_audit_history,
+            user_message if editor_audit_history is None else "",
+            parent_message_id,
+            exchange_id=decision_exchange_id,
+        ),
         committed=_committed_exchange_decisions(history, parent_message_id, decision_exchange_id),
     ):
         if isinstance(ev, _OpenedTurn):
@@ -600,6 +617,7 @@ async def _generate_group_exchange(
         # plan is validated against below, so the request cannot advertise a key `parse_speaking_plan` would then reject.
         speaker_keys=", ".join(str(member["speaker_key"]) for member in eligible),
         director_judge=_director_judge(ctx, opened),
+        lookups=ctx.lookups,
     ):
         yield ev
     if ctx.client.is_aborted:
@@ -694,6 +712,7 @@ async def _generate_group_exchange(
             run_exchange_final=turn.is_final,
             state_contract=ctx.state_contract,
             judge_config=ctx.judge_config,
+            lookups=ctx.lookups,
             layout=ctx.layout,
             sections=ctx.sections,
         )

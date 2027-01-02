@@ -11,12 +11,14 @@ from pydantic import Field, StringConstraints, field_validator
 
 from ....analysis import validate_condition
 from ....core import (
+    AGENTIC_FIELD_TYPE,
+    BESIDE_DIRECTOR_FIELD_TYPES,
+    CONDITION_FIELD_TYPES,
     DECISION_FIELD_TYPE,
     DECISION_RESOLUTIONS_BY_TYPE,
     DEFAULT_DECISION_INJECT,
     DEFAULT_STATE_MODE,
     DEFAULT_STATE_TEMPLATE,
-    EDITOR_FIELD_TYPES,
     FRAGMENT_STAGES,
     MAX_SCORE_LEVELS,
     MIN_SCORE_LEVELS,
@@ -26,9 +28,11 @@ from ....core import (
     STATE_MAX_ENTRIES_CEILING,
     STRICT_MAX_RETRIES,
     FragmentStage,
+    condition_precedes_reply,
     fragment_stage,
     outcome_keys_of,
     outcome_text,
+    runs_after_reply,
     with_outcome_text,
 )
 from ....core.settings import Settings
@@ -58,6 +62,7 @@ FIELD_TYPE_NAMES = {
     "recast": "recast",
     "rewrite": "rewrite",
     "decision": "decision",
+    "agentic": "agentic",
 }
 _STORED_TYPES = {name: stored for stored, name in FIELD_TYPE_NAMES.items()}
 DECISION_TYPE_NAMES = {"noul": "yes_no", "choice": "choice", "score": "score"}
@@ -95,7 +100,7 @@ REQUIRED_TEXT = frozenset(("label", "prompt_text", "injection_label", "question"
 _FIELD_TYPES_OF = {
     "description": frozenset(set(FIELD_TYPE_NAMES) - {DECISION_FIELD_TYPE}),
     "gate_question": REPLY_EDIT_FIELD_TYPES,
-    "condition": EDITOR_FIELD_TYPES,
+    "condition": CONDITION_FIELD_TYPES,
     "question": frozenset({DECISION_FIELD_TYPE}),
     "situation": frozenset({DECISION_FIELD_TYPE}),
     "outcome_meaning": frozenset({DECISION_FIELD_TYPE}),
@@ -137,7 +142,7 @@ def required_applies(field_type: str, state_mode: str | None, state_update: str 
     """Whether Required means anything: a field the Director fills, or a single state value it sets before the Writer."""
     if field_type == STATE_FIELD_TYPE:
         return (state_mode or DEFAULT_STATE_MODE) == "value" and state_update == "before_writer"
-    return field_type not in REPLY_EDIT_FIELD_TYPES and field_type != DECISION_FIELD_TYPE
+    return field_type not in REPLY_EDIT_FIELD_TYPES | BESIDE_DIRECTOR_FIELD_TYPES
 
 
 def fragment_text(row: Mapping[str, Any], field: str, outcome: str = "") -> str | None:
@@ -158,25 +163,31 @@ def fragment_text_problem(
 ) -> str:
     """Why *text* cannot become *field* of interactive fragment *row*; empty when it can.
 
-    A decision is checked whole, as its route checks it, for the problems this text would add. *to_model* adds, to a condition
-    that would not run, where the model reads the condition language; the user's own revision is told only what is wrong.
+    A decision or an agentic fragment is checked whole, as its route checks it, for the problems this text would add.
+    *to_model* adds, to a condition that would not run, where the model reads the condition language; the user's own revision is
+    told only what is wrong.
     """
     if len(text) > TEXT_CAPS[field]:
         return f"That {field} is {len(text):,} characters; it may be at most {TEXT_CAPS[field]:,}."
     if field in REQUIRED_TEXT and not text.strip():
         return f"A fragment's {field} cannot be left empty."
+    field_type = row.get("field_type")
     if field == "condition":
-        problem = validate_condition(text)
+        problem = validate_condition(text, before_reply=condition_precedes_reply(row))
         if not problem:
             return ""
         return f"That condition would not run: {problem}" + (f" {_CONDITION_SKILL}" if to_model else "")
-    if row.get("field_type") != DECISION_FIELD_TYPE or field in ("label", "injection_label"):
+    if field_type not in (DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE) or field in ("label", "injection_label"):
         return ""
     part = OUTCOME_PARTS.get(field)
     changed = with_outcome_text(row, part, outcome, text) if part else {INTERACTIVE_TEXT_COLUMNS[field]: text}
     before = set(rules.definition_problems(row))
     added = [problem for problem in rules.definition_problems({**row, **changed}) if problem not in before]
-    return f"That would leave the decision unable to run: {'; '.join(added)}." if added else ""
+    return f"That would leave the {_definition_noun(row)} unable to run: {'; '.join(added)}." if added else ""
+
+
+def _definition_noun(row: Mapping[str, Any]) -> str:
+    return "decision" if row.get("field_type") == DECISION_FIELD_TYPE else "fragment"
 
 
 def check_field_applies(row: Mapping[str, Any], field: str, outcome: str) -> None:
@@ -185,6 +196,10 @@ def check_field_applies(row: Mapping[str, Any], field: str, outcome: str) -> Non
     if field_type not in _FIELD_TYPES_OF.get(field, frozenset(FIELD_TYPE_NAMES)):
         if field == "description":
             raise ToolFailure("A decision fragment's description is unused; the Judge reads its question.")
+        if field == "situation" and field_type == AGENTIC_FIELD_TYPE:
+            raise ToolFailure(
+                "An agentic fragment's situation is changed only in its form, under Advanced. read_fragment without a field shows it."
+            )
         raise ToolFailure(f"{field} belongs to another type of fragment; this one is {FIELD_TYPE_NAMES.get(field_type)}.")
     if field in OUTCOME_PARTS:
         keys = outcome_keys_of(row)
@@ -196,7 +211,7 @@ def check_field_applies(row: Mapping[str, Any], field: str, outcome: str) -> Non
 
 def ordered_stage(fragments: Iterable[InteractiveFragmentRow], stage: FragmentStage) -> list[InteractiveFragmentRow]:
     """One stage's fragments in the order they run and the fragment list shows them."""
-    return [row for row in fragments if fragment_stage(row["field_type"]) == stage]
+    return [row for row in fragments if fragment_stage(row) == stage]
 
 
 def decision_settings(row: Mapping[str, Any]) -> dict[str, Any]:
@@ -246,7 +261,7 @@ def interactive_projection(
         "id": row["id"],
         "label": clip(row["label"], _LABEL_CHARS),
         "field_type": FIELD_TYPE_NAMES.get(field_type, field_type),
-        "stage": fragment_stage(field_type),
+        "stage": fragment_stage(row),
         "position": position,
         "enabled": bool(row["enabled"]),
     }
@@ -261,7 +276,16 @@ def interactive_projection(
         if row["state_mode"] == "entries":
             state["max_entries"] = row["state_max_entries"] or 0
         data["state"] = state
-    if field_type in EDITOR_FIELD_TYPES:
+    if field_type == AGENTIC_FIELD_TYPE:
+        settings = dict(row["agentic"] or {})
+        situation = settings.pop("situation", None)
+        if runs_after_reply(row):
+            # Chosen for the Director's section, and kept for a move back there.
+            settings.pop("inject", None)
+        data["agentic"] = settings
+        if not listing:
+            data["agentic"]["situation"] = clip(situation, cap)
+    if field_type in CONDITION_FIELD_TYPES:
         data["condition"] = row["gate_script"]
     if field_type in REPLY_EDIT_FIELD_TYPES:
         data["gate_question"] = clip(row["gate_question"], cap)
@@ -291,16 +315,23 @@ def mood_projection(row: MoodFragmentRow, cap: int, *, listing: bool = False) ->
     return data
 
 
-async def effect_note(field_type: str, settings: Settings, host: AssistantHost, *, state_update: str = "") -> str:
+async def effect_note(
+    field_type: str, settings: Settings, host: AssistantHost, *, state_update: str = "", after_reply: bool = False
+) -> str:
     """What keeps a fragment of *field_type* (``mood`` for a mood) from taking effect now, or nothing.
 
-    A state fragment's switch follows its *state_update*; without one, only the Agent is named.
+    A state fragment's switch follows its *state_update*; without one, only the Agent is named. An agentic one's follows whether
+    it runs *after_reply*.
     """
     switches = switch_summary(settings, host)
     if field_type == DECISION_FIELD_TYPE:
         if not await host.judge_configured(settings):
             return "No Judge endpoint is set (Endpoints, Judge), so decisions are skipped until one is. Tell the user."
         needs, switch = "Decisions run under Pre-Writer Fragments", "pre_writer"
+    elif field_type == AGENTIC_FIELD_TYPE and after_reply:
+        needs, switch = "Agentic fragments that run after the reply need Post-Writer Fragments", "post_writer"
+    elif field_type == AGENTIC_FIELD_TYPE:
+        needs, switch = "Agentic fragments that run before the Writer need Pre-Writer Fragments", "pre_writer"
     elif field_type in ("mood", "string", "array"):
         needs, switch = "The Director chooses moods and fills scene fields under Pre-Writer Fragments", "pre_writer"
     elif field_type in (*REPLY_EDIT_FIELD_TYPES, "feedback"):
@@ -312,16 +343,16 @@ async def effect_note(field_type: str, settings: Settings, host: AssistantHost, 
     elif state_update == "after_reply":
         needs, switch = "State updated after the reply updates under Post-Writer Fragments", "post_writer"
     else:
-        needs, switch = "The Agent runs state updates", "agent"
+        needs, switch = "Automatic state updates require Main Workflows", "agent"
     if not switch or (state := switches[switch]) is True:
         return ""
     if isinstance(state, dict):
         # The fragment's own switch is on; the Agent above it is what is off.
         return (
-            f"{needs}; that switch is on, but the Agent is off now, so this has no effect yet. Tell the user; turn the Agent "
-            "on only if they ask."
+            f"{needs}. That switch is on, but Main Workflows is off, so this has no effect yet. "
+            "Tell the user. Enable Main Workflows only if they ask."
         )
-    return f"{needs}, and it is off now, so this has no effect yet. Tell the user; turn it on only if they ask."
+    return f"{needs}. That switch is off, so this has no effect yet. Tell the user. Enable it only if they ask."
 
 
 def _slug(label: str) -> str:
@@ -527,14 +558,19 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
     """The fragment creates and setters, in their stable order."""
     tools = ToolSet()
 
-    async def noted(data: dict[str, Any], field_type: str, enabled: object, state_update: str | None = None) -> dict[str, Any]:
-        """*data* with what keeps an enabled fragment from taking effect now, if anything does."""
-        settings = await get_settings()
-        note = await effect_note(field_type, settings, host, state_update=state_update or "") if enabled else ""
+    async def noted(data: dict[str, Any], row: Mapping[str, Any], field_type: str = "") -> dict[str, Any]:
+        """*data* with what keeps fragment *row*, a mood where *field_type* says so, from taking effect now, if it is on and
+        anything does."""
+        if not row["enabled"]:
+            return data
+        update, after = row.get("state_update") or "", runs_after_reply(row)
+        note = await effect_note(
+            field_type or row["field_type"], await get_settings(), host, state_update=update, after_reply=after
+        )
         return {**data, "note": note} if note else data
 
     async def stage_place(row: InteractiveFragmentRow) -> int:
-        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(row["field_type"]))
+        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(row))
         return next((index + 1 for index, item in enumerate(stage) if item["id"] == row["id"]), 0)
 
     async def create_interactive(payload: dict[str, Any], label: str) -> ToolOutput:
@@ -551,8 +587,8 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         if row is None:
             raise ToolFailure("The fragment was not created.")
         ids = {"fragment_id": row["id"]}
-        placed = {"stage": fragment_stage(row["field_type"]), "position": await stage_place(row)}
-        data = await noted({"created": True, **ids, **placed}, row["field_type"], row["enabled"], row["state_update"])
+        placed = {"stage": fragment_stage(row), "position": await stage_place(row)}
+        data = await noted({"created": True, **ids, **placed}, row)
         kind = FIELD_TYPE_NAMES.get(row["field_type"], row["field_type"])
         summary = f"Created {kind} fragment {quoted(row['label'])}."
         return ToolOutput(data, summary, ids, committed=({"kind": "interactive_fragment", **ids},))
@@ -583,7 +619,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         except sqlite3.IntegrityError:
             raise ToolFailure("A mood fragment with that id was added meanwhile. Nothing was created; run it again.") from None
         ids = {"fragment_id": row["id"]}
-        data = await noted({"created": True, **ids}, "mood", row["enabled"])
+        data = await noted({"created": True, **ids}, row, "mood")
         summary = f"Created mood fragment {quoted(row['label'])}."
         return ToolOutput(data, summary, ids, committed=({"kind": "mood_fragment", **ids},))
 
@@ -616,7 +652,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         if args.gate_replies and not gate:
             raise ToolFailure("gate_replies needs a gate_question. Nothing was created.")
         condition = args.condition.strip()
-        if condition and field_type not in EDITOR_FIELD_TYPES:
+        if condition and field_type not in CONDITION_FIELD_TYPES:
             raise ToolFailure("condition is for a recast, rewrite or feedback fragment only. Nothing was created.")
         if args.condition_strict and (field_type not in REPLY_EDIT_FIELD_TYPES or not condition):
             raise ToolFailure("condition_strict is for a recast or rewrite fragment with a condition. Nothing was created.")
@@ -704,7 +740,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         label, ids = f"mood fragment {quoted(row['label'])}", {"fragment_id": row["id"]}
         if not changes:
             return ToolOutput(data, f"The {label} already had that; nothing changed.", ids)
-        data = await noted(data, "mood", after["enabled"])
+        data = await noted(data, after, "mood")
         return ToolOutput(data, f"Set the {label}: {_said(changes)}.", ids, committed=({"kind": "mood_fragment", **ids},))
 
     @tools.add(
@@ -725,6 +761,11 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
                 raise ToolFailure(
                     "A decision fragment keeps its type: another type would drop its question and outcomes. Nothing was "
                     "changed. create_interactive_fragment adds a new one, if the user wants that."
+                )
+            if row["field_type"] == AGENTIC_FIELD_TYPE:
+                raise ToolFailure(
+                    "An agentic fragment keeps its type: another type would drop its settings. Nothing was changed. "
+                    "create_interactive_fragment adds a new one, if the user wants that."
                 )
             wanted["field_type"] = _STORED_TYPES[args.field_type]
         field_type = wanted.get("field_type", row["field_type"])
@@ -781,10 +822,14 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
             try:
                 fields = host.checked_fragment_write(fields, dict(row))
             except HostRefusal as exc:
-                raise ToolFailure(f"That would leave the decision unable to run: {exc}. Nothing was changed.") from None
+                raise ToolFailure(
+                    f"That would leave the {_definition_noun(row)} unable to run: {exc}. Nothing was changed."
+                ) from None
             if await update_interactive_fragment(row["id"], fields) is None:
                 raise ToolFailure(f"No interactive fragment has the id {args.fragment_id}.")
-        moved = await _move(row["id"], fragment_stage(field_type), args.position) if args.position else False
+        moved = (
+            await _move(row["id"], fragment_stage({**row, "field_type": field_type}), args.position) if args.position else False
+        )
         after = await interactive_fragment_of(row["id"])
         settings = interactive_projection(after, await stage_place(after), 0, host, listing=True)
         data: dict[str, Any] = {
@@ -803,7 +848,7 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         label, ids = f"interactive fragment {quoted(row['label'])}", {"fragment_id": row["id"]}
         if not changes and not moved:
             return ToolOutput(data, f"The {label} already had that; nothing changed.", ids)
-        data = await noted(data, after["field_type"], after["enabled"], after["state_update"])
+        data = await noted(data, after)
         said = _said({**changes, **({"position": data["fragment"]["position"]} if moved else {})})
         return ToolOutput(data, f"Set the {label}: {said}.", ids, committed=({"kind": "interactive_fragment", **ids},))
 

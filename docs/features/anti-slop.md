@@ -6,7 +6,7 @@ sentences.
 
 ## Phrase bank
 
-The **Slop Phrase Bank** is a list you maintain. Each [profile](profiles.md) has
+The **Phrase Bank** is a list you maintain. Each [profile](profiles.md) has
 its own. Add words, phrases, or regular expressions. Literal matching also catches close variants, while keeping each rewrite
 within the sentence that contains the match. Python Regex is supported.
 
@@ -23,7 +23,7 @@ ones. To count one wording on its own, put it in a group of its own.
 
 ## Suggested phrases
 
-Open **Slop Phrase Bank → Suggested** to find phrases and sentence patterns
+Open **Phrase Bank → Suggested** to find phrases and sentence patterns
 the model overuses across your chats. Orb compares model replies, including
 swipes, with character greetings and example dialogue. It does not use your
 messages.
@@ -60,8 +60,8 @@ Anti-echo compares the assistant reply only with quoted dialogue in your previou
 message. It ignores narration and `[OOC: ...]` notes, and short questions made
 only of common function words do not trigger it.
 
-The Editor applies these checks after the Writer finishes. You can review changes
-when the editor diff is enabled in **Settings → Agents**.
+To see the Editor's changes, open **Workflows → Main** and enable
+**Show diff highlights** under **Output Auditor**.
 
 For repeated structure, sentence openers, and phrase reuse, see
 [Anti-repetition](anti-repetition.md).

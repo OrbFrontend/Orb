@@ -3,7 +3,9 @@
 The assistant can search the web and read pages, for requests like "look up
 Misato from Evangelion and make a card". Searching goes through
 [SearXNG](https://docs.searxng.org/), a free search server on your own machine.
-Reading a page whose address you paste works without it.
+Reading a page whose address you paste works without it. [Agentic
+fragments](../agentic-fragments.md) with web tools use the same
+server.
 
 With [Docker](https://www.docker.com/products/docker-desktop/) installed, run one
 line on the machine Orb runs on:

@@ -2,6 +2,7 @@
 // director logs. Open states are shared except the chat's Reasoning block.
 import { api } from "./api.js";
 import { decisionOutcomes, decisionsHtml } from "./chat_decisions.js";
+import { lookupsHtml } from "./chat_lookups.js";
 import { turnHistory } from "./chat_turn.js";
 import { CHEVRON_RIGHT_ICON } from "./icons.js";
 import { sectionHtml } from "./inspector_section.js";
@@ -52,6 +53,7 @@ const OPEN_STATE_FIELDS = {
   tool_calls: "toolCallsOpen",
   injection_block: "injectionBlockOpen",
   decisions: "decisionsOpen",
+  lookups: "lookupsOpen",
   feedback: "feedbackOpen",
   state_changes: "stateChangesOpen",
 };
@@ -136,6 +138,7 @@ function turnViewFromLog(msgId, data) {
   return turnView(msgId, data, restingCooldowns(msgId), {
     reasoning: Object.fromEntries(REASONING_PASSES.map(({ key }) => [key, data?.[`reasoning_${key}`] || ""])),
     decisions: data?.decision_evaluations,
+    lookups: data?.agentic,
     feedback: data?.feedback,
     state: data?.state,
   });
@@ -148,6 +151,7 @@ function liveTurnView() {
   return turnView(null, S.lastDirectorData, resting, {
     reasoning: { director: S.reasoningDirector, writer: S.reasoningWriter, editor: S.reasoningEditor },
     decisions: S.lastDecisions,
+    lookups: S.lastLookups,
     feedback: S.lastFeedback?.values,
     state: S.lastState,
   });
@@ -247,7 +251,7 @@ export function buildStateHtml(state) {
         d.text,
       );
     blocks.push(`<div class="inspect-subhead">Corrections not carried over</div>
-       <div class="state-note">They changed entries from the discarded reply.</div>
+       <div class="state-note">These corrections applied to entries from the discarded reply.</div>
        <div class="state-rejected">${rows(dropped, row)}</div>`);
   }
   return blocks.length
@@ -318,6 +322,7 @@ function inspectorBlockHtml(view) {
   const sections = [
     moodsHtml(view.moods),
     decisionsHtml(view.decisions, { stored }),
+    lookupsHtml(view.lookups),
     buildFeedbackHtml(view.feedback),
     buildStateHtml(view.state),
     toolCallsHtml(view.toolCalls),

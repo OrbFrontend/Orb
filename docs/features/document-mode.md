@@ -65,7 +65,7 @@ Click a finding to select it in the editor. After fixing text by hand, press
 
 ## Prose Rewriter
 
-Turn on **Prose Rewriter** in **🛠️ Workflow** and download a model there. Then
+Turn on **Prose Rewriter** in **🛠️ Workflows** and download a model there. Then
 select text and press **Rewrite** to revise it with the local
 [Prose Rewriter](prose-rewriter.md#rewrite-selected-text-in-document-mode). The
 button shows only while the rewriter is on and a model is ready.

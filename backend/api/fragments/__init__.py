@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from typing import Any
 
 from ...analysis import validate_condition
 from ...core import (
+    AGENTIC_DEFAULTS,
+    AGENTIC_FIELD_TYPE,
+    CONDITION_FIELD_TYPES,
     DECISION_COLUMNS,
     DECISION_FIELD_TYPE,
     DEFAULT_DECISION_INJECT,
@@ -14,14 +17,15 @@ from ...core import (
     DEFAULT_STATE_MAX_ENTRIES,
     DEFAULT_STATE_MODE,
     DEFAULT_STATE_UPDATE,
-    EDITOR_FIELD_TYPES,
     REPLY_EDIT_FIELD_TYPES,
     STATE_COLUMNS,
     STATE_FIELD_TYPE,
+    is_agentic_row,
 )
+from ...pipeline import agentic_problems
 from ...pipeline.passes.judge import definition_problems
 
-__all__ = ["DecisionProblems", "checked_interactive_write"]
+__all__ = ["DecisionProblems", "checked_interactive_write", "with_problems"]
 
 _STATE_DEFAULTS = {
     "state_mode": DEFAULT_STATE_MODE,
@@ -32,7 +36,7 @@ _STATE_DEFAULTS = {
 
 
 class DecisionProblems(ValueError):
-    """A decision definition, or a fragment's condition, that would not run, with every problem found."""
+    """A decision or agentic definition, or a fragment's condition, that would not run, with every problem found."""
 
     def __init__(self, problems: list[str]):
         self.problems = problems
@@ -78,8 +82,31 @@ def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> d
     return payload
 
 
+def _checked_agentic_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
+    """Keep agentic settings on agentic fragments only, and validate the merged definition.
+
+    The settings named in *payload* go over the stored ones, and a new fragment's over the defaults, so the stored column always
+    spells out every setting.
+    """
+    stored = existing if existing and existing.get("field_type") == AGENTIC_FIELD_TYPE else {}
+    if payload.get("field_type", (existing or {}).get("field_type")) != AGENTIC_FIELD_TYPE:
+        if "field_type" in payload:
+            payload["agentic"] = None
+        else:
+            payload.pop("agentic", None)
+        return payload
+    given = {key: value for key, value in (payload.pop("agentic", None) or {}).items() if value is not None}
+    settings = {**AGENTIC_DEFAULTS, **(stored.get("agentic") or {}), **given}
+    if settings != stored.get("agentic"):
+        payload["agentic"] = settings
+    if problems := agentic_problems({**(existing or {}), **payload}):
+        raise DecisionProblems(problems)
+    return payload
+
+
 def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep a Judge gate and strictness on recast and rewrite fragments only, and a condition on those and feedback fragments.
+    """Keep a Judge gate and strictness on recast and rewrite fragments only, and a condition on those, feedback and agentic
+    fragments.
 
     A type change away from them clears it, and a partial write to another type discards an incoming one. A condition that
     would not run is refused with the reason.
@@ -96,22 +123,32 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
             payload.pop("gate_replies", None)
             payload.pop("gate_script_strict", None)
             payload.pop("gate_question_strict", None)
-    if field_type not in EDITOR_FIELD_TYPES:
+    if field_type not in CONDITION_FIELD_TYPES:
         if "field_type" in payload:
             payload["gate_script"] = ""
         else:
             payload.pop("gate_script", None)
     elif isinstance(payload.get("gate_script"), str):
         payload["gate_script"] = payload["gate_script"].strip()
-        if problem := validate_condition(payload["gate_script"]):
+        # An agentic fragment's was checked with the rest of its definition, which says whether it has a reply to read.
+        if field_type != AGENTIC_FIELD_TYPE and (problem := validate_condition(payload["gate_script"])):
             raise DecisionProblems([f"Condition: {problem}"])
     return payload
 
 
 def checked_interactive_write(payload: dict, existing: Mapping[str, Any] | None = None) -> dict:
-    """*payload* for a create (no *existing*) or an update of *existing*, its decision, state and gate settings kept to their
-    own types and defaulted; :class:`DecisionProblems` when it leaves a decision that would not run."""
-    return _checked_gate_write(
-        _checked_state_write(_checked_decision_write(payload, existing), existing),
-        existing,
-    )
+    """*payload* for a create (no *existing*) or an update of *existing*, its decision, state, agentic and gate settings kept
+    to their own types and defaulted; :class:`DecisionProblems` when it leaves a definition that would not run.
+
+    Switching a fragment off is always possible, also where a newer version or an import left what this one cannot run.
+    """
+    if existing and payload == {"enabled": False}:
+        return payload
+    for checked in (_checked_decision_write, _checked_state_write, _checked_agentic_write, _checked_gate_write):
+        payload = checked(payload, existing)
+    return payload
+
+
+def with_problems(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """*rows* as the API returns them, each agentic one with its ``agentic_problem``: why this version cannot run it, or empty."""
+    return [{**row, "agentic_problem": "; ".join(agentic_problems(row))} if is_agentic_row(row) else dict(row) for row in rows]

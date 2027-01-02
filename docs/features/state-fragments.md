@@ -39,8 +39,9 @@ set its field type to **State**.
 **Inject** chooses who receives the saved facts: **Off**, **Director**, **Writer**,
 or **Both**. This is separate from **Update**: manual notes can still guide
 replies, and automatically updated facts can be kept without sending them.
-A [decision](decision-fragments.md) whose Situation names `{{state}}` reads
-every enabled fragment, whatever its **Inject**.
+A [decision](decision-fragments.md) or [agentic fragment](agentic-fragments.md)
+that uses `{{state}}` in its **Situation** reads all enabled state fragments,
+regardless of their **Inject** settings.
 
 **Description** tells the Agent what to record. **Injection label** is the heading
 shown to the Director or Writer. **Required** is available only for a one-value
@@ -64,10 +65,11 @@ facts from every branch of the conversation.
 
 ## When updates run
 
-Automatic updates need the **Agent** enabled. **Before the Writer** also needs
-**Pre-Writer Fragments** in the Workflows panel; **After the reply** needs
-**Post-Writer Fragments** and adds an Agent call; **Individual
-fragment processing** updates each fragment separately.
+For automatic updates, enable **Main Workflows** under **Workflows → Main**.
+Enable **Pre-Writer Fragments** for **Before the Writer** or **Post-Writer
+Fragments** for **After the reply**. After-reply updates use an extra Agent
+call. With **Individual fragment processing** enabled, the Agent updates
+each fragment separately.
 
 **After the reply** updates run once the reply is saved and shown, so you can
 read it meanwhile. Your next message waits for them, since it needs the new

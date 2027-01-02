@@ -2,6 +2,7 @@ import { registerActions } from "./actions.js";
 import { api } from "./api.js";
 import { renderMessages } from "./chat_core.js";
 import { currentDecisionsHtml } from "./chat_decisions.js";
+import { currentLookupsHtml } from "./chat_lookups.js";
 import { turnHistory, turnLabel } from "./chat_turn.js";
 import { expressionLabels, expressionPlaybackCue } from "./expression_playback.js";
 import { syncGenerationStatusMarquee } from "./generation_status.js";
@@ -573,6 +574,7 @@ function _renderDirectorPanel({ toolCalls, injection, feedback, stateChanges }) 
       ${currentMoodsHtml()}
       ${_buildReasoningHtml()}
       ${currentDecisionsHtml()}
+      ${currentLookupsHtml()}
       ${buildFeedbackHtml(feedback)}
       ${buildStateHtml(stateChanges)}
       ${toolCallsHtml(toolCalls)}
@@ -596,6 +598,7 @@ function _renderInspectorMain() {
        ${currentMoodsHtml()}
        ${_buildReasoningHtml()}
        ${currentDecisionsHtml()}
+       ${currentLookupsHtml()}
        <div style="color:var(--text-muted);font-size:var(--fs-sm);display:flex;align-items:center;gap:8px">
          <span class="typing-indicator"><span></span><span></span><span></span></span> Director thinking…
        </div>`;
@@ -621,7 +624,7 @@ function _renderInspectorMain() {
   if (!hasDirectorData) {
     const fbHtml = buildFeedbackHtml(S.lastFeedback?.values);
     const stateHtml = buildStateHtml(S.lastState);
-    const decHtml = currentDecisionsHtml();
+    const decHtml = currentDecisionsHtml() + currentLookupsHtml();
     withReasoningScroll(() => {
       $("inspector-content").innerHTML = `
        ${currentMoodsHtml()}
@@ -629,7 +632,7 @@ function _renderInspectorMain() {
        ${decHtml}
        ${fbHtml}
        ${stateHtml}
-       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see director output</div>`}`;
+       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see turn details.</div>`}`;
     });
     return;
   }

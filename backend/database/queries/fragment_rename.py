@@ -111,6 +111,7 @@ async def rename_interactive_fragment(old: str, new: str) -> None:
     async with immediate_tx() as db:
         await _claim(db, "interactive_fragments", old, new)
         await db.execute("UPDATE fragment_state_events SET fragment_id = ? WHERE fragment_id = ?", (new, old))
+        await db.execute("UPDATE agentic_runs SET fragment_key = ? WHERE fragment_key = ?", (new, old))
         await _rewrite(db, "messages", "id", "fragment_cooldowns", quoted, _key(old, new))
         await _rewrite(db, "messages", "id", "decision_cooldowns", quoted, _key(old, new))
         await _rewrite(db, "messages", "id", "decision_evaluations", quoted, _decision_records(old, new))

@@ -5,7 +5,7 @@ voice and speech settings belong to each character.
 
 ## Start listening
 
-1. Open **Text-to-Speech** in the tools panel and choose **Settings**.
+1. Under **Workflows → Secondary**, enable **Text-to-Speech** and choose **Settings**.
 2. Under **Playback**, choose whether new speech should play automatically and
    set the volume.
 3. Under **Message interaction**, choose whether clicking speaks a whole reply,

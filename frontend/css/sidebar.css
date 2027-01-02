@@ -203,6 +203,9 @@
 }
 /* The add button brings its own 6px; the last lane leaves 2px, so it sits 8px below, the same as between lanes. */
 .frag-lane:has(+ .btn) { margin-bottom: 2px; }
+/* A lane with nothing in it shows only while a row that may go there is dragged. */
+.frag-lane:not(:has(> .fragment-item)) { display: none; }
+.moving-between > .frag-lane:not(:has(> .fragment-item)) { display: block; padding-bottom: 24px; }
 .frag-lane-director { --frag-lane-turn: 90; }
 .frag-lane-state { --frag-lane-turn: 180; }
 .frag-lane-editor { --frag-lane-turn: 270; }

@@ -50,6 +50,7 @@ from .fragments import (
 )
 from .host import AssistantHost, HostRefusal
 from .images import listed_images
+from .search import build_search_tool
 from .targets import (
     CHARACTER_FIELDS,
     ID_CHARS,
@@ -554,6 +555,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         label = message_label(path, message["id"])
         return ToolOutput(data, f"Read {label} from character {args.text_offset}.", ids)
 
+    tools.append(build_search_tool())
+
     @tools.add(
         "read",
         _EntriesArgs,
@@ -678,7 +681,7 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
     async def read_chat_state(args: _StateArgs) -> ToolOutput:
         conv = await chat_in_view(args.conversation_id, view, host, changes=False)
         try:
-            panel = await host.chat_state(conv["id"])
+            panel = await host.chat_state(conv["id"], (view.ends or {}).get(conv["id"]))
         except HostRefusal as exc:
             raise ToolFailure(str(exc)) from None
         cap = _STATE_ENTRY_CHARS
@@ -744,8 +747,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         if "…[+" in json.dumps(listed["rows"], ensure_ascii=False):
             listed["note"] = "Text ending with …[+N chars] was shortened; read_fragment reads it whole."
         current = await get_settings()
-        shown = {_note_type(row) for row in listed["rows"]}
-        notes = [await effect_note(name, current, host) for name in sorted(shown)]
+        shown = {(_note_type(row), row.get("stage") == "editor") for row in listed["rows"]}
+        notes = [await effect_note(name, current, host, after_reply=after) for name, after in sorted(shown)]
         if any(notes):
             listed["note_switches"] = " ".join(dict.fromkeys(note for note in notes if note))
         return _listed(listed, "fragments")
@@ -781,7 +784,7 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
             return ToolOutput(data, f"Read the {args.field.replace('_', ' ')} of {label}.", ids)
         if args.outcome:
             raise ToolFailure("outcome goes with field outcome_meaning or outcome_guidance.")
-        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(fragment["field_type"]))
+        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(fragment))
         position = next((index + 1 for index, row in enumerate(stage) if row["id"] == fragment["id"]), 0)
         data = _fitted(lambda cap: interactive_projection(fragment, position, cap, host))
         return ToolOutput(data, f"Read {label}.", ids)
@@ -794,10 +797,11 @@ _STAGE_TYPES = {"director": "string", "state": "state", "editor": "feedback"}
 
 
 def _note_type(row: Mapping[str, Any]) -> str:
-    """The field type whose note covers listed *row*: a decision has its own, as it needs the Judge, not the Director."""
+    """The field type whose note covers listed *row*: a decision and an agentic fragment have their own, as neither needs the
+    Director."""
     if row["kind"] == "mood":
         return "mood"
-    return "decision" if row.get("field_type") == "decision" else _STAGE_TYPES[row["stage"]]
+    return row["field_type"] if row["field_type"] in ("decision", "agentic") else _STAGE_TYPES[row["stage"]]
 
 
 def _fitted(build: Callable[[int], dict[str, Any]]) -> dict[str, Any]:

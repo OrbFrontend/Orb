@@ -1,17 +1,16 @@
 # Recast Fragments
 
-A recast fragment is an Editor instruction that edits every generated
-chat reply. It is useful for narrowly scoped touch-up passes and enforcing
-the Director's will if the Writer missed something.
+A recast fragment tells the Editor how to edit specific parts of a reply.
+Use it to tighten dialogue or restore details the Writer missed in the
+Director's plan.
 
-Create or edit an Interactive Fragment and choose **recast (edits
+Create or edit an Interactive Fragment and choose **recast (patches
 reply)** as its Field Type. The **Injection Label** becomes the Editor task
 heading, and **Description** is the instruction the Editor follows.
 
-The feature is active whenever the Agent, the **Post-Writer Fragments**
-toggle in the Workflows panel, and at least one recast or rewrite fragment are enabled. It
-does not depend on the Output Auditor.
-Card-embedded fragments use the same fields and behavior.
+Enable **Main Workflows** and **Post-Writer Fragments** under **Workflows → Main**,
+then enable a recast fragment. The Output Auditor is optional.
+Fragments from character cards use the same fields and behavior.
 
 ## Pipeline placement
 
@@ -80,7 +79,7 @@ the capital of a word that now opens the sentence. Malformed, missing,
 ambiguous, empty, and no-op patches are skipped while other valid patches still
 apply. Orb does not retry a fragment unless it is [strict](#strict).
 
-The tool schema is frozen into the per-turn tool list whenever the Agent is on,
+The tool schema stays in the per-turn tool list while **Main Workflows** is on,
 so defining or toggling a fragment never rewrites it. In the built-in order it
 follows `editor_rewrite` and precedes `give_feedback`, preserving the
 Writer/Agent cache lanes.

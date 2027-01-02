@@ -389,7 +389,7 @@ def _as_file_before_profiles(path) -> None:
         # 0101 rebuilds the library tables in its own shape, so the later migrations that extend them run again too.
         conn.execute(
             "DELETE FROM schema_migrations WHERE id IN ('0101_profiles', '0105_fragment_conditions', '0106_fragment_strict_gates',"
-            " '0107_phrase_bank_instructions')"
+            " '0107_phrase_bank_instructions', '0115_agentic_fragments')"
         )
         conn.execute("DROP TABLE orb_preset_meta")
         conn.execute(

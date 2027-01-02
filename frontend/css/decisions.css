@@ -101,6 +101,22 @@
 /* Wide enough for its "No limit" placeholder beside the spinner, at every width. */
 .ifrag-form .field-row > .field-narrow.ifrag-state-max { flex-basis: 108px; }
 
+/* ── Agentic fragments: their part of the form ── */
+.ifrag-desc-title { font-weight: inherit; }
+.agentic-note { margin: 0 0 10px; }
+.agentic-advanced { margin-bottom: 10px; }
+.agentic-advanced > summary { display: flex; align-items: center; gap: 6px; list-style: none;
+  cursor: pointer; font-size: var(--fs-xs); font-weight: 500; text-transform: uppercase; letter-spacing: .5px;
+  color: var(--text-secondary); -webkit-user-select: none; user-select: none; }
+.agentic-advanced > summary::-webkit-details-marker { display: none; }
+.agentic-advanced[open] > summary .reasoning-summary-arrow { transform: rotate(90deg); }
+.agentic-advanced[open] > summary { margin-bottom: 10px; }
+.ifrag-form .agentic-limits > .field-narrow { flex-basis: 136px; }
+.ifrag-label-hint { font-size: var(--fs-xs); color: var(--text-muted); }
+.agentic-checks { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; }
+.agentic-limits .agentic-checks { min-height: 32px; }
+.agentic-checks .modal-checkbox-label { margin: 0; align-self: center; }
+
 /* ── Mobile editor ── */
 @media (max-width: 700px) {
   .ifrag-form .field-row { display: flex; gap: 8px; }
@@ -173,3 +189,11 @@
 .decision-skipped-failed .decision-skipped-name { color: var(--dec-warn); }
 .decision-skipped-sizes { color: var(--dec-warn); margin-top: 2px; }
 .decision-skipped-row > :is(.decision-meta, .decision-skipped-sizes) { flex-basis: 100%; }
+.lookup-sources, .lookup-steps { margin: 6px 0; padding-left: 16px; font-size: var(--fs-xs); line-height: 1.6;
+  color: var(--text-secondary); }
+.lookup-source { padding: 0; font-size: inherit; text-align: left; color: var(--accent); }
+.lookup-source:hover { text-decoration: underline; }
+.lookup-sources a { color: var(--accent); }
+.lookup-step-failed { color: var(--dec-warn); }
+.lookup-sources-head + .lookup-sources { margin-top: 0; }
+.lookup-proposals .btn { margin-left: 6px; }
