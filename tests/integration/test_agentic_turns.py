@@ -864,7 +864,7 @@ async def test_a_fragment_proposes_changes_that_only_the_users_apply_makes(clien
     await client.put_checked(f"/api/characters/{card}", json={"description": "Mira has a dog."})
     world = await client.create("/api/worlds", json={"name": "Ashfall"})
     entry = (await client.post_json(f"/api/worlds/{world}/entries", json={"name": "Mill", "content": "It stands."}))["id"]
-    done = ("finish", {"hand_over": False})
+    done = ("finish", {})
 
     def edit(find: str, text: str) -> tuple[str, dict]:
         return "edit_character", {"character_id": card, "field": "description", "find": find, "text": text}
@@ -923,11 +923,11 @@ async def test_a_fragment_proposes_changes_that_only_the_users_apply_makes(clien
 
     # Ahead of the Writer it has no such tools, whatever the setting says.
     await client.put_checked(f"{URL}/reorder", json={"ids": [fid], "stage": "director"})
-    await turn(done)
+    await turn(("finish", {"hand_over": False}))
     row = await dbmod.get_interactive_fragment(fid)
     assert row is not None
     fragment = parse_agentic_fragment(row)
-    assert fragment is not None and fragment.changes and not fragment.change_tools
+    assert fragment is not None and fragment.changes and not fragment.change_tools and fragment.reader == "writer"
 
 
 async def test_a_run_that_is_cut_leaves_no_proposal(client, llm_mock, monkeypatch):

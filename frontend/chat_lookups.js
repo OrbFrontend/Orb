@@ -72,9 +72,14 @@ function _stepsHtml(steps) {
   return `<details class="decision-state"><summary><span class="reasoning-summary-arrow">${CHEVRON_RIGHT_ICON}</span>${_count(steps.length, "step")}</summary><ol class="lookup-steps">${rows.join("")}</ol></details>`;
 }
 
+function _status(run) {
+  if (run.for_next && run.status === "found") return ["for the next reply", " active"];
+  if (run.status === "nothing" && run.proposals?.length) return ["changes proposed", ""];
+  return STATUSES[run.status] || [run.status, ""];
+}
+
 function _runHtml(run) {
-  const [said, modifier] = STATUSES[run.status] || [run.status, ""];
-  const status = run.for_next && run.status === "found" ? "for the next reply" : said;
+  const [status, modifier] = _status(run);
   const reason = run.trace?.reason;
   const answer = run.answer
     ? `<div class="decision-guidance">${esc(run.answer)}</div>`

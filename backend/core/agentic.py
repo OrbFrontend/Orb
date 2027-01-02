@@ -29,7 +29,7 @@ AGENTIC_AFTER_REPLY = "after_reply"
 AGENTIC_RUNS = ("before_writer", AGENTIC_AFTER_REPLY)
 # The most tool calls of one run.
 AGENTIC_TOOL_LIMIT = 6
-# Which passes receive the Answer. One nobody reads is a wasted run, so there is no "off".
+# Which passes receive the Answer of a run before the Writer. One nobody reads is a wasted run, so there is no "off".
 AGENTIC_INJECTS = ("director", "writer", "both")
 WAIT_SECONDS_RANGE = (2, 60)
 
@@ -79,6 +79,14 @@ class AgenticFragment:
             return ()
         return tuple(name for group in self.tools for name in AGENTIC_CHANGE_TOOLS.get(group, ()))
 
+    @property
+    def reader(self) -> str:
+        """Which passes get its Answer, as AGENTIC_INJECTS names them: after the reply always the Writer of the next one. Empty for a
+        run that is there to propose changes, which has no Answer."""
+        if self.change_tools:
+            return ""
+        return "writer" if self.after_reply else self.inject
+
 
 def is_agentic_row(row: Mapping[str, Any]) -> bool:
     return row.get("field_type") == AGENTIC_FIELD_TYPE
@@ -113,7 +121,7 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
         if not isinstance(settings[key], bool):
             errors.append(f"{name} must be true or false")
     if settings["run"] not in AGENTIC_RUNS:
-        errors.append("Set Run to Before the Writer or After the reply")
+        errors.append(f"Run must be {' or '.join(AGENTIC_RUNS)}")
     if not isinstance(settings["situation"], str) or not settings["situation"].strip():
         errors.append("Situation is required")
     instructions = row.get("description")

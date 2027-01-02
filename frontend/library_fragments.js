@@ -9,6 +9,7 @@ import {
   agenticSettingsHtml,
   openAgenticAdvanced,
   readAgenticSettings,
+  runsAfterReply,
   syncAgenticControls,
 } from "./library_agentic.js";
 import {
@@ -190,7 +191,7 @@ const INTERACTIVE_LANES = [
   {
     id: "editor",
     label: "Editor",
-    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes. Agentic fragments here run on the finished reply, for the next one.",
+    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes. Agentic fragments here run on the finished reply.",
   },
 ];
 
@@ -199,11 +200,9 @@ const BESIDE_DIRECTOR_TYPES = new Set(["decision", "agentic"]);
 const _isDirectorFragment = (f) => _interactiveLane(f) === "director" && !BESIDE_DIRECTOR_TYPES.has(f.field_type);
 const CARD_AGENTIC_SKIP = "Orb skips agentic fragments from character cards.";
 
-const _runsAfterReply = (f) => f.field_type === "agentic" && f.agentic?.run === "after_reply";
-
 function _interactiveLane(f) {
   if (f.field_type === "state") return "state";
-  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) || _runsAfterReply(f) ? "editor" : "director";
+  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) || runsAfterReply(f) ? "editor" : "director";
 }
 
 export async function loadInteractiveFragments() {
@@ -435,7 +434,6 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     description:
       "Search earlier chats for people or places mentioned in the latest message. Summarize relevant facts in up to two sentences. Return nothing if you find no matches.",
     inj_hint: "heading for the answer",
-    desc_hint: "the Agent's task, what to return, and when to return nothing",
   },
   recast: {
     id: "e.g. tighten_dialogue",
@@ -575,7 +573,7 @@ function _conditionRowHtml(d) {
         <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" class="ifrag-gate-link">syntax guide</a></label>
         ${_strictToggleHtml("interactive-frag-condition-strict", d.gate_script_strict, "condition", GATED_FIELD_TYPES.has(d.field_type), !!script.trim())}
       </div>
-      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="${_conditionExample(d.field_type === "agentic" && !_runsAfterReply(d))}" value="${escAttr(script)}">
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="${_conditionExample(d.field_type === "agentic" && !runsAfterReply(d))}" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
@@ -883,10 +881,6 @@ function _syncConditionPlace() {
   else _repaintGateSummary();
 }
 
-document.addEventListener("change", (e) => {
-  if (e.target.id === "agentic-run") _syncConditionPlace();
-});
-
 // The state settings; new fragments start from the backend defaults.
 const STATE_SETTING_KEYS = ["state_mode", "state_update", "state_inject", "state_max_entries"];
 const STATE_DEFAULTS = { mode: "value", update: "after_reply", inject: "both" };
@@ -999,7 +993,7 @@ function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
         <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Number of turns to skip before this fragment can run again"></div>
     </div>
     <div class="field-row">
-      <div class="field"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
+      <div class="field" id="interactive-frag-inj-row"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
         <input id="interactive-frag-inj-label" value="${escAttr(d.injection_label)}" placeholder="${escAttr(ex.injection_label)}"></div>
       <div class="field"><label>Field Type</label>
         <select id="interactive-frag-type" data-wf-action="fragments:exampleType" data-wf-on="change">
@@ -1010,7 +1004,7 @@ function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
           <option value="recast" ${d.field_type === "recast" ? "selected" : ""}>recast (patches reply)</option>
           <option value="rewrite" ${d.field_type === "rewrite" ? "selected" : ""}>rewrite (rewrites reply)</option>
           <option value="decision" ${d.field_type === "decision" ? "selected" : ""}>decision (asks the Judge)</option>
-          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (prepares context)</option>`}
+          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (uses tools)</option>`}
         </select>
       </div>
     </div>
@@ -1037,15 +1031,18 @@ function _readInteractiveFragForm() {
   const fieldType = document.getElementById("interactive-frag-type").value;
   const gate = GATED_FIELD_TYPES.has(fieldType) ? document.getElementById("interactive-frag-gate").value.trim() : "";
   const condition = _hasCondition(fieldType) ? document.getElementById("interactive-frag-condition").value.trim() : "";
+  const label = document.getElementById("interactive-frag-label").value.trim();
+  const unlabelled = document.getElementById("interactive-frag-inj-row").style.display === "none";
   const base = {
     id: document.getElementById("interactive-frag-id").value.trim(),
-    label: document.getElementById("interactive-frag-label").value.trim(),
+    label,
     description: fieldType === "decision" ? "" : document.getElementById("interactive-frag-desc").value.trim(),
     field_type: fieldType,
     required: _requiredApplies(fieldType, _stateSelectValue("mode"), _stateSelectValue("update"))
       ? document.getElementById("interactive-frag-required").checked
       : false,
-    injection_label: document.getElementById("interactive-frag-inj-label").value.trim(),
+    // A hidden field cannot be the one that is missing.
+    injection_label: document.getElementById("interactive-frag-inj-label").value.trim() || (unlabelled ? label : ""),
     cooldown_turns: parseInt(document.getElementById("interactive-frag-cooldown").value, 10) || 0,
     // Always sent, so a type change also clears a card fragment's stale gate.
     gate_question: gate,

@@ -279,6 +279,9 @@ def interactive_projection(
     if field_type == AGENTIC_FIELD_TYPE:
         settings = dict(row["agentic"] or {})
         situation = settings.pop("situation", None)
+        if runs_after_reply(row):
+            # Chosen for the Director's section, and kept for a move back there.
+            settings.pop("inject", None)
         data["agentic"] = settings
         if not listing:
             data["agentic"]["situation"] = clip(situation, cap)

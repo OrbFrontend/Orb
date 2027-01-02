@@ -187,7 +187,7 @@ class TurnLookups:
             return
         assert anchor_id is not None
         # Those the Director waits for go first where there are more than may run at once.
-        waiting.sort(key=lambda item: item.fragment.inject == "writer")
+        waiting.sort(key=lambda item: item.fragment.reader == "writer")
         self._first = await self._launch(ctx, waiting, _About(message, anchor_id)) == 1
 
     async def _admit(
@@ -284,7 +284,7 @@ class TurnLookups:
     async def before_director(self, state: TurnState, token: AbortToken) -> AsyncIterator[CoreTurnEvent]:
         """Wait for what the Director is to read."""
         state.latency_breakdown.extend(self._waited)
-        due = [lookup for lookup in self._lookups if lookup.fragment.inject != "writer"]
+        due = [lookup for lookup in self._lookups if lookup.fragment.reader != "writer"]
         if due:
             async for event in self._settle(due, state.latency_breakdown, token):
                 yield event
@@ -362,7 +362,7 @@ def _skip(row: Mapping[str, Any], reason: SkipReason, detail: str = "") -> dict[
 
 
 def _reaches(lookup: _Lookup, target: Literal["director", "writer"]) -> bool:
-    return bool(lookup.text) and lookup.fragment.inject in (target, "both")
+    return bool(lookup.text) and lookup.fragment.reader in (target, "both")
 
 
 async def _snapshot(
@@ -431,7 +431,7 @@ async def _prepared(
     for row in rows:
         try:
             fragment = None if agentic_problems(row) else parse_agentic_fragment(row)
-            if fragment is None:
+            if fragment is None or not fragment.reader:
                 continue
             digest = prepared_digest(fragment, last["content"] or "")
             earlier = await db.find_agentic_run(ctx.conv["id"], fragment.id, last["id"], digest)
@@ -478,7 +478,7 @@ async def _request(
 ) -> LookupRequest:
     # Without a message of the user's own, as in /speak, the runs are about the last reply, which *history* holds.
     cid, path = ctx.conv["id"], [row["id"] for row in history if row["id"] != anchor_id]
-    answers = await db.get_agentic_answers(cid, fragment.id, path, limit=_REMEMBERED)
+    answers = await db.get_agentic_answers(cid, fragment.id, path, limit=_REMEMBERED) if fragment.reader else []
     reach: dict[str, Any] = {}
     if "chats" in fragment.tools:
         persona = ctx.active_persona

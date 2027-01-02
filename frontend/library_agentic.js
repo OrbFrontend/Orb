@@ -3,10 +3,9 @@ import { CHEVRON_RIGHT_ICON } from "./icons.js";
 import { S } from "./state.js";
 import { esc, escAttr } from "./utils.js";
 
-// Mirrors the backend's AGENTIC_DEFAULTS.
+// Mirrors the backend's AGENTIC_DEFAULTS, without `run`: the fragment's place in the list sets that.
 const DEFAULT_SITUATION = "Recent messages:\n{{recent_history}}\n\nThe user's new message:\n{{last_message}}";
 const DEFAULTS = {
-  run: "before_writer",
   inject: "writer",
   tools: ["chats"],
   changes: false,
@@ -31,10 +30,6 @@ const TOOLS = [
 // Those with something the fragment may propose to change; mirrors the backend's AGENTIC_CHANGE_TOOLS.
 const CHANGEABLE = ["characters", "lore"];
 
-const RUNS = [
-  ["before_writer", "Before the Writer"],
-  ["after_reply", "After the reply"],
-];
 const INJECTS = [
   ["director", "Director"],
   ["writer", "Writer"],
@@ -46,11 +41,8 @@ const INJECT_HINTS = {
   director: "The Director waits for the answer before planning the reply.",
   both: "The Director waits for the answer before planning the reply. The Writer receives it in Scene Guidance.",
 };
-const INJECT_HINTS_AFTER = {
-  writer: "Adds the answer to the Writer's Scene Guidance for the next reply.",
-  director: "The Director receives the answer on the next turn.",
-  both: "The Director and the Writer's Scene Guidance receive the answer on the next turn.",
-};
+const ANSWER_HINT = "(the Agent's task, what to return, and when to return nothing)";
+const CHANGES_HINT = "(the Agent's task and which changes to propose)";
 const SITUATION_MACROS = ["recent_history", "recent_history::10", "last_message", "description", "state"];
 
 // A value from a newer version stays listed, so opening and saving the form cannot replace it.
@@ -62,6 +54,9 @@ function _options(choices, value) {
 }
 
 const _settings = (d) => ({ ...DEFAULTS, ...(d.agentic || {}) });
+
+/** Whether *d* is an agentic fragment that runs once the reply is saved: the one in the Editor's section of the list. */
+export const runsAfterReply = (d) => d.field_type === "agentic" && d.agentic?.run === "after_reply";
 const _el = (id) => document.getElementById(`agentic-${id}`);
 
 // -- The form --
@@ -77,25 +72,21 @@ function _toolsHtml(chosen) {
     .join("");
 }
 
-/** When a fragment runs, which prompts get its answer, and its tools: the part above its instructions. */
+/** Which prompts get a fragment's answer, and its tools: the part above its instructions. */
 export function agenticSettingsHtml(d) {
   const s = _settings(d);
   const problem = d.field_type === "agentic" ? d.agentic_problem : "";
-  return `<div id="agentic-settings" style="${d.field_type === "agentic" ? "" : "display:none"}">
+  return `<div id="agentic-settings" ${runsAfterReply(d) ? "data-after-reply" : ""} style="${d.field_type === "agentic" ? "" : "display:none"}">
     ${problem ? `<div class="field-warning agentic-note">This fragment can't run. ${esc(problem)}</div>` : ""}
-    <div class="field-row">
-      <div class="field"><label for="agentic-run">Run</label>
-        <select id="agentic-run" data-agentic>${_options(RUNS, s.run)}</select></div>
-      <div class="field"><label for="agentic-inject" title="Which passes receive the fragment's answer">Inject</label>
-        <select id="agentic-inject" data-agentic>${_options(INJECTS, s.inject)}</select></div>
-    </div>
-    <div class="field-hint agentic-note" id="agentic-inject-hint"></div>
+    <div class="field" id="agentic-inject-row"><label for="agentic-inject" title="Which passes receive the fragment's answer">Inject</label>
+      <select id="agentic-inject" data-agentic>${_options(INJECTS, s.inject)}</select>
+      <div class="field-hint" id="agentic-inject-hint"></div></div>
     <div class="field">
       <label>Tools <span class="ifrag-label-hint">(at least one)</span></label>
       <div class="agentic-checks" id="agentic-tools" data-agentic>${_toolsHtml(s.tools)}</div>
     </div>
     <div class="field" id="agentic-changes-row" style="display:none">
-      <label class="modal-checkbox-label" title="Propose edits to characters, personas, and lore entries, and propose deleting lore entries. You approve each change."><input type="checkbox" id="agentic-changes" ${s.changes ? "checked" : ""}> Allow changes</label>
+      <label class="modal-checkbox-label" title="Propose edits to characters, personas, and lore entries, and propose deleting lore entries. You approve each change."><input type="checkbox" id="agentic-changes" data-agentic ${s.changes ? "checked" : ""}> Allow changes</label>
     </div>
     <div class="field-hint" id="agentic-web-hint" style="display:none">SearXNG forwards search queries to search engines.</div>
     <div class="field-warning agentic-note" id="agentic-risk" style="display:none">A web page could trick the model into including private information in a search query. To limit that risk, use a separate fragment for web searches.</div>
@@ -130,16 +121,12 @@ export function agenticAdvancedHtml(d) {
 
 const _checkedTools = () => Array.from(_el("tools").querySelectorAll("input:checked"), (box) => box.value);
 
-/** Whether the open form's fragment runs once the reply is saved. */
-export const agenticRunsAfterReply = () => _el("run")?.value === "after_reply";
+/** Whether the open form's fragment runs once the reply is saved, which only its place in the list changes. */
+export const agenticRunsAfterReply = () => _el("settings")?.dataset.afterReply !== undefined;
 
 /** Explain who receives the answer. */
 function _paintInjectHint() {
   const inject = _el("inject").value;
-  if (agenticRunsAfterReply()) {
-    _el("inject-hint").textContent = INJECT_HINTS_AFTER[inject] || "";
-    return;
-  }
   const limited =
     document.getElementById("interactive-frag-condition").value.trim() ||
     Number(document.getElementById("interactive-frag-cooldown").value) > 0;
@@ -158,8 +145,14 @@ export function syncAgenticControls() {
   // One condition field serves every type that has a condition.
   if (on) _el("gates").append(gates);
   else document.getElementById("interactive-frag-desc-row").after(gates);
-  if (!on) return;
   const tools = _checkedTools();
+  const later = agenticRunsAfterReply();
+  const changeable = later && tools.some((name) => CHANGEABLE.includes(name));
+  // One that proposes changes has no answer to put a heading on.
+  const answers = !(on && changeable && _el("changes").checked);
+  document.getElementById("interactive-frag-inj-row").style.display = answers ? "" : "none";
+  if (!on) return;
+  document.getElementById("interactive-frag-desc-hint").textContent = answers ? ANSWER_HINT : CHANGES_HINT;
   const show = (id, shown) => {
     _el(id).style.display = shown ? "" : "none";
   };
@@ -168,7 +161,8 @@ export function syncAgenticControls() {
   show("web-hint", web);
   show("risk", web && tools.length > 1);
   show("no-server", web && !S.settings?.searxng_url);
-  show("changes-row", agenticRunsAfterReply() && tools.some((name) => CHANGEABLE.includes(name)));
+  show("inject-row", !later);
+  show("changes-row", changeable);
   _el("no-server").textContent =
     tools.length === 1
       ? "Orb skips this web-only fragment until you set the SearXNG URL under Assistant → Options."
@@ -191,7 +185,6 @@ export function openAgenticAdvanced() {
 /** What the form sends. The server keeps every stored setting that is not named here. */
 export function readAgenticSettings() {
   return {
-    run: _el("run").value,
     inject: _el("inject").value,
     tools: _checkedTools(),
     changes: _el("changes").checked,

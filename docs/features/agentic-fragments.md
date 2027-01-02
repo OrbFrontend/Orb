@@ -23,11 +23,10 @@ For two ready-made examples, **Long Memory** and **Canon Lookup**, see
 
 | Setting | Purpose |
 |---|---|
-| **Injection Label** | The heading above the answer in the prompt. |
-| **Run** | [When the fragment runs](#before-or-after-the-reply): **Before the Writer** (default) or **After the reply**. |
-| **Inject** | Choose **Writer** (default), **Director**, or **Both**. The Director plans the reply and the Writer drafts it. |
+| **Injection Label** | The heading above the answer in the prompt. Hidden for a fragment that [proposes changes](#propose-changes). |
+| **Inject** | Choose **Writer** (default), **Director**, or **Both**. The Director plans the reply and the Writer drafts it. Hidden for a fragment in the **Editor** section. |
 | **Tools** | The [tool groups](#tools) the Agent can use. Select at least one. |
-| **Allow changes** | Let the fragment [propose changes](#propose-changes). Appears for **After the reply** with a tool group that can change something. |
+| **Allow changes** | Let the fragment [propose changes](#propose-changes). Appears for a fragment in the **Editor** section with a tool group that can change something. |
 | **Instructions** | Describe the task, what to return, and when to return nothing. |
 | **Cooldown** | The number of turns to skip after a completed run, even if it returned nothing. |
 
@@ -47,21 +46,21 @@ Expand **Advanced** to change how the fragment runs.
 | **Situation** | The context sent to the Agent. By default, this includes recent chat history and your latest message. |
 | **Max wait (s)** | How long Orb waits once it needs the answer. Choose 2 to 60 seconds. The default is 10. |
 | **Think** | Let the model reason before each step. This can take longer. |
-| **Condition gate** | Run only when an expression such as `user(0).words > 5` is true. `ai(0)`, the current reply, is available only with **After the reply**. See [Fragment Conditions](fragment-conditions.md). |
+| **Condition gate** | Run only when an expression such as `user(0).words > 5` is true. `ai(0)`, the current reply, is available only in the **Editor** section. See [Fragment Conditions](fragment-conditions.md). |
 
 **Situation** supports the same [macros as a decision fragment](decision-fragments.md#situation-and-macros)
 except `{{scene_guidance}}`. The Director hasn't prepared a plan yet.
 
 ## Before or after the reply
 
-Drag the fragment between **Judge & Director** and **Editor** in the fragment list,
-or change **Run** in its form. Both set the same value. With the keyboard, focus the
+A fragment's section in the fragment list decides when it runs. New fragments start
+in **Judge & Director**. Drag one to **Editor** to run it after the reply, or focus its
 drag handle and press the arrow keys.
 
 | Section | When it runs | What it sees | Where the answer goes |
 |---|---|---|---|
 | **Judge & Director** | As the turn starts | The chat up to your latest message | This reply |
-| **Editor** | After the finished reply is saved | The chat with the new reply | The next reply |
+| **Editor** | After the finished reply is saved | The chat with the new reply | The Writer's Scene Guidance for the next reply |
 
 In **Editor**, the fragment always runs on the finished reply, after every edit,
 wherever you place it in the list. Its answer is ready when you send the next
@@ -114,8 +113,9 @@ with other tools can still run.
 
 ## Propose changes
 
-A fragment that runs after the reply can suggest updates to your library. Enable
-**Allow changes** and say in **Instructions** which changes you want.
+A fragment in the **Editor** section can suggest updates to your library. Enable
+**Allow changes** and say in **Instructions** which changes you want. Such a fragment
+only proposes changes. It adds no answer to the next reply.
 
 | Tool group | What the fragment can propose |
 |---|---|
@@ -146,7 +146,7 @@ create lore entries either. Use [Dynamic Worlds](dynamic-worlds.md) for that.
 
 An enabled fragment runs on each turn unless a cooldown or condition gate
 prevents it. In a group exchange, the fragment runs once and all speakers share
-the same answer. With **After the reply**, it runs after the last speaker and sees
+the same answer. In the **Editor** section, it runs after the last speaker and sees
 every reply of the exchange.
 
 When you [apply a backup](backups.md#apply-or-restore), Orb disables its agentic
@@ -188,6 +188,7 @@ separately. Skipped fragments include a reason.
 |---|---|
 | **for the next reply** | The fragment ran after this reply. Orb adds its answer to the next turn. |
 | **injected** | Orb added the answer to the Director's prompt, the Writer's Scene Guidance, or both. |
+| **changes proposed** | The fragment ended after proposing the changes listed below it. |
 | **nothing to add** | The fragment finished without returning an answer. |
 | **limit reached** | The fragment reached a limit, such as the six tool calls allowed per run. Expand the run for details. |
 | **timed out** | The fragment was still running or queued when **Max wait** expired. |
@@ -219,7 +220,7 @@ Each model call takes time and uses tokens. Up to four fragments can run at once
   toward **Max wait**.
 - With **Director** or **Both**, the Director waits for the fragment to finish.
   Use a cooldown or condition gate to run the fragment less often.
-- With **After the reply**, neither waits. You can read the reply while the
+- In the **Editor** section, neither waits. You can read the reply while the
   fragment runs.
 - Fragments with **Allow changes** run one after another, so that each builds on
   the last one's proposals.

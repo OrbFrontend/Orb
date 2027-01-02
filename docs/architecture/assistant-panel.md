@@ -501,7 +501,8 @@ write. `core.AGENTIC_CHANGE_TOOLS` names the tools a group gains with **Allow
 changes**, which counts only after the reply, and those may only propose.
 
 Such a run keeps its proposals in a store of its own (`tools/saved.py`), not the
-panel's, and goes on after making one. They are saved with the run, in
+panel's, and goes on after making one. Its `finish` takes no arguments, as it has no
+Answer (`AgenticFragment.reader` is empty). The proposals are saved with the run, in
 `agentic_proposals`, when it finished; those of a run that was cut or failed are
 dropped. Each belongs to the reply the run was about, so the message list carries the
 pending ones of the branch it shows. A later run on that branch is told what is

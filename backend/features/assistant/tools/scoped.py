@@ -13,6 +13,7 @@ from ....core.settings import Settings
 from ..contracts import (
     MAX_RESULT_CHARS,
     AssistantTool,
+    NoArguments,
     ToolArguments,
     ToolFailure,
     ToolOutput,
@@ -201,8 +202,18 @@ def build_finish_tool(
     fragment: AgenticFragment, sources: Sources, report: Callable[[str, list[dict[str, Any]]], None]
 ) -> AssistantTool:
     """The call that ends a run. It hands *report* the text with its sources: those it names, or else what the run read. Without a
-    text it reports nothing. Sources its tools never returned are refused."""
+    text it reports nothing, as does a run that has no reader. Sources its tools never returned are refused."""
     tools = ToolSet()
+    if not fragment.reader:
+        ending = "End, once every change you want is proposed, or when nothing has to change."
+
+        @tools.add("finish", NoArguments, ending, name="finish")
+        async def end(_args: NoArguments) -> ToolOutput:
+            report("", [])
+            return ToolOutput({}, "Finished.")
+
+        return tools[0]
+
     fields: dict[str, Any] = {}
     if "chats" in fragment.tools:
         fields["messages"] = (list[int], _MESSAGES)

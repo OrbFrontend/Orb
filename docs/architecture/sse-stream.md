@@ -164,7 +164,7 @@ Those with `run: "after_reply"` start once the reply is saved, as the last of th
 the turn waits for them in the same way: each up to its own limit, skippable, and
 shown as the `agentic` step. They are about the saved reply, so their run is anchored
 on it with a digest of the fragment and the reply's text. The next turn looks that run
-up as it opens, and its Answer then stands where any other would. A reply that was
+up as it opens, and its Answer then stands in the Writer's guidance like any other. A reply that was
 edited or swiped away no longer matches. In a group exchange they run once, after the
 last speaker. Those that may propose changes run one after another.
 
