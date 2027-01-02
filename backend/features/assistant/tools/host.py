@@ -104,7 +104,7 @@ class Deletes(Protocol):
 
 
 class AppReads(Protocol):
-    """What the layers above know: a chat's context size and scene state, the Judge's readiness and a decision's problems."""
+    """What the layers above know: a chat's context size and scene state, the Judge's readiness and a definition's problems."""
 
     async def context_size(self, conv: ConversationRow) -> Mapping[str, Any]: ...
 
@@ -115,7 +115,7 @@ class AppReads(Protocol):
     async def judge_configured(self, settings: Settings) -> bool: ...
 
     def definition_problems(self, row: Mapping[str, Any]) -> list[str]:
-        """Why a decision definition would not run; empty when it would."""
+        """Why a decision or agentic definition would not run; empty when it would."""
         ...
 
 

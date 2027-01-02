@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     injection_label TEXT NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     cooldown_turns INTEGER NOT NULL DEFAULT 0,
-    -- State-only settings; NULL for other fragment types.
+    -- State-only settings; NULL for other fragment types, but an agentic fragment keeps who reads its Answer in state_inject.
     state_mode TEXT DEFAULT NULL CHECK (state_mode IS NULL OR state_mode IN ('value', 'entries')),
     state_update TEXT DEFAULT NULL CHECK (state_update IS NULL OR state_update IN ('after_reply', 'before_writer', 'manual')),
     state_inject TEXT DEFAULT NULL CHECK (state_inject IS NULL OR state_inject IN ('off', 'director', 'writer', 'both')),
@@ -249,13 +249,15 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     gate_question TEXT NOT NULL DEFAULT '',
     -- Recast and rewrite only: how many previous replies the gate shows the Judge before the draft.
     gate_replies INTEGER NOT NULL DEFAULT 0,
-    -- Recast, rewrite and feedback only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
+    -- Recast, rewrite, feedback and agentic only: the condition (analysis/conditions.py) that must hold for the fragment to run; ''
     -- always runs. Checked before the Judge gate.
     gate_script TEXT NOT NULL DEFAULT '',
     -- Recast and rewrite only: 1 re-checks the condition after each edit and edits again while it still holds.
     gate_script_strict INTEGER NOT NULL DEFAULT 0,
     -- Recast and rewrite only: 1 asks the Judge gate again after each edit and edits again while it still answers yes.
     gate_question_strict INTEGER NOT NULL DEFAULT 0,
+    -- Agentic only: its trigger, toolset, output and limits as JSON (core/agentic.py); NULL for other fragment types.
+    agentic TEXT DEFAULT NULL,
     PRIMARY KEY (profile_id, id)
 );
 
@@ -278,6 +280,8 @@ CREATE TABLE IF NOT EXISTS conversation_logs (
     reasoning_writer TEXT,
     reasoning_editor TEXT,
     feedback TEXT NOT NULL DEFAULT '{}',
+    -- The agentic runs the turn used, by id, and the agentic fragments it skipped and why; never the text of an Answer.
+    agentic_report TEXT NOT NULL DEFAULT '{}',
     -- State operations the turn rejected and user corrections it could not carry.
     state_report TEXT NOT NULL DEFAULT '{}'
 );
@@ -667,6 +671,36 @@ CREATE TABLE IF NOT EXISTS assistant_chats (
     transcript TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
+
+-- The agentic fragments the user allowed to run here, each by the digest of the definition they were shown. Machine-local, and
+-- without foreign keys: a full restore carries the live rows over a file whose profiles and cards may differ.
+CREATE TABLE IF NOT EXISTS agentic_grants (
+    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('profile', 'card')),
+    owner_id TEXT NOT NULL,
+    fragment_id TEXT NOT NULL,
+    definition_digest TEXT NOT NULL,
+    granted_at TEXT NOT NULL,
+    PRIMARY KEY (owner_kind, owner_id, fragment_id)
+);
+
+-- What each agentic run was asked and found. fragment_key is the fragment's id, as the chat's other records name it, and the
+-- anchor the message the run is about. The id is random and unique per chat, so a copied chat can keep its runs' ids.
+CREATE TABLE IF NOT EXISTS agentic_runs (
+    id TEXT NOT NULL,
+    conversation_id TEXT NOT NULL REFERENCES conversations(id) ON DELETE CASCADE,
+    fragment_key TEXT NOT NULL,
+    anchor_message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+    input_digest TEXT NOT NULL,
+    status TEXT NOT NULL,
+    answer TEXT DEFAULT NULL,
+    sources TEXT NOT NULL DEFAULT '[]',
+    trace TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL,
+    finished_at TEXT DEFAULT NULL,
+    PRIMARY KEY (conversation_id, id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_agentic_runs_anchor ON agentic_runs(anchor_message_id, fragment_key);
 
 """
 

@@ -14,6 +14,7 @@ from .connection import (
 )
 from .queries.access import clear_access_password, get_access_password, set_access_password
 from .queries.active_profile import get_active_profile_id
+from .queries.agentic import get_agentic_grants, grant_agentic_fragment
 from .queries.assistant_chats import delete_assistant_chat, get_assistant_chat, put_assistant_chat
 from .queries.avatar_focus import (
     AVATAR_FOCUS_MANUAL,

@@ -552,6 +552,7 @@ class InteractiveFragmentRow(TypedDict):
     sort_order: int
     cooldown_turns: int
     # State-only settings, NULL for other fragment types; parsed with defaults by ``core.fragment_state.state_fragment_of``.
+    # An agentic fragment keeps who reads its Answer in state_inject.
     state_mode: str | None
     state_update: str | None
     state_inject: str | None
@@ -571,11 +572,13 @@ class InteractiveFragmentRow(TypedDict):
     gate_question: str
     # Recast and rewrite only; previous replies the gate shows the Judge (0 = draft alone).
     gate_replies: int
-    # Recast, rewrite and feedback only; '' = always, None = a malformed value on an imported card.
+    # Recast, rewrite, feedback and agentic only; '' = always, None = a malformed value on an imported card.
     gate_script: str | None
     # Recast and rewrite only; 1 = re-check that gate after each edit and edit again while it still holds.
     gate_script_strict: int
     gate_question_strict: int
+    # Agentic only, NULL for other fragment types; decoded at the query boundary, parsed by ``core.agentic``.
+    agentic: dict[str, Any] | None
 
 
 class ProfileModels(TypedDict):

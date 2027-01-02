@@ -10,6 +10,7 @@ from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, field_validator, model_validator
 
+from ..core.agentic import TOOL_LIMIT_RANGE, WAIT_SECONDS_RANGE
 from ..core.domain_types import AgentLane, CompletionMode, EndpointKind
 from ..core.fragment_state import STATE_MAX_ENTRIES_CEILING
 from ..features.assistant import MAX_ITEM_CHARS, MAX_SELECTION_CHARS
@@ -316,7 +317,7 @@ class _DecisionFields(BaseModel):
     decision_confidence_floor: float | None = Field(None, ge=0.0, le=1.0)
 
 
-# State-fragment settings; NULL for other fragment types.
+# State-fragment settings; NULL for other fragment types, but an agentic one keeps who reads its Answer in state_inject.
 class _StateFields(BaseModel):
     state_mode: Literal["value", "entries"] | None = None
     state_update: Literal["after_reply", "before_writer", "manual"] | None = None
@@ -324,11 +325,23 @@ class _StateFields(BaseModel):
     state_max_entries: int | None = Field(None, ge=0, le=STATE_MAX_ENTRIES_CEILING)
 
 
+# An agentic fragment's settings. Each may be left out: a new fragment takes its default, an update keeps what is stored.
+class AgenticSettings(BaseModel):
+    trigger: Literal["before_director"] | None = None
+    toolset: Literal["this_chat", "character_chats", "web"] | None = None
+    output: Literal["answer"] | None = None
+    situation: str | None = None
+    tool_limit: int | None = Field(None, ge=TOOL_LIMIT_RANGE[0], le=TOOL_LIMIT_RANGE[1])
+    wait_seconds: int | None = Field(None, ge=WAIT_SECONDS_RANGE[0], le=WAIT_SECONDS_RANGE[1])
+    think: bool | None = None
+    other_personas: bool | None = None
+
+
 class InteractiveFragmentCreate(_DecisionFields, _StateFields):
     id: str
     label: str
     description: str
-    field_type: Literal["string", "array", "state", "feedback", "recast", "rewrite", "decision"] = "string"
+    field_type: Literal["string", "array", "state", "feedback", "recast", "rewrite", "decision", "agentic"] = "string"
     required: bool = False
     enabled: bool = True
     injection_label: str
@@ -339,13 +352,14 @@ class InteractiveFragmentCreate(_DecisionFields, _StateFields):
     gate_script: str = ""
     gate_script_strict: bool = False
     gate_question_strict: bool = False
+    agentic: AgenticSettings | None = None
 
 
 class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
     id: str | None = None
     label: str | None = None
     description: str | None = None
-    field_type: Literal["string", "array", "state", "feedback", "recast", "rewrite", "decision"] | None = None
+    field_type: Literal["string", "array", "state", "feedback", "recast", "rewrite", "decision", "agentic"] | None = None
     required: bool | None = None
     enabled: bool | None = None
     injection_label: str | None = None
@@ -356,6 +370,7 @@ class InteractiveFragmentUpdate(_DecisionFields, _StateFields):
     gate_script: str | None = None
     gate_script_strict: bool | None = None
     gate_question_strict: bool | None = None
+    agentic: AgenticSettings | None = None
 
 
 class FragmentConditionCheck(BaseModel):

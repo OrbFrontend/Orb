@@ -78,7 +78,8 @@ export function stashSceneCards(cards, { refreshStateTab = true } = {}) {
       const frags = pick(card?.extensions?.orb?.fragments);
       for (const f of Array.isArray(frags) ? frags : []) {
         if (!f?.id || f.enabled === false || claimed.has(f.id)) continue;
-        claimed.add(f.id);
+        // A card's agentic fragment is listed but skipped, so it does not take the id from another card.
+        if (f.field_type !== "agentic") claimed.add(f.id);
         out.push(upgradeLegacyFragment(f));
       }
     }

@@ -7,18 +7,22 @@ from typing import Any
 
 from ...analysis import validate_condition
 from ...core import (
+    AGENTIC_DEFAULTS,
+    AGENTIC_FIELD_TYPE,
+    CONDITION_FIELD_TYPES,
     DECISION_COLUMNS,
     DECISION_FIELD_TYPE,
+    DEFAULT_AGENTIC_INJECT,
     DEFAULT_DECISION_INJECT,
     DEFAULT_STATE_INJECT,
     DEFAULT_STATE_MAX_ENTRIES,
     DEFAULT_STATE_MODE,
     DEFAULT_STATE_UPDATE,
-    EDITOR_FIELD_TYPES,
     REPLY_EDIT_FIELD_TYPES,
     STATE_COLUMNS,
     STATE_FIELD_TYPE,
 )
+from ...pipeline import agentic_problems
 from ...pipeline.passes.judge import definition_problems
 
 __all__ = ["DecisionProblems", "checked_interactive_write"]
@@ -32,7 +36,7 @@ _STATE_DEFAULTS = {
 
 
 class DecisionProblems(ValueError):
-    """A decision definition, or a fragment's condition, that would not run, with every problem found."""
+    """A decision or agentic definition, or a fragment's condition, that would not run, with every problem found."""
 
     def __init__(self, problems: list[str]):
         self.problems = problems
@@ -57,17 +61,18 @@ def _checked_decision_write(payload: dict, existing: Mapping[str, Any] | None) -
 
 
 def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep state settings on state fragments only, filling defaults for a new one.
+    """Keep state settings on state fragments only, filling defaults for a new one; an agentic fragment has state_inject too.
 
     A type change away from state clears them. Changing a state fragment's mode
     rewrites nothing: its saved entries keep their ids and fold the same way.
     """
     field_type = payload.get("field_type", (existing or {}).get("field_type"))
     if field_type != STATE_FIELD_TYPE:
+        foreign = [c for c in STATE_COLUMNS if c != "state_inject" or field_type != AGENTIC_FIELD_TYPE]
         if "field_type" in payload:
-            payload.update({column: None for column in STATE_COLUMNS})
+            payload.update({column: None for column in foreign})
         else:
-            for column in STATE_COLUMNS:
+            for column in foreign:
                 payload.pop(column, None)
         return payload
     for column, default in _STATE_DEFAULTS.items():
@@ -78,8 +83,35 @@ def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> d
     return payload
 
 
+def _checked_agentic_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
+    """Keep agentic settings on agentic fragments only, and validate the merged definition.
+
+    The settings named in *payload* go over the stored ones, and a new fragment's over the defaults, so the stored column always
+    spells out what a grant covers. A write grants nothing (``database.grant_agentic_fragment`` does).
+    """
+    stored = existing if existing and existing.get("field_type") == AGENTIC_FIELD_TYPE else {}
+    if payload.get("field_type", (existing or {}).get("field_type")) != AGENTIC_FIELD_TYPE:
+        if "field_type" in payload:
+            payload["agentic"] = None
+        else:
+            payload.pop("agentic", None)
+        return payload
+    given = {key: value for key, value in (payload.pop("agentic", None) or {}).items() if value is not None}
+    settings = {**AGENTIC_DEFAULTS, **(stored.get("agentic") or {}), **given}
+    if settings != stored.get("agentic"):
+        payload["agentic"] = settings
+    if payload.get("state_inject") is None:
+        payload.pop("state_inject", None)
+        if not stored.get("state_inject"):
+            payload["state_inject"] = DEFAULT_AGENTIC_INJECT
+    if problems := agentic_problems({**(existing or {}), **payload}):
+        raise DecisionProblems(problems)
+    return payload
+
+
 def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep a Judge gate and strictness on recast and rewrite fragments only, and a condition on those and feedback fragments.
+    """Keep a Judge gate and strictness on recast and rewrite fragments only, and a condition on those, feedback and agentic
+    fragments.
 
     A type change away from them clears it, and a partial write to another type discards an incoming one. A condition that
     would not run is refused with the reason.
@@ -96,22 +128,21 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
             payload.pop("gate_replies", None)
             payload.pop("gate_script_strict", None)
             payload.pop("gate_question_strict", None)
-    if field_type not in EDITOR_FIELD_TYPES:
+    if field_type not in CONDITION_FIELD_TYPES:
         if "field_type" in payload:
             payload["gate_script"] = ""
         else:
             payload.pop("gate_script", None)
     elif isinstance(payload.get("gate_script"), str):
         payload["gate_script"] = payload["gate_script"].strip()
-        if problem := validate_condition(payload["gate_script"]):
+        if problem := validate_condition(payload["gate_script"], before_reply=field_type == AGENTIC_FIELD_TYPE):
             raise DecisionProblems([f"Condition: {problem}"])
     return payload
 
 
 def checked_interactive_write(payload: dict, existing: Mapping[str, Any] | None = None) -> dict:
-    """*payload* for a create (no *existing*) or an update of *existing*, its decision, state and gate settings kept to their
-    own types and defaulted; :class:`DecisionProblems` when it leaves a decision that would not run."""
-    return _checked_gate_write(
-        _checked_state_write(_checked_decision_write(payload, existing), existing),
-        existing,
-    )
+    """*payload* for a create (no *existing*) or an update of *existing*, its decision, state, agentic and gate settings kept
+    to their own types and defaulted; :class:`DecisionProblems` when it leaves a definition that would not run."""
+    for checked in (_checked_decision_write, _checked_state_write, _checked_agentic_write, _checked_gate_write):
+        payload = checked(payload, existing)
+    return payload

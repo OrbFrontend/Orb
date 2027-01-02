@@ -19,6 +19,7 @@ from ..connection import build_set_clause, immediate_tx, read_db, select_rows
 from ..models import LaneRef, PersonaRef, ProfileConfig, ProfileRow, ProfileState
 from ..seeds import SEED_INTERACTIVE_FRAGMENTS, SEED_MAIN_PROMPT, SEED_MOOD_FRAGMENTS, SEED_PHRASE_BANK
 from .active_profile import PROFILE_ORDER, active_profile_id
+from .agentic import drop_agentic_grants
 from .prompt_layouts import get_prompt_blocks, insert_layout_blocks, layout_block
 
 # The settings columns a profile carries, and those of them stored as JSON.
@@ -395,7 +396,7 @@ def seed_library_statements(profile_id: str, parts: Collection[str] = SEEDED_PAR
                 )
             )
         columns = ("id", "label", "description", "field_type", "required", "enabled", "injection_label", "sort_order")
-        columns += ("gate_script",)
+        columns += ("gate_script", "agentic")
         columns += DECISION_COLUMNS + STATE_COLUMNS
         sql = (
             f"INSERT INTO interactive_fragments (profile_id, {', '.join(columns)}) "  # nosec B608 -- fixed columns
@@ -439,6 +440,7 @@ async def reset_profile(db: aiosqlite.Connection, profile_id: str) -> None:
     the caller has reset the live rows."""
     for table in _LIBRARY_TABLES + ("slop_suggestions", "slop_mining_state"):
         await db.execute(f"DELETE FROM {table} WHERE profile_id = ?", (profile_id,))  # nosec B608 -- fixed names
+    await drop_agentic_grants(db, profile_id)
     await _save_live_state(db, profile_id)
     await _seed_profile(db, profile_id)
 
@@ -500,6 +502,7 @@ async def delete_profile(profile_id: str) -> bool:
                 raise ProfileEditError("The last profile cannot be deleted.")
             await _activate(db, _decoded(remaining))
         removed = await db.execute("DELETE FROM profiles WHERE id = ?", (profile_id,))
+        await drop_agentic_grants(db, profile_id)
         return removed.rowcount > 0
 
 

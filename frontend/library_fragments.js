@@ -182,6 +182,11 @@ const INTERACTIVE_LANES = [
   { id: "editor", label: "Editor", hint: "Acts on the reply after it is written" },
 ];
 
+// In the Director's lane for their order, but never fields it fills; mirrors backend is_director_fragment.
+const BESIDE_DIRECTOR_TYPES = new Set(["decision", "agentic"]);
+const _isDirectorFragment = (f) => _interactiveLane(f) === "director" && !BESIDE_DIRECTOR_TYPES.has(f.field_type);
+const CARD_AGENTIC_SKIP = "Skipped: Orb does not run agentic fragments that come with a character";
+
 function _interactiveLane(f) {
   if (f.field_type === "state") return "state";
   return EDITOR_LANE_FIELD_TYPES.has(f.field_type) ? "editor" : "director";
@@ -264,7 +269,7 @@ const SCENE_GUIDANCE_MACRO = /\{\{\s*scene_guidance\s*\}\}/i;
  */
 function _positionSkips(rows, enabled = (f) => boolFlag(f.enabled)) {
   const live = rows.filter((f) => enabled(f) && _interactiveLane(f) === "director");
-  const directors = live.flatMap((f, i) => (f.field_type === "decision" ? [] : [i]));
+  const directors = live.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const skips = new Map();
   live.forEach((f, i) => {
     if (f.field_type !== "decision") return;
@@ -1074,7 +1079,9 @@ function _interactiveTypeBadge(f) {
           ? ` <span class="frag-type-badge" title="Rewrite fragment">W</span>`
           : f.field_type === "decision"
             ? ` <span class="frag-type-badge" title="Decision fragment">?</span>`
-            : "";
+            : f.field_type === "agentic"
+              ? ` <span class="frag-type-badge" title="Agentic fragment">A</span>`
+              : "";
 }
 
 /** Why a state fragment's automatic updates do not run, or "" when they do. */
@@ -1124,8 +1131,9 @@ function _cardInteractiveSidepanelHtml() {
   if (!frags.length) return "";
   const items = frags
     .map((f) => {
+      const skip = f.field_type === "agentic" ? CARD_AGENTIC_SKIP : "";
       const { disabled, title } = _featureGate(f);
-      return `<span${disabled ? ' class="frag-feature-disabled"' : ""} title="${escAttr(title)}">${esc(f.label)}${_interactiveTypeBadge(f)}</span>`;
+      return `<span${disabled || skip ? ' class="frag-feature-disabled"' : ""} title="${escAttr(skip || title)}">${esc(f.label)}${_interactiveTypeBadge(f)}${_skipBadge(skip)}</span>`;
     })
     .join("");
   return `<div class="frag-divider">From character</div><div class="frag-card-list">${items}</div>`;
@@ -1133,7 +1141,6 @@ function _cardInteractiveSidepanelHtml() {
 
 let _cardFragPending = null;
 
-const _isCardDirectorFragment = (f) => _interactiveLane(f) === "director" && f.field_type !== "decision";
 const _cardEnabled = (f) => f.enabled !== false;
 
 /**
@@ -1142,14 +1149,14 @@ const _cardEnabled = (f) => f.enabled !== false;
  */
 function _upgradeDecisionOrder(entries) {
   if (!entries.some((f) => f && "decision_placement" in f)) return entries;
-  const marks = entries.flatMap((f, i) => (_isCardDirectorFragment(f) ? [i] : []));
+  const marks = entries.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const moved = (placement, wrongSide) =>
     marks.length ? entries.filter((f, i) => f.decision_placement === placement && wrongSide(i)) : [];
   const early = moved("before_director", (i) => i > marks[0]);
   const late = moved("after_director", (i) => i < marks.at(-1));
   const order = entries.filter((f) => !early.includes(f) && !late.includes(f));
-  if (early.length) order.splice(order.findIndex(_isCardDirectorFragment), 0, ...early);
-  if (late.length) order.splice(order.findLastIndex(_isCardDirectorFragment) + 1, 0, ...late);
+  if (early.length) order.splice(order.findIndex(_isDirectorFragment), 0, ...early);
+  if (late.length) order.splice(order.findLastIndex(_isDirectorFragment) + 1, 0, ...late);
   return order.map(({ decision_placement: _legacy, ...rest }) => rest);
 }
 
@@ -1163,7 +1170,9 @@ export function initCardFragments(fragments) {
 }
 
 function _cardSkips() {
-  return _positionSkips(_cardFragPending.interactive, _cardEnabled);
+  const skips = _positionSkips(_cardFragPending.interactive, _cardEnabled);
+  for (const f of _cardFragPending.interactive) if (f.field_type === "agentic") skips.set(f.id, CARD_AGENTIC_SKIP);
+  return skips;
 }
 
 export function readCardFragments() {
@@ -1202,7 +1211,9 @@ export function renderCardFragmentsTab() {
       if (!item) return;
       if (e.target.closest("[data-action='toggle'], .frag-drag-handle")) return; // handled on change, or a reorder
       const { type, id } = item.dataset;
-      if (type === "mood") showCardMoodFragmentModal(id);
+      // The form has no agentic settings for a character, and saving it would turn the entry into another type.
+      if (_cardFragPending[type].find((f) => f.id === id)?.field_type === "agentic") toast(CARD_AGENTIC_SKIP);
+      else if (type === "mood") showCardMoodFragmentModal(id);
       else showCardInteractiveFragmentModal(id);
     });
     el.addEventListener("change", (e) => {
@@ -1272,9 +1283,9 @@ function _wireCardFragModal(type, isEdit, fragId) {
       for (const key of STATE_SETTING_KEYS) delete existing[key];
     }
     if (existing) Object.assign(existing, d);
-    else if (d.field_type === "decision" && _cardFragPending.interactive.some(_isCardDirectorFragment)) {
+    else if (d.field_type === "decision" && _cardFragPending.interactive.some(_isDirectorFragment)) {
       // As in the Library: a new decision asks the Judge ahead of the Director.
-      _cardFragPending.interactive.splice(_cardFragPending.interactive.findIndex(_isCardDirectorFragment), 0, d);
+      _cardFragPending.interactive.splice(_cardFragPending.interactive.findIndex(_isDirectorFragment), 0, d);
     } else _cardFragPending[type].push(d);
     closeSubModal();
     renderCardFragmentsTab();

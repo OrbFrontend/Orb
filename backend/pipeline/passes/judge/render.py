@@ -26,11 +26,16 @@ _STATE_MACRO_ORDER = (
 )
 STATE_MACROS = frozenset(_STATE_MACRO_ORDER)
 TEXT_MACROS = frozenset(_TEXT_MACRO_ORDER)
+# An agentic fragment's Situation: it runs before the plan exists, and may read what is new since its last run.
+_NEW_MESSAGES = "new_messages"
+AGENTIC_MACROS = (STATE_MACROS - {"scene_guidance"}) | {_NEW_MESSAGES}
+_KNOWN_MACROS = STATE_MACROS | AGENTIC_MACROS
 # Names, resolved before inline macros as the main prompt path does, so they can
 # sit inside a {{random}} option. Message bodies are inserted after, and never can.
 _IDENTITY_MACROS = TEXT_MACROS
 # What each macro produced by a later stage needs to have run first.
 LATER_STAGE_MACROS: Mapping[str, str] = {"draft": "the Writer"}
+AGENTIC_LATER_MACROS: Mapping[str, str] = {**LATER_STAGE_MACROS, "scene_guidance": "the Director"}
 # Inline macros resolve in every decision field; listed here as authors write them.
 _INLINE_MACROS = ("roll::1d20", "random::a::b", "pick::a::b", "time", "date", "trim", "// note")
 # State macros that take a "::" argument, as authors write them, shown after the bare name.
@@ -188,7 +193,7 @@ def _depth(name: str, argument: str | None) -> int | None:
 def _macro_uses(text: str) -> list[tuple[str, str | None]]:
     """Each macro in *text* with its "::" argument, in order, repeats included.
 
-    An argument on a name outside STATE_MACROS is inline grammar left raw (an
+    An argument on a name outside _KNOWN_MACROS is inline grammar left raw (an
     unrollable ``{{roll::0d6}}``), so only that name's bare form counts.
     """
     found: list[tuple[str, str | None]] = []
@@ -196,7 +201,7 @@ def _macro_uses(text: str) -> list[tuple[str, str | None]]:
     def collect(body: str) -> str:
         for match in _MACRO_RE.finditer(body):
             name, argument = match.group(1).lower(), match.group(2)
-            if argument is None or name in STATE_MACROS:
+            if argument is None or name in _KNOWN_MACROS:
                 found.append((name, argument))
         return body
 
@@ -221,7 +226,13 @@ def _nested_state_macros(text: str) -> list[str]:
     return found
 
 
-def macro_errors(text: str, *, allowed: frozenset[str] = STATE_MACROS, field: str = "Template") -> list[str]:
+def macro_errors(
+    text: str,
+    *,
+    allowed: frozenset[str] = STATE_MACROS,
+    field: str = "Template",
+    later: Mapping[str, str] = LATER_STAGE_MACROS,
+) -> list[str]:
     errors = [
         f"{field} cannot put {{{{{name}}}}} inside {{{{random}}}}, {{{{pick}}}} or {{{{roll}}}}"
         for name in _nested_state_macros(text)
@@ -237,8 +248,8 @@ def macro_errors(text: str, *, allowed: frozenset[str] = STATE_MACROS, field: st
     for name in macros_used(text):
         if name in allowed:
             continue
-        if name in LATER_STAGE_MACROS:
-            stage = LATER_STAGE_MACROS[name]
+        if name in later:
+            stage = later[name]
             errors.append(f"{field} cannot use {{{{{name}}}}} before {stage}: it does not exist yet at this stage")
         else:
             errors.append(f"{field} does not support {{{{{name}}}}} (available: {', '.join(sorted(allowed))})")
