@@ -7,12 +7,12 @@ import { esc, escAttr } from "./utils.js";
 const DEFAULT_SITUATION =
   "Recent messages:\n{{recent_history}}\n\nThe user's new message, not answered yet:\n{{last_message}}";
 const DEFAULTS = {
+  inject: "writer",
   tools: ["chats"],
   situation: DEFAULT_SITUATION,
   wait_seconds: 10,
   think: false,
 };
-const DEFAULT_INJECT = "writer";
 
 // Mirrors the backend's AGENTIC_TOOLS, as [name, label, what it does].
 const TOOLS = [
@@ -71,7 +71,7 @@ export function agenticSettingsHtml(d) {
   return `<div id="agentic-settings" style="${d.field_type === "agentic" ? "" : "display:none"}">
     ${problem ? `<div class="field-warning agentic-note">This fragment can't run. ${esc(problem)}</div>` : ""}
     <div class="field"><label for="agentic-inject" title="Which passes receive the fragment's answer">Inject</label>
-      <select id="agentic-inject" data-agentic>${_options(INJECTS, (d.field_type === "agentic" && d.state_inject) || DEFAULT_INJECT)}</select>
+      <select id="agentic-inject" data-agentic>${_options(INJECTS, s.inject)}</select>
       <div class="field-hint" id="agentic-inject-hint"></div></div>
     <div class="field">
       <label>Tools <span class="ifrag-label-hint">(at least one, read-only)</span></label>
@@ -161,15 +161,12 @@ export function openAgenticAdvanced() {
 }
 
 /** What the form sends. The server keeps every stored setting that is not named here. */
-export function readAgenticFields() {
-  const tools = _checkedTools();
+export function readAgenticSettings() {
   return {
-    state_inject: _el("inject").value,
-    agentic: {
-      tools,
-      situation: _el("situation").value.trim() || DEFAULT_SITUATION,
-      wait_seconds: Number(_el("wait").value || DEFAULTS.wait_seconds),
-      think: _el("think").checked,
-    },
+    inject: _el("inject").value,
+    tools: _checkedTools(),
+    situation: _el("situation").value.trim() || DEFAULT_SITUATION,
+    wait_seconds: Number(_el("wait").value || DEFAULTS.wait_seconds),
+    think: _el("think").checked,
   };
 }

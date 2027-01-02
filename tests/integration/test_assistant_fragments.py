@@ -14,6 +14,7 @@ from backend.features.assistant.prompt import system_prompt
 from backend.features.assistant.tools import CATEGORIES, withheld_labels
 from backend.features.assistant.tools.skills import SKILLS
 from backend.pipeline.passes.judge.render import STATE_MACROS
+from tests.integration.test_agentic_fragments import MEMORY
 from tests.integration.test_assistant import _apply, _propose, _tools, _use
 
 REVISE = "/api/assistant/revise"
@@ -183,6 +184,17 @@ async def test_a_decision_is_created_whole_and_one_outcome_is_edited_under_its_c
     assert revised["verdict"] == "refused"
     with pytest.raises(ToolFailure, match="Name one outcome"):
         await _propose(tools, "edit_interactive_fragment", **{**edit, "outcome": "maybe"})
+
+
+async def test_an_agentic_fragments_condition_is_checked_as_before_the_reply_and_its_situation_is_left_to_the_form(client):
+    await client.post_checked("/api/interactive-fragments", json=MEMORY)
+    tools = await _tools(mode="library")
+    edit = {"fragment_id": "memory", "find": ""}
+    with pytest.raises(ToolFailure, match='not written yet.*read_skill "conditions"'):
+        await _write(tools, "edit_interactive_fragment", **edit, field="condition", text="ai(0).words > 5")
+    await _propose(tools, "edit_interactive_fragment", **edit, field="condition", text="user(0).words > 5")
+    with pytest.raises(ToolFailure, match="only in its form, under Advanced"):
+        await _write(tools, "edit_interactive_fragment", **edit, field="situation", text="{{last_message}}")
 
 
 async def test_skills_name_their_whole_language_and_are_offered_while_any_of_their_groups_is_on(client):

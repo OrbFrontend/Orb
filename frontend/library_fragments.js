@@ -7,7 +7,7 @@ import {
   agenticAdvancedHtml,
   agenticSettingsHtml,
   openAgenticAdvanced,
-  readAgenticFields,
+  readAgenticSettings,
   syncAgenticControls,
 } from "./library_agentic.js";
 import {
@@ -1026,7 +1026,7 @@ function _readInteractiveFragForm() {
     base.state_inject = _stateSelectValue("inject");
     base.state_max_entries = base.state_mode === "entries" ? _stateMaxEntries() : 0;
   }
-  if (fieldType === "agentic") Object.assign(base, readAgenticFields());
+  if (fieldType === "agentic") base.agentic = readAgenticSettings();
   // The backend clears decision and agentic fields when a write names another type.
   return fieldType === "decision" ? { ...base, ...readDecisionFields() } : base;
 }

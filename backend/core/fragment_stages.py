@@ -18,7 +18,7 @@ EDITOR_FIELD_TYPES = frozenset(("feedback", *REPLY_EDIT_FIELD_TYPES))
 # The fragments that may carry a condition, which decides whether they run.
 CONDITION_FIELD_TYPES = EDITOR_FIELD_TYPES | {AGENTIC_FIELD_TYPE}
 # Listed in the Director's stage for their order, but never fields it fills.
-_BESIDE_DIRECTOR = frozenset((DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE))
+BESIDE_DIRECTOR_FIELD_TYPES = frozenset((DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE))
 # A strict reply-edit fragment's most edits after its first; uncapped, a model that cannot meet its gate would edit until Stop.
 STRICT_MAX_RETRIES = 3
 
@@ -32,4 +32,4 @@ def fragment_stage(field_type: str) -> FragmentStage:
 def is_director_fragment(field_type: str) -> bool:
     """Whether a fragment of *field_type* is one the Director fills, as opposed to a decision or an agentic fragment sharing its
     stage."""
-    return field_type not in _BESIDE_DIRECTOR and fragment_stage(field_type) == "director"
+    return field_type not in BESIDE_DIRECTOR_FIELD_TYPES and fragment_stage(field_type) == "director"

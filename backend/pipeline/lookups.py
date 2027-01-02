@@ -60,8 +60,7 @@ class _Lookup:
     request: LookupRequest
     run_id: str = field(default_factory=lambda: uuid.uuid4().hex)
     record: RunRecord = field(default_factory=RunRecord)
-    reused: bool = False
-    # An earlier run's own trace, where it stands for this one.
+    # An earlier run's own trace, where that run stands for this one.
     earlier_trace: dict[str, Any] | None = None
     token: AbortToken | None = None
     task: asyncio.Task[None] | None = None
@@ -74,6 +73,10 @@ class _Lookup:
     error: Exception | None = None
 
     @property
+    def reused(self) -> bool:
+        return self.earlier_trace is not None
+
+    @property
     def status(self) -> str:
         return self.record.status if self.record.status in AGENTIC_FINISHED else self.cut or self.record.status
 
@@ -84,13 +87,10 @@ class _Lookup:
             return self.earlier_trace
         record = self.record
         return {
-            "label": self.fragment.label,
-            "tools": list(self.fragment.tools),
             "reason": record.reason,
-            "steps": [{key: value for key, value in step.items() if key != "call_id"} for step in record.steps],
+            "steps": record.steps,
             "model_calls": record.model_calls,
             "prompt_tokens": record.prompt_tokens,
-            "cached_tokens": record.cached_tokens,
             "completion_tokens": record.completion_tokens,
             "elapsed_ms": record.elapsed_ms,
         }
@@ -350,7 +350,7 @@ def _reused(fragment: AgenticFragment, request: LookupRequest, run: AgenticRunRo
         sources=run["sources"],
         elapsed_ms=int(trace.get("elapsed_ms") or 0),
     )
-    return _Lookup(fragment, request, run_id=run["id"], record=record, text=_text(record), reused=True, earlier_trace=trace)
+    return _Lookup(fragment, request, run_id=run["id"], record=record, text=_text(record), earlier_trace=trace)
 
 
 def _text(record: RunRecord) -> str:

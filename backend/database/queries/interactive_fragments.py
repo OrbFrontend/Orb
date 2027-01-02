@@ -9,9 +9,8 @@ from typing import Any, cast
 import aiosqlite
 
 from ...core import (
-    AGENTIC_FIELD_TYPE,
+    BESIDE_DIRECTOR_FIELD_TYPES,
     DECISION_COLUMNS,
-    DECISION_FIELD_TYPE,
     STATE_COLUMNS,
     fragment_stage,
     is_director_fragment,
@@ -22,8 +21,6 @@ from .active_profile import get_active_profile_id
 
 # Decoded at the read boundary; malformed values remain invalid definitions instead of failing the fragment list.
 _JSON_COLUMNS = ("decision_criteria", "decision_outputs", "agentic")
-# The types a new fragment of goes ahead of the Director's first field, since it runs before the Director.
-_AHEAD_OF_DIRECTOR = (DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE)
 
 # Authoring columns a create or update may write, besides the decision ones.
 _BASE_WRITE_COLUMNS = (
@@ -126,7 +123,7 @@ async def create_interactive_fragment(data: dict, profile_id: str | None = None)
             f"VALUES ({', '.join(_LAST_SLOT if column == 'sort_order' else '?' for column in columns)})",
             values,
         )
-        if payload.get("sort_order") is None and payload.get("field_type") in _AHEAD_OF_DIRECTOR:
+        if payload.get("sort_order") is None and payload.get("field_type") in BESIDE_DIRECTOR_FIELD_TYPES:
             await _put_ahead_of_director(db, profile_id, str(payload["id"]))
     return await get_interactive_fragment(payload["id"], profile_id)
 

@@ -22,15 +22,15 @@ AGENTIC_TOOLS: Mapping[str, tuple[str, ...]] = {
 }
 # The most tool calls of one run.
 AGENTIC_TOOL_LIMIT = 6
-# Which passes receive the Answer, kept in ``state_inject``. An Answer nobody reads is a wasted run, so there is no "off".
+# Which passes receive the Answer. One nobody reads is a wasted run, so there is no "off".
 AGENTIC_INJECTS = ("director", "writer", "both")
-DEFAULT_AGENTIC_INJECT = "writer"
 WAIT_SECONDS_RANGE = (2, 60)
 
 # No clock here: a Situation that changes by the minute would never match the run a regenerate could reuse.
 DEFAULT_SITUATION = "Recent messages:\n{{recent_history}}\n\nThe user's new message, not answered yet:\n{{last_message}}"
 # What the ``agentic`` column holds, each setting at its default.
 AGENTIC_DEFAULTS: Mapping[str, Any] = {
+    "inject": "writer",
     "tools": ["chats"],
     "situation": DEFAULT_SITUATION,
     "wait_seconds": 10,
@@ -52,7 +52,7 @@ class AgenticFragment:
     situation: str
     wait_seconds: int
     think: bool
-    inject: str = DEFAULT_AGENTIC_INJECT
+    inject: str
     condition: str = ""
     cooldown_turns: int = 0
 
@@ -87,8 +87,7 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
     instructions = row.get("description")
     if not isinstance(instructions, str) or not instructions.strip():
         errors.append("Instructions are required")
-    inject = row.get("state_inject") or DEFAULT_AGENTIC_INJECT
-    if inject not in AGENTIC_INJECTS:
+    if settings["inject"] not in AGENTIC_INJECTS:
         errors.append("Set Inject to Director, Writer, or Both")
     if errors:
         return None, errors
@@ -100,7 +99,6 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
         heading=str(row.get("injection_label") or "").strip() or label,
         instructions=str(instructions),
         tools=tuple(name for name in AGENTIC_TOOLS if name in tools),
-        inject=inject,
         condition=str(row.get("gate_script") or ""),
         cooldown_turns=int(row.get("cooldown_turns") or 0),
         **{key: settings[key] for key in AGENTIC_DEFAULTS if key != "tools"},

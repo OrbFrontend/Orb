@@ -96,7 +96,7 @@ class AgenticRunRow(TypedDict):
     status: str
     answer: str | None
     sources: list[dict[str, Any]]
-    # The fragment's label, each tool run, the calls, tokens and time, and how many chats were in reach. Blanked with old logs.
+    # Each tool run, the calls, tokens and time, and why a run without an Answer ended. Blanked with old logs.
     trace: dict[str, Any]
     created_at: str
     finished_at: str | None
@@ -583,7 +583,6 @@ class InteractiveFragmentRow(TypedDict):
     sort_order: int
     cooldown_turns: int
     # State-only settings, NULL for other fragment types; parsed with defaults by ``core.fragment_state.state_fragment_of``.
-    # An agentic fragment keeps who reads its Answer in state_inject.
     state_mode: str | None
     state_update: str | None
     state_inject: str | None

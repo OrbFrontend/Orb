@@ -12,7 +12,6 @@ from ...core import (
     CONDITION_FIELD_TYPES,
     DECISION_COLUMNS,
     DECISION_FIELD_TYPE,
-    DEFAULT_AGENTIC_INJECT,
     DEFAULT_DECISION_INJECT,
     DEFAULT_STATE_INJECT,
     DEFAULT_STATE_MAX_ENTRIES,
@@ -62,18 +61,17 @@ def _checked_decision_write(payload: dict, existing: Mapping[str, Any] | None) -
 
 
 def _checked_state_write(payload: dict, existing: Mapping[str, Any] | None) -> dict:
-    """Keep state settings on state fragments only, filling defaults for a new one; an agentic fragment has state_inject too.
+    """Keep state settings on state fragments only, filling defaults for a new one.
 
     A type change away from state clears them. Changing a state fragment's mode
     rewrites nothing: its saved entries keep their ids and fold the same way.
     """
     field_type = payload.get("field_type", (existing or {}).get("field_type"))
     if field_type != STATE_FIELD_TYPE:
-        foreign = [c for c in STATE_COLUMNS if c != "state_inject" or field_type != AGENTIC_FIELD_TYPE]
         if "field_type" in payload:
-            payload.update({column: None for column in foreign})
+            payload.update({column: None for column in STATE_COLUMNS})
         else:
-            for column in foreign:
+            for column in STATE_COLUMNS:
                 payload.pop(column, None)
         return payload
     for column, default in _STATE_DEFAULTS.items():
@@ -101,10 +99,6 @@ def _checked_agentic_write(payload: dict, existing: Mapping[str, Any] | None) ->
     settings = {**AGENTIC_DEFAULTS, **(stored.get("agentic") or {}), **given}
     if settings != stored.get("agentic"):
         payload["agentic"] = settings
-    if payload.get("state_inject") is None:
-        payload.pop("state_inject", None)
-        if not stored.get("state_inject"):
-            payload["state_inject"] = DEFAULT_AGENTIC_INJECT
     if problems := agentic_problems({**(existing or {}), **payload}):
         raise DecisionProblems(problems)
     return payload

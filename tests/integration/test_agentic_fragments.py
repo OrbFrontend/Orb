@@ -121,7 +121,7 @@ async def test_a_cards_agentic_fragment_is_skipped_and_kept_in_the_card(client):
         ({"description": " "}, "Instructions are required"),
         ({"agentic": {"tools": ["edit_message"]}}, "Unsupported tool groups (edit_message)"),
         ({"agentic": {"tools": []}}, "Select at least one tool"),
-        ({"state_inject": "off"}, "Set Inject"),
+        ({"agentic": {"inject": "off"}}, "Set Inject"),
     ],
 )
 async def test_a_definition_that_could_not_run_before_the_director_is_refused(client, change, problem):
@@ -133,10 +133,10 @@ async def test_a_definition_that_could_not_run_before_the_director_is_refused(cl
         "agentic": {"situation": "{{recent_history::4}} {{last_message}}"},
     }
     saved = await client.post_json(URL, json={**MEMORY, **fine})
-    assert (saved["state_inject"], saved["state_mode"]) == ("writer", None)
+    assert (saved["agentic"]["inject"], saved["state_inject"]) == ("writer", None)
     assert saved["agentic"]["wait_seconds"] == 10 and saved["gate_script"] == fine["gate_script"]
     plain = await client.put_json(f"{URL}/memory", json={"field_type": "string"})
-    assert (plain["agentic"], plain["state_inject"], plain["gate_script"]) == (None, None, "")
+    assert (plain["agentic"], plain["gate_script"]) == (None, "")
 
 
 async def test_what_this_version_cannot_run_keeps_its_settings_and_can_be_switched_off(client, db_path):

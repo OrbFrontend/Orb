@@ -8,16 +8,18 @@ from typing import Any
 
 MAX_SOURCES = 12
 _ADDRESS = re.compile(r"https?://[^\s<>\"'`]+")
+# What may follow an address in a sentence, or end the address itself, as in ``/Mercury_(planet)``.
+_TRAILING = ".,;:!?)]}*_"
 
 
 def addresses(text: str) -> frozenset[str]:
-    """The web addresses written out in *text*."""
-    return frozenset(found.rstrip(".,;:!?)]}*_") for found in _ADDRESS.findall(text))
+    """The web addresses written out in *text*, each with the punctuation that follows it."""
+    return frozenset(_ADDRESS.findall(text))
 
 
 class Sources:
     """The messages and pages a run's tools returned, by message id or page address, and which of them it read whole or in part
-    beyond a search result. *allowed* are the addresses the user wrote, which may be read without a search."""
+    beyond a search result. *allowed* are the ``addresses`` the user wrote, which may be read without a search."""
 
     def __init__(self, allowed: frozenset[str] = frozenset()) -> None:
         self._allowed = allowed
@@ -32,7 +34,9 @@ class Sources:
             self._opened[str(key)] = None
 
     def may_open(self, url: str) -> bool:
-        return url in self._known or url in self._allowed
+        return url in self._known or any(
+            written.startswith(url) and not written[len(url) :].strip(_TRAILING) for written in self._allowed
+        )
 
     def get(self, key: int | str) -> dict[str, Any] | None:
         return self._known.get(str(key))

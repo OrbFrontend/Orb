@@ -229,7 +229,7 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     injection_label TEXT NOT NULL,
     sort_order INTEGER NOT NULL DEFAULT 0,
     cooldown_turns INTEGER NOT NULL DEFAULT 0,
-    -- State-only settings; NULL for other fragment types, but an agentic fragment keeps who reads its Answer in state_inject.
+    -- State-only settings; NULL for other fragment types.
     state_mode TEXT DEFAULT NULL CHECK (state_mode IS NULL OR state_mode IN ('value', 'entries')),
     state_update TEXT DEFAULT NULL CHECK (state_update IS NULL OR state_update IN ('after_reply', 'before_writer', 'manual')),
     state_inject TEXT DEFAULT NULL CHECK (state_inject IS NULL OR state_inject IN ('off', 'director', 'writer', 'both')),
@@ -256,7 +256,7 @@ CREATE TABLE IF NOT EXISTS interactive_fragments (
     gate_script_strict INTEGER NOT NULL DEFAULT 0,
     -- Recast and rewrite only: 1 asks the Judge gate again after each edit and edits again while it still answers yes.
     gate_question_strict INTEGER NOT NULL DEFAULT 0,
-    -- Agentic only: its trigger, toolset, output and limits as JSON (core/agentic.py); NULL for other fragment types.
+    -- Agentic only: its tools, Situation, wait, thinking and who reads its Answer, as JSON (core/agentic.py); NULL for other types.
     agentic TEXT DEFAULT NULL,
     PRIMARY KEY (profile_id, id)
 );

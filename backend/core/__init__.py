@@ -9,7 +9,6 @@ from .agentic import (
     AGENTIC_TOOL_LIMIT,
     AGENTIC_TOOLS,
     ANSWER_NOT_KEPT,
-    DEFAULT_AGENTIC_INJECT,
     AgenticFragment,
     agentic_definition_errors,
     answer_mark,
@@ -45,6 +44,7 @@ from .decisions import (
 )
 from .domain_types import CastMember, GroupContextMode, TurnCast
 from .fragment_stages import (
+    BESIDE_DIRECTOR_FIELD_TYPES,
     CONDITION_FIELD_TYPES,
     EDITOR_FIELD_TYPES,
     FRAGMENT_STAGES,

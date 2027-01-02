@@ -43,7 +43,6 @@ FRAGMENTS = [
         "field_type": "agentic",
         "injection_label": "From earlier chats",
         "sort_order": -90,
-        "state_inject": "writer",
         "agentic": {**AGENTIC_DEFAULTS, "tools": ["chats"]},
     },
     {
@@ -61,7 +60,6 @@ FRAGMENTS = [
         "field_type": "agentic",
         "injection_label": "Looked up on the web",
         "sort_order": -80,
-        "state_inject": "writer",
         "agentic": {**AGENTIC_DEFAULTS, "tools": ["web"]},
     },
     {

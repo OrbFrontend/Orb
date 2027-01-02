@@ -65,13 +65,12 @@ class RunRecord:
     status: RunStatus = "failed"
     text: str = ""
     sources: list[dict[str, Any]] = field(default_factory=list)
-    # Each tool run: its tool, arguments, outcome in a line, and milliseconds. The search made before the model is one.
+    # Each tool run: its tool, outcome in a line, and milliseconds. The search made before the model is one.
     steps: list[dict[str, Any]] = field(default_factory=list)
     # Why a run that handed nothing over ended, when there is more to say than its status.
     reason: str = ""
     model_calls: int = 0
     prompt_tokens: int = 0
-    cached_tokens: int = 0
     completion_tokens: int = 0
     elapsed_ms: int = 0
 
@@ -79,7 +78,6 @@ class RunRecord:
         stats = extract_cache_stats(dict(usage) if usage else None)
         self.model_calls += 1
         self.prompt_tokens += stats["prompt_tokens"]
-        self.cached_tokens += stats["cached_tokens"]
         self.completion_tokens += int((usage or {}).get("completion_tokens") or (usage or {}).get("output_tokens") or 0)
 
 
@@ -116,7 +114,7 @@ async def _search_first(scope: ChatScope, message: str, known: str, sources: Sou
     except ToolFailure as exc:
         rows, ok, summary = [], False, str(exc)
     spent = round((time.perf_counter() - started) * 1000)
-    record.steps.append({"tool": SEARCH_TOOL, "arguments": {}, "ok": ok, "summary": summary, "ms": spent})
+    record.steps.append({"tool": SEARCH_TOOL, "ok": ok, "summary": summary, "ms": spent})
     if not ok:
         return ""
     return _FOUND_FIRST.format(rows=json.dumps(rows, ensure_ascii=False)) if rows else _NONE_FIRST
@@ -157,7 +155,7 @@ async def run_unattended(
     if "chats" in fragment.tools and message.strip():
         parts.append(await _search_first(scope, message, situation, sources, record))
     own = build_own_tools(fragment, settings, view, current_host(), scope=scope, known=situation, sources=sources)
-    running: dict[str, float] = {}
+    running: dict[str, tuple[float, dict[str, Any]]] = {}
     style = RunStyle(
         label=f"agentic:{fragment.id}",
         rules=_RULES.format(limit=AGENTIC_TOOL_LIMIT, reader=READERS[fragment.inject]),
@@ -177,11 +175,12 @@ async def run_unattended(
             used=record.count,
         ):
             if event["type"] == "tool_start":
-                running[event["call_id"]] = time.perf_counter()
-                record.steps.append({"call_id": event["call_id"], "tool": event["tool"], "arguments": event["arguments"]})
+                step: dict[str, Any] = {"tool": event["tool"]}
+                running[event["call_id"]] = time.perf_counter(), step
+                record.steps.append(step)
             elif event["type"] == "tool_result":
-                step = next(step for step in reversed(record.steps) if step.get("call_id") == event["call_id"])
-                spent = round((time.perf_counter() - running[event["call_id"]]) * 1000)
+                began, step = running[event["call_id"]]
+                spent = round((time.perf_counter() - began) * 1000)
                 step.update(ok=event["ok"], summary=event["summary"], ms=spent)
             elif event["type"] == "done" and event["reason"] != "finish":
                 record.status = "stopped" if event["reason"] == "stopped" else "limit"

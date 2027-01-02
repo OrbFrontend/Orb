@@ -483,8 +483,8 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
     @tools.add(
         "confirm",
         _InteractiveFragmentEdit,
-        "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite or "
-        f"feedback fragment's condition (its language: {skill_pointer('conditions')}); a recast or rewrite fragment's "
+        "Propose an edit to an interactive fragment's text: label, description, injection_label; a recast, rewrite, "
+        f"feedback or agentic fragment's condition (its language: {skill_pointer('conditions')}); a recast or rewrite fragment's "
         f"gate_question; a decision's question, situation (its macros: {skill_pointer('decisions')}), or one outcome's meaning "
         "(what it means, for the Judge) or guidance (what the story does on it).",
     )

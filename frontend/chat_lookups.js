@@ -22,8 +22,6 @@ const SKIP_REASONS = {
   condition: "Condition gate not met",
   no_message: "No message to process",
   no_search_server: "This fragment needs web search. Set the SearXNG URL under Assistant → Options.",
-  // Only in the logs of replies written before the tools could be picked.
-  nothing_to_look_up: "The full chat was already in context",
   failed: "Orb couldn't start the fragment",
 };
 

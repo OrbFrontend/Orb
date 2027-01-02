@@ -182,7 +182,7 @@ def card_embedded_fragments(card: Mapping[str, Any] | None) -> tuple[list[MoodFr
         entry = upgrade_legacy_fragment(raw_entry)
         raw_type = _text(entry, "field_type", "string")
         if raw_type == AGENTIC_FIELD_TYPE:
-            # Not run from a card, where nobody has allowed it; the card keeps the entry, and the fragment list says so.
+            # Not run from a card, which can be somebody else's; the card keeps the entry, and the fragment list says so.
             continue
         is_state = raw_type == STATE_FIELD_TYPE
         condition = entry.get("gate_script", "") if raw_type in EDITOR_FIELD_TYPES else ""

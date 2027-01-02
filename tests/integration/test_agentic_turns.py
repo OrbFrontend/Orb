@@ -320,7 +320,7 @@ async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client)
 async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers_its_answers(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
     llm_mock.slots = 1
-    await _added(client, state_inject="both", agentic={**MEMORY["agentic"], "situation": "{{recent_history}}"})
+    await _added(client, agentic={**MEMORY["agentic"], "inject": "both", "situation": "{{recent_history}}"})
     conv, members = await _group(client, "Aria", "Kael")
     await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
     cid = conv["id"]

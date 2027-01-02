@@ -14,7 +14,7 @@ from backend.features.assistant.prompt import system_prompt
 from backend.features.assistant.tools import web
 from backend.features.assistant.tools.host import current_host
 from backend.features.assistant.tools.scoped import build_chat_tools, build_finish_tool, build_own_tools
-from backend.features.assistant.tools.sources import Sources
+from backend.features.assistant.tools.sources import Sources, addresses
 from backend.features.assistant.tools.targets import ChatScope
 from backend.inference import AbortToken, LLMClient
 from tests.integration.test_assistant import _tools
@@ -176,8 +176,8 @@ async def test_a_web_run_reads_only_pages_its_own_search_returned(client, monkey
     await client.put_checked("/api/settings", json={"searxng_url": "http://searx.local"})
     settings = await dbmod.get_settings()
     reports = []
-    written = "https://wiki.example/rules"
-    fragment, sources = _fragment(tools=["web"]), Sources(frozenset([written]))
+    written = "https://wiki.example/Rules_(keep)"
+    fragment, sources = _fragment(tools=["web"]), Sources(addresses(f"Follow [the rules]({written})."))
     tools = [
         build_finish_tool(fragment, sources, lambda text, found: reports.append((text, found))),
         *build_own_tools(
@@ -185,7 +185,12 @@ async def test_a_web_run_reads_only_pages_its_own_search_returned(client, monkey
         ),
     ]
     assert [tool.name for tool in tools] == ["finish", "search_web", "read_web_page"]
-    for url in ("https://elsewhere.example/?q=secret", "https://wiki.example/keep"):
+    for url in (
+        "https://elsewhere.example/?q=secret",
+        "https://wiki.example/keep",
+        "https://wiki.example/Rules",
+        f"{written}?q=secret",
+    ):
         with pytest.raises(ToolFailure, match="No search in this request"):
             await _call(tools, "read_web_page", url=url)
     await _call(tools, "search_web", query="keep")

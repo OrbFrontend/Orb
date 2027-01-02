@@ -6,19 +6,9 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
-from ....core import (
-    AGENTIC_FIELD_TYPE,
-    DECISION_FIELD_TYPE,
-    REPLY_EDIT_FIELD_TYPES,
-    STATE_FIELD_TYPE,
-    StateFragment,
-    state_fragments_of,
-)
+from ....core import StateFragment, is_director_fragment, state_fragments_of
 from ....core.settings import Settings
 from ...predicates import agent_enabled
-
-# Fragment types that are not the Director's per-turn scene values.
-NON_SCENE_FIELD_TYPES = ("feedback", STATE_FIELD_TYPE, *sorted(REPLY_EDIT_FIELD_TYPES), DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE)
 
 
 @dataclass(frozen=True, slots=True)
@@ -65,7 +55,7 @@ class StateContract:
     def direct_scene_rows(self, fragments: Sequence[Mapping[str, Any]]) -> list[Mapping[str, Any]]:
         """Keep scene rows and before-Writer value fragments in their original order."""
         riding = {fragment.id for fragment in self.director_values()}
-        return [df for df in fragments if df.get("field_type") not in NON_SCENE_FIELD_TYPES or df.get("id") in riding]
+        return [df for df in fragments if is_director_fragment(str(df.get("field_type") or "")) or df.get("id") in riding]
 
     def to_director(self) -> tuple[StateFragment, ...]:
         return tuple(fragment for fragment in self.fragments if fragment.injects_director)

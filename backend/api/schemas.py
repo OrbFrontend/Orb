@@ -317,7 +317,7 @@ class _DecisionFields(BaseModel):
     decision_confidence_floor: float | None = Field(None, ge=0.0, le=1.0)
 
 
-# State-fragment settings; NULL for other fragment types, but an agentic one keeps who reads its Answer in state_inject.
+# State-fragment settings; NULL for other fragment types.
 class _StateFields(BaseModel):
     state_mode: Literal["value", "entries"] | None = None
     state_update: Literal["after_reply", "before_writer", "manual"] | None = None
@@ -327,7 +327,8 @@ class _StateFields(BaseModel):
 
 # An agentic fragment's settings. Each may be left out: a new fragment takes its default, an update keeps what is stored.
 class AgenticSettings(BaseModel):
-    # Groups of tools, checked against those there are with the rest of the definition.
+    # Checked against the values there are with the rest of the definition, as the groups of tools are.
+    inject: str | None = Field(None, max_length=64)
     tools: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(None, max_length=64)
     situation: str | None = None
     wait_seconds: int | None = Field(None, ge=WAIT_SECONDS_RANGE[0], le=WAIT_SECONDS_RANGE[1])

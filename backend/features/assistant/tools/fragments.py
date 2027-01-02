@@ -12,6 +12,7 @@ from pydantic import Field, StringConstraints, field_validator
 from ....analysis import validate_condition
 from ....core import (
     AGENTIC_FIELD_TYPE,
+    BESIDE_DIRECTOR_FIELD_TYPES,
     CONDITION_FIELD_TYPES,
     DECISION_FIELD_TYPE,
     DECISION_RESOLUTIONS_BY_TYPE,
@@ -139,7 +140,7 @@ def required_applies(field_type: str, state_mode: str | None, state_update: str 
     """Whether Required means anything: a field the Director fills, or a single state value it sets before the Writer."""
     if field_type == STATE_FIELD_TYPE:
         return (state_mode or DEFAULT_STATE_MODE) == "value" and state_update == "before_writer"
-    return field_type not in (*REPLY_EDIT_FIELD_TYPES, DECISION_FIELD_TYPE, AGENTIC_FIELD_TYPE)
+    return field_type not in REPLY_EDIT_FIELD_TYPES | BESIDE_DIRECTOR_FIELD_TYPES
 
 
 def fragment_text(row: Mapping[str, Any], field: str, outcome: str = "") -> str | None:
@@ -169,8 +170,8 @@ def fragment_text_problem(
     if field in REQUIRED_TEXT and not text.strip():
         return f"A fragment's {field} cannot be left empty."
     field_type = row.get("field_type")
-    if field == "condition" and field_type != AGENTIC_FIELD_TYPE:
-        problem = validate_condition(text)
+    if field == "condition":
+        problem = validate_condition(text, before_reply=field_type == AGENTIC_FIELD_TYPE)
         if not problem:
             return ""
         return f"That condition would not run: {problem}" + (f" {_CONDITION_SKILL}" if to_model else "")
@@ -193,6 +194,10 @@ def check_field_applies(row: Mapping[str, Any], field: str, outcome: str) -> Non
     if field_type not in _FIELD_TYPES_OF.get(field, frozenset(FIELD_TYPE_NAMES)):
         if field == "description":
             raise ToolFailure("A decision fragment's description is unused; the Judge reads its question.")
+        if field == "situation" and field_type == AGENTIC_FIELD_TYPE:
+            raise ToolFailure(
+                "An agentic fragment's situation is changed only in its form, under Advanced. read_fragment without a field shows it."
+            )
         raise ToolFailure(f"{field} belongs to another type of fragment; this one is {FIELD_TYPE_NAMES.get(field_type)}.")
     if field in OUTCOME_PARTS:
         keys = outcome_keys_of(row)
@@ -272,7 +277,7 @@ def interactive_projection(
     if field_type == AGENTIC_FIELD_TYPE:
         settings = dict(row["agentic"] or {})
         situation = settings.pop("situation", None)
-        data["agentic"] = {**settings, "inject": row["state_inject"]}
+        data["agentic"] = settings
         if not listing:
             data["agentic"]["situation"] = clip(situation, cap)
     if field_type in CONDITION_FIELD_TYPES:
