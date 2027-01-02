@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import Field
 
+from ....core import text_hash
 from ....core.settings import Settings
 from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet, encode_result
 from .reads import MAX_MESSAGES, text_page
@@ -35,7 +36,8 @@ class _ReadArgs(ToolArguments):
 def _source(row: Mapping[str, Any], number: int, chat: FoundIn, home: str) -> dict[str, Any]:
     cid = row["conversation_id"]
     where = {} if cid == home else {"chat": chat.title, "with": chat.character, "date": row["created_at"][:10]}
-    return {"kind": "message", "conversation_id": cid, "message_id": row["id"], "number": number, **where}
+    named = {"kind": "message", "conversation_id": cid, "message_id": row["id"], "number": number, **where}
+    return {**named, "text_hash": text_hash(row["content"])}
 
 
 async def search_scope(scope: ChatScope, query: str, known: str, sources: Sources) -> list[dict[str, Any]]:

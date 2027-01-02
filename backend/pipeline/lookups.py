@@ -26,7 +26,7 @@ from ..core import (
     is_granted,
     parse_agentic_fragment,
 )
-from ..database.models import AgenticRunRow
+from ..database.models import AgenticRunRow, GenerationTimingRow
 from ..features.assistant import RunRecord, chat_scope, run_unattended
 from ..inference import AbortToken, agent_lane_from_settings, client_from_settings
 from .agentic import LookupRequest, agentic_problems, build_request, shows_everything
@@ -66,6 +66,8 @@ class _Lookup:
     reused: bool = False
     token: AbortToken | None = None
     task: asyncio.Task[None] | None = None
+    # Whether it got one of the turn's lanes.
+    began: bool = False
     # Why the turn ended it, when it did.
     cut: Literal["", "late", "skipped", "stopped"] = ""
     error: Exception | None = None
@@ -93,8 +95,11 @@ class TurnLookups:
     _lookups: list[_Lookup] = field(default_factory=list)
     _skipped: list[dict[str, Any]] = field(default_factory=list)
     _announced: set[str] = field(default_factory=set)
-    # Whether the Director has to wait for all of them: taking turns with it on one slot would evict both caches on every call.
+    # Whether the Judge and the Director have to wait for all of them: taking turns on one slot would evict the chat's cache on
+    # every call.
     _first: bool = False
+    # The time the turn waited before it had a state to keep it on.
+    _waited: list[GenerationTimingRow] = field(default_factory=list)
 
     async def start(
         self, ctx: PipelineContext, history: Sequence[Mapping[str, Any]], message: str, anchor_id: int | None
@@ -139,25 +144,35 @@ class TurnLookups:
             lookup.token = ctx.client.abort_token.child()
             lookup.task = asyncio.create_task(_run(ctx, lookup, lookup.token, lanes, message, anchor_id))
 
+    async def before_judge(self, token: AbortToken) -> AsyncIterator[CoreTurnEvent]:
+        """Wait for all of them where the server has one slot, which the Judge may use as well."""
+        if self._first:
+            async for event in self._settle(self._lookups, self._waited, token):
+                yield event
+
     async def before_director(self, state: TurnState, token: AbortToken) -> AsyncIterator[CoreTurnEvent]:
         """Wait for what the Director is to read."""
-        due = [lookup for lookup in self._lookups if self._first or lookup.fragment.inject != "writer"]
+        state.latency_breakdown.extend(self._waited)
+        due = [lookup for lookup in self._lookups if lookup.fragment.inject != "writer"]
         if due:
-            async for event in self._settle(due, state, token):
+            async for event in self._settle(due, state.latency_breakdown, token):
                 yield event
 
     async def before_writer(self, state: TurnState, token: AbortToken) -> AsyncIterator[CoreTurnEvent]:
         """Wait for the rest, start the cooldowns of those that finished, and put the turn's report on *state*."""
         if not self._lookups and not self._skipped:
             return
-        async for event in self._settle(self._lookups, state, token):
+        async for event in self._settle(self._lookups, state.latency_breakdown, token):
             yield event
+        state.agentic_report = {**self._report(self._lookups)}
         finished = {
             lookup.fragment.id: lookup.fragment.cooldown_turns for lookup in self._lookups if lookup.status in AGENTIC_FINISHED
         }
         state.fragment_cooldowns = cooldown.fire(state.fragment_cooldowns, set(finished), finished)
 
-    async def _settle(self, lookups: Sequence[_Lookup], state: TurnState, token: AbortToken) -> AsyncIterator[CoreTurnEvent]:
+    async def _settle(
+        self, lookups: Sequence[_Lookup], timings: list[GenerationTimingRow], token: AbortToken
+    ) -> AsyncIterator[CoreTurnEvent]:
         pending = [lookup for lookup in lookups if lookup.task is not None and not lookup.task.done()]
         if pending:
             labels = [lookup.fragment.label for lookup in pending]
@@ -165,14 +180,13 @@ class TurnLookups:
             # Only this wait counts in the turn's time; a run's own time is in its record.
             with token.skippable("agentic", name) as scope:
                 yield {"event": "step_start", "data": step_data("agentic", labels)}
-                with measure_step(state.latency_breakdown, "agentic", f"Waiting for {name}", interrupted=scope.interruption):
+                with measure_step(timings, "agentic", f"Waiting for {name}", interrupted=scope.interruption):
                     await _until_done(pending, token)
         for lookup in lookups:
             if lookup.run_id not in self._announced:
                 self._announced.add(lookup.run_id)
                 if warning := _warning(lookup):
                     yield warning
-        state.agentic_report = {**self._report(lookups)}
         yield {"event": "agentic", "data": self._report(lookups)}
 
     def _report(self, lookups: Sequence[_Lookup]) -> AgenticData:
@@ -288,7 +302,7 @@ async def _prepare(
         persona = ctx.active_persona
         reach = {"cards": sorted(set(_card_ids(ctx))), "persona": persona["id"] if persona else None}
     last_anchor = last[0]["anchor_message_id"] if last else None
-    request = build_request(fragment, snapshot, history, last_anchor=last_anchor, answers=answers, reach=reach)
+    request = build_request(fragment, snapshot, history, message, last_anchor=last_anchor, answers=answers, reach=reach)
     if earlier := await db.find_agentic_run(cid, fragment.id, anchor_id, request.digest):
         return _reused(fragment, request, earlier)
     if fragment.toolset == "this_chat" and shows_everything(request.situation, history, message):
@@ -317,6 +331,7 @@ async def _run(
 
     async def work() -> None:
         async with lanes:
+            lookup.began = True
             # A client of its own: the turn's are bound to the turn's token, where a Skip of the Director would cut this run too.
             writer = client_from_settings(ctx.settings, abort_token=token)
             client, model = agent_lane_from_settings(ctx.settings, writer_client=writer, abort_token=token)
@@ -344,6 +359,10 @@ async def _run(
         [ended, _] = await asyncio.gather(working, cut, return_exceptions=True)
     if token.is_aborted:
         lookup.cut = lookup.cut or "stopped"
+        if lookup.status == "late":
+            limit = f"the {lookup.fragment.wait_seconds} s it may keep the turn waiting"
+            reason = f"It was still working after {limit}." if lookup.began else f"It did not get its turn within {limit}."
+            lookup.record.reason = reason
     elif isinstance(ended, Exception):
         logger.error("Agentic fragment %r failed", lookup.fragment.id, exc_info=ended)
         lookup.error = ended
@@ -415,12 +434,8 @@ def _warning(lookup: _Lookup) -> CoreTurnEvent | None:
     label = lookup.fragment.label
     if lookup.error is not None:
         return step_failure_warning(lookup.error, "agentic", stage=STAGE_LOOKUP, label=label)
-    if lookup.status == "late":
-        reason = f"It was still working after the {lookup.fragment.wait_seconds} s it may keep the turn waiting."
-    elif lookup.status in ("limit", "failed"):
-        reason = lookup.record.reason
-    else:
+    if lookup.status not in ("late", "limit", "failed"):
         return None
     return step_unfinished_warning(
-        "agentic", f"{reason} The reply is written without it.".strip(), stage=STAGE_LOOKUP, label=label
+        "agentic", f"{lookup.record.reason} The reply is written without it.".strip(), stage=STAGE_LOOKUP, label=label
     )

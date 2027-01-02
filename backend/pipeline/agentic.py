@@ -75,6 +75,7 @@ def build_request(
     fragment: AgenticFragment,
     snapshot: DecisionSnapshot,
     history: Sequence[Mapping[str, Any]],
+    message: str,
     *,
     last_anchor: int | None,
     answers: Sequence[Mapping[str, Any]],
@@ -95,7 +96,8 @@ def build_request(
     task = filled(fragment.task, TEXT_MACROS, "task")
     situation = filled(fragment.situation, AGENTIC_MACROS, "situation")
     memory = _memory(history, answers)
-    asked = [definition_digest(fragment), task, situation, memory, reach]
+    # *message* is searched for first, whatever the Situation shows of it.
+    asked = [definition_digest(fragment), task, situation, memory, message, reach]
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return LookupRequest(task, situation, memory, digest)
 

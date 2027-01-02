@@ -233,7 +233,9 @@ _PADDING_RUNAWAY_CHARS = 256
 
 
 # How long the server's slot count may keep a turn waiting.
-_SLOTS_TIMEOUT = 3.0
+_SLOTS_TIMEOUT = 1.0
+# What a server answers that has no ``/props``. Another error, as while a model loads, may pass.
+_NO_PROPS = frozenset({404, 405, 501})
 
 
 class LLMClient:
@@ -871,7 +873,7 @@ class LLMClient:
                 return None
 
     async def slot_count(self, model: str) -> int | None:
-        """How many requests the server runs at once, or ``None`` where it does not say.
+        """How many requests the server runs at once, or ``None`` where it does not say in time.
 
         Read from llama.cpp's ``/props`` every time, as a restart may change it; an endpoint that answers without it is not asked
         again.
@@ -879,16 +881,22 @@ class LLMClient:
         facts = LEDGER.facts(self.base_url, "")
         if facts.slots_unknown or not self.base_url.lower().startswith(("http://", "https://")):
             return None
+
+        async def read() -> Any:
+            async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
+                return await self._fetch_props(self.server_root(), model=model) if admitted else {"total_slots": None}
+
+        reading, cut = asyncio.ensure_future(read()), asyncio.ensure_future(self.abort_token.wait_cut())
         try:
-            async with (
-                asyncio.timeout(_SLOTS_TIMEOUT),
-                gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted,
-            ):
-                data = await self._fetch_props(self.server_root(), model=model) if admitted else {"total_slots": None}
-        except httpx.HTTPStatusError:
-            facts.slots_unknown = True
-            return None
-        except (httpx.HTTPError, TimeoutError, gpu_swap.GpuSwapError):
+            await asyncio.wait({reading, cut}, timeout=_SLOTS_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            reading.cancel()
+            cut.cancel()
+            [data, _] = await asyncio.gather(reading, cut, return_exceptions=True)
+        if isinstance(data, httpx.HTTPStatusError):
+            facts.slots_unknown = data.response.status_code in _NO_PROPS
+        if isinstance(data, BaseException):
+            logger.info("Slot count of %s not read: %r", self.base_url, data)
             return None
         slots = data.get("total_slots") if isinstance(data, dict) else None
         if type(slots) is int and slots > 0:

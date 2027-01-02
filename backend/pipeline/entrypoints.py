@@ -401,6 +401,10 @@ async def _open_turn(
     )
     if pre_writer_on:
         await ctx.lookups.start(ctx, *lookup)
+        async for ev in ctx.lookups.before_judge(ctx.client.abort_token):
+            yield ev
+        if ctx.client.is_aborted:
+            return
     judge: JudgeResult | None = None
     judge_turn: JudgeTurn | None = None
     async for ev in staged(

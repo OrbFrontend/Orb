@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 import backend.database as dbmod
-from backend.core import AgenticFragment, parse_agentic_fragment
+from backend.core import AgenticFragment, parse_agentic_fragment, text_hash
 from backend.features.assistant import ChatScope, ToolFailure, chat_scope, run_assistant, run_unattended
 from backend.features.assistant.contracts import NoArguments, ToolArguments, ToolOutput, ToolSet, is_request_message
 from backend.features.assistant.prompt import system_prompt
@@ -126,7 +126,8 @@ async def test_a_checkpoint_keeps_its_shared_history_as_its_own_and_other_chats_
     # Read in the source chat, what both hold is still credited to this one.
     around = (await _call(tools, "read_messages", message_id=there[3]))["messages"]
     assert [row.get("in_this_chat") for row in around] == [1, 2, 3, None]
-    assert sources[there[0]] == {"kind": "message", "conversation_id": copy, "message_id": here[0], "number": 1}
+    own = {"kind": "message", "conversation_id": copy, "message_id": here[0], "number": 1}
+    assert sources[there[0]] == {**own, "text_hash": text_hash("Hide the brass key.")}
     assert sources[there[3]]["with"] == "Mira" and sources[ivos[0]]["with"] == "Ivo"
 
 
@@ -234,7 +235,8 @@ async def test_a_run_searches_first_reports_what_it_can_source_and_must_finish_w
     sent = _script(monkeypatch, _reply(("finish", bad)), _reply(read), prose, _reply(("finish", good)))
     record = await run()
     assert (record.status, record.text) == ("found", wanted["text"])
-    assert record.sources == [{"kind": "message", "conversation_id": home, "message_id": here[0], "number": 1}]
+    [source] = record.sources
+    assert (source["kind"], source["conversation_id"], source["message_id"], source["number"]) == ("message", home, here[0], 1)
     assert [(step["tool"], step["ok"]) for step in record.steps] == [
         ("search_messages", True),
         ("finish", False),

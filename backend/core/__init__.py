@@ -20,6 +20,7 @@ from .agentic import (
     is_granted,
     marked_answers,
     parse_agentic_fragment,
+    text_hash,
 )
 from .card_scripts import CardScripts
 from .decisions import (

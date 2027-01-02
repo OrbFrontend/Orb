@@ -147,6 +147,11 @@ _NAMED_SOURCES = 3
 _SOURCE_NAME_CHARS = 80
 
 
+def text_hash(text: str | None) -> str:
+    """What a source keeps of its message's text: enough to tell whether it is still the text an Answer was drawn from."""
+    return hashlib.sha256((text or "").encode()).hexdigest()[:16]
+
+
 def answer_mark(run_id: str) -> str:
     return f"{{{{agentic_answer::{run_id}}}}}"
 

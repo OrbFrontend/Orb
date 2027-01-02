@@ -10,9 +10,10 @@ import pytest
 
 import backend.database as dbmod
 from backend.api import deps
+from backend.core import text_hash
 from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient
-from backend.pipeline import handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
+from backend.pipeline import entrypoints, handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
 from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
 from tests.integration.test_agentic_runs import _reply
 from tests.integration.test_group_chats import _card, _chain, _direct_scene, _group
@@ -29,6 +30,7 @@ class _Model:
         self.requests: list[str] = []
         self.reached, self.release = asyncio.Event(), asyncio.Event()
         self.active = self.most = 0
+        self.fact = fact
         if not held:
             self.release.set()
         model = self
@@ -51,8 +53,8 @@ class _Model:
                         return
                     if error is not None:
                         raise error
-                    rows = json.loads(request.rsplit("\n", 1)[-1]) if fact and "already searched" in request else []
-                    found = {"found": True, "text": fact, "sources": [rows[0]["id"]]} if rows else {"found": False}
+                    rows = json.loads(request.rsplit("\n", 1)[-1]) if model.fact and "already searched" in request else []
+                    found = {"found": True, "text": model.fact, "sources": [rows[0]["id"]]} if rows else {"found": False}
                     yield {"type": "done", "message": _reply(("finish", found)), "usage": None}
                 finally:
                     model.active -= 1
@@ -75,7 +77,7 @@ async def _home(client, *, agent: bool = True) -> tuple[str, str]:
     await client.put_checked("/api/settings", json={"enable_agent": agent, "enabled_tools": {"direct_scene": True}})
     card = await _card(client, "Mira")
     other = await client.create("/api/conversations", json={"character_card_id": card, "title": "The quarry"})
-    await _chain(other, [("user", "I bury the brass key.", None), ("assistant", "Mira marks the stone.", None)])
+    await _chain(other, [("user", "I bury the brass key by the mill.", None), ("assistant", "Mira marks the stone.", None)])
     return await client.create("/api/conversations", json={"character_card_id": card}), other
 
 
@@ -160,6 +162,61 @@ async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_ke
     assert await dbmod.wipe_logs_older_than(None)
     with closing(sqlite3.connect(db_path)) as conn:
         assert set(conn.execute("SELECT answer, trace FROM agentic_runs")) == {(FACT, "{}")}
+
+
+async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    await _allowed(client, agentic={"toolset": "character_chats", "situation": "{{new_messages}}"})
+    cid, other = await _home(client)
+    [buried, _] = await dbmod.get_messages(other)
+
+    async def writes(events) -> str:
+        """Run a turn and return its Writer request."""
+        start = len(llm_mock.captured)
+        llm_mock.enqueue_writer("She digs.")
+        assert not _data(await _run(events), "error")
+        return _requests(llm_mock, "writer", start)[0]
+
+    assert "brass key lies" in await writes(handle_turn(cid, "Where is the brass key?"))
+    reply = (await _last_reply(cid))["id"]
+    await writes(handle_regenerate(cid, reply))
+    assert len(model.requests) == 1
+    # The user's own message decides what is searched for, whether or not the Situation shows it.
+    [asked, *_] = await dbmod.get_messages(cid)
+    assert await dbmod.save_message_edit(asked, "Where is the brass key now?")
+    await writes(handle_regenerate(cid, reply))
+    assert len(model.requests) == 2
+    await writes(handle_turn(cid, "Tell me of the mill."))
+    assert "For message #1: The brass key lies" in model.requests[2]
+
+    # Edited, then gone: the old Answer is neither reused nor handed to the next run.
+    reply = (await _last_reply(cid))["id"]
+    model.fact = "A spoon lies there."
+    assert await dbmod.save_message_edit(buried, "I bury the silver spoon by the mill.")
+    request = await writes(handle_regenerate(cid, reply))
+    assert "brass key lies" not in request + model.requests[3] and "A spoon lies there." in request
+    await writes(handle_regenerate(cid, reply))
+    assert len(model.requests) == 4
+    await dbmod.delete_conversation(other)
+    assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 5
+
+
+async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client):
+    source, other = [await client.create("/api/conversations", json={"title": title}) for title in ("Here", "There")]
+    [first, anchor] = await _chain(source, [("user", "One.", None), ("assistant", "Two.", None)])
+    [elsewhere] = await _chain(other, [("user", "Three.", None)])
+    own = {"kind": "message", "conversation_id": source, "message_id": first, "number": 1, "text_hash": text_hash("One.")}
+    foreign = {**own, "conversation_id": other, "message_id": elsewhere, "chat": "There", "text_hash": text_hash("Three.")}
+    run = {"id": "r", "fragment_key": "memory", "input_digest": "d", "status": "found", "answer": "A.", "trace": {}}
+    times = {"created_at": "2027-01-01", "finished_at": "2027-01-01"}
+    await dbmod.save_agentic_run(
+        {**run, **times, "conversation_id": source, "anchor_message_id": anchor, "sources": [own, foreign]}
+    )
+    copy = (await client.post_json(f"/api/conversations/{source}/checkpoint", json={}))["id"]
+    [copied_first, copied_anchor] = [message["id"] for message in await dbmod.get_messages(copy)]
+    copied = await dbmod.find_agentic_run(copy, "memory", copied_anchor, "d")
+    assert copied is not None
+    assert copied["sources"] == [{**own, "conversation_id": copy, "message_id": copied_first}, foreign]
 
 
 async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers_its_answers(client, llm_mock, monkeypatch):
@@ -278,6 +335,15 @@ async def test_lookups_keep_a_slot_free_for_the_chat_and_go_first_when_it_is_the
         await _allowed(client, id=fid, label=fid)
     cid, _ = await _home(client)
 
+    judged: list[int] = []
+    first_pass = entrypoints._first_judge_pass
+
+    def judge(*args):
+        judged.append(model.active)
+        return first_pass(*args)
+
+    monkeypatch.setattr(entrypoints, "_first_judge_pass", judge)
+
     async def turn(slots: int | None, *, beside: bool) -> int:
         llm_mock.slots, model.most, start = slots, 0, len(llm_mock.captured)
         model.release.clear()
@@ -299,6 +365,51 @@ async def test_lookups_keep_a_slot_free_for_the_chat_and_go_first_when_it_is_the
     assert await turn(1, beside=False) == 1
     assert await turn(3, beside=True) == 2
     assert await turn(None, beside=True) == 3
+    assert judged[0] == 0, "the Judge may use the same server"
+
+    # One that waited in the queue until the limit says so.
+    monkeypatch.setattr("backend.core.agentic.WAIT_SECONDS_RANGE", (1, 60))
+    for fid in ("one", "two", "three"):
+        row = await dbmod.get_interactive_fragment(fid)
+        assert row is not None
+        await dbmod.update_interactive_fragment(fid, {"agentic": {**row["agentic"], "wait_seconds": 1}})
+    llm_mock.slots = 1
+    model.release.clear()
+    llm_mock.enqueue_writer("A reply.")
+    warnings = _data(await _run(handle_turn(cid, "The brass key, again?")), "warning")
+    assert [warning["sentence"].split(" the ")[0] for warning in warnings] == [
+        "It was still working after",
+        "It did not get its turn within",
+        "It did not get its turn within",
+    ]
+
+
+async def test_a_servers_slots_are_forgotten_only_when_it_has_no_such_route_and_never_hold_up_a_stop():
+    answers = [(503, b"loading"), (200, b'{"total_slots": 2}'), (404, b""), (200, b'{"total_slots": 2}')]
+    asked: list[int] = []
+
+    async def serve(reader, writer):
+        await reader.readuntil(b"\r\n\r\n")
+        if not answers:
+            return
+        status, body = answers.pop(0)
+        asked.append(status)
+        writer.write(b"HTTP/1.1 %d X\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (status, len(body)) + body)
+        await writer.drain()
+        writer.close()
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    async with server:
+        url = f"http://127.0.0.1:{port}/v1"
+        assert [await LLMClient(url).slot_count("m") for _ in range(4)] == [None, 2, None, None] and asked == [503, 200, 404]
+        answers.clear()
+        token = AbortToken()
+        asyncio.get_running_loop().call_later(0.05, token.abort)
+        started = asyncio.get_running_loop().time()
+        # The same silent server under another name, as the last answer was remembered for the first.
+        assert await LLMClient(f"http://localhost:{port}/v1", abort_token=token).slot_count("m") is None
+        assert asyncio.get_running_loop().time() - started < 0.5
 
 
 async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm_mock, monkeypatch, db):
