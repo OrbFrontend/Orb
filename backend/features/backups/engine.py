@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 import time
 import uuid
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 
 from ...core import AGENTIC_FIELD_TYPE
 from ...database import SEEDED_PARTS, capture_uploaded_profile, seed_library_statements
@@ -1197,24 +1197,21 @@ def _drop_orphaned_derived_rows(conn: sqlite3.Connection) -> None:
         conn.executemany(f"DELETE FROM main.{table} WHERE rowid = ?", orphans)  # nosec B608 -- constant identifier
 
 
-# How a file's profile lands: on the profile with the same id, or on a new one.
-TARGETS: tuple[str, ...] = ("same", "new")
-
-
-def _live_profile_ids() -> set[str]:
+def _live_profiles() -> dict[str, str]:
+    """The live profiles, id to name."""
     conn = sqlite3.connect(current_db_path())
     try:
-        return {str(r[0]) for r in conn.execute(f"SELECT id FROM {ps.PROFILE_TABLE}")}  # nosec B608 -- constant identifier
+        return _file_profiles(conn)
     finally:
         conn.close()
 
 
 def _plan_targets(
-    held: Mapping[str, set[str]], choices: Mapping[str, Mapping] | None, live_ids: set[str]
+    held: Mapping[str, set[str]], choices: Mapping[str, Mapping] | None, live_ids: Collection[str]
 ) -> dict[str, tuple[str, set[str]]]:
     """Each profile a file holds, as (the live profile id it lands on, the parts to take). *choices* maps a file profile id to
-    ``{"target": "same" | "new", "parts": [...]}``; a profile it does not name takes every part it holds, onto the same profile
-    when that id exists here and onto a new one otherwise. A profile with no parts taken is left out."""
+    ``{"target": "same" | "new" | a live profile id, "parts": [...]}``; a profile it does not name takes every part it holds,
+    onto the same profile when that id exists here and onto a new one otherwise. A profile with no parts taken is left out."""
     choices = choices or {}
     unknown = set(choices) - set(held)
     if unknown:
@@ -1223,24 +1220,32 @@ def _plan_targets(
     for pid, parts in held.items():
         choice = choices.get(pid, {})
         target = choice.get("target") or ("same" if pid in live_ids else "new")
-        if target not in TARGETS:
+        if target not in ("same", "new") and target not in live_ids:
             raise PresetError(f"Unknown target: {target!r}")
         taken = set(parts) if choice.get("parts") is None else set(choice["parts"]) & set(parts)
         if taken:
-            plan[pid] = (pid if target == "same" else uuid.uuid4().hex, taken)
+            plan[pid] = ({"same": pid, "new": uuid.uuid4().hex}.get(target, target), taken)
+    if len({target for target, _parts in plan.values()}) < len(plan):
+        raise PresetError("Choose a different profile for each profile in the file")
     return plan
 
 
-def _retarget(work: str, plan: Mapping[str, tuple[str, set[str]]]) -> dict[str, set[str]]:
-    """Prune a working copy to the planned parts and move each profile onto its target id; returns the parts by target."""
+def _retarget(work: str, plan: Mapping[str, tuple[str, set[str]]], live: Mapping[str, str]) -> dict[str, set[str]]:
+    """Prune a working copy to the planned parts and move each profile onto its target id; returns the parts by target. One
+    that lands on another live profile takes that profile's name."""
     conn = _scratch_connect(work)
     try:
         schema = _build_schema_model(conn)
         conn.execute("BEGIN")
         _prune_profiles(conn, schema, {pid: parts for pid, (_target, parts) in plan.items()})
-        for pid, (target, _parts) in plan.items():
-            if target != pid:
-                _rename_profile(conn, schema, pid, target)
+        moves = {pid: target for pid, (target, _parts) in plan.items() if target != pid}
+        # By way of an interim id: a target can be the id of another profile in the file.
+        for pid in moves:
+            _rename_profile(conn, schema, pid, f"moving:{pid}")
+        for pid, target in moves.items():
+            _rename_profile(conn, schema, f"moving:{pid}", target)
+            if target in live:
+                conn.execute(f"UPDATE {ps.PROFILE_TABLE} SET name = ? WHERE id = ?", (live[target], target))  # nosec B608 -- constant identifier
         conn.execute("COMMIT")
     finally:
         conn.close()
@@ -1258,9 +1263,9 @@ def apply_preset(preset_path: str, *, replace: bool = False, choices: Mapping[st
         check_and_upgrade(work)  # quick_check + validate + migrate, all on the copy
         held = file_selection(work)
         included = held.domains
-        live_ids = _live_profile_ids()
-        profiles = _retarget(work, _plan_targets(held.profiles, choices, live_ids))
-        created = {target: set(SEEDED_PARTS) - parts for target, parts in profiles.items() if target not in live_ids}
+        live = _live_profiles()
+        profiles = _retarget(work, _plan_targets(held.profiles, choices, live), live)
+        created = {target: set(SEEDED_PARTS) - parts for target, parts in profiles.items() if target not in live}
 
         conn = sqlite3.connect(current_db_path(), isolation_level=None)
         summary: dict[str, int] = {}
@@ -1318,9 +1323,9 @@ def _backup_scope(preset_path: str, choices: Mapping[str, Mapping] | None = None
     if meta is None:
         return None
     held = _meta_selection(meta)
-    live_ids = _live_profile_ids()
-    plan = _plan_targets(held.profiles, choices, live_ids)
-    profiles = {target: parts for target, parts in plan.values() if target in live_ids}
+    live = _live_profiles()
+    plan = _plan_targets(held.profiles, choices, live)
+    profiles = {target: parts for target, parts in plan.values() if target in live}
     included = held.domains
     conn = sqlite3.connect(current_db_path())
     try:

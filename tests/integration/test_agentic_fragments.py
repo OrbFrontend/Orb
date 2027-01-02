@@ -140,37 +140,12 @@ async def test_a_definition_that_could_not_run_before_the_director_is_refused(cl
 
 
 async def test_what_this_version_cannot_run_keeps_its_settings_and_can_be_switched_off(client, db_path):
-    await client.put_checked(f"{URL}/long_memory", json={"enabled": True})
+    await client.post_checked(URL, json=MEMORY)
     with closing(sqlite3.connect(db_path)) as conn:
         conn.execute(
-            "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.tools[1]', 'telepathy') WHERE id = 'long_memory'"
+            "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.tools[1]', 'telepathy') WHERE id = 'memory'"
         )
         conn.commit()
-    assert (await client.put(f"{URL}/long_memory", json={"label": "Mine"})).status_code == 422
-    row = await client.put_json(f"{URL}/long_memory", json={"enabled": False})
+    assert (await client.put(f"{URL}/memory", json={"label": "Mine"})).status_code == 422
+    row = await client.put_json(f"{URL}/memory", json={"enabled": False})
     assert (row["enabled"], row["agentic"]["tools"]) == (0, ["chats", "telepathy"]) and "telepathy" in row["agentic_problem"]
-
-
-async def test_existing_profiles_gain_the_seeds_beside_the_users_own_fragments(client, db, db_path):
-    other = (await client.post_json("/api/profiles", json={"name": "Second"}))["id"]
-    with closing(sqlite3.connect(db_path)) as conn:
-        conn.execute("DELETE FROM interactive_fragments WHERE id IN ('long_memory', 'canon_lookup')")
-        conn.execute("DELETE FROM schema_migrations WHERE id LIKE '0116%'")
-        conn.execute(
-            "INSERT INTO interactive_fragments (profile_id, id, label, description, field_type, injection_label) "
-            "VALUES (?, 'long_memory', 'Mine', 'My own.', 'string', 'Mine')",
-            (other,),
-        )
-        conn.commit()
-    await dbmod.init_db()
-    rows = await db.all(
-        "SELECT profile_id = ?, id, label, field_type, enabled FROM interactive_fragments "
-        "WHERE id IN ('long_memory', 'canon_lookup') ORDER BY 1, 2",
-        (other,),
-    )
-    assert [tuple(row) for row in rows] == [
-        (0, "canon_lookup", "Canon Lookup", "agentic", 0),
-        (0, "long_memory", "Long Memory", "agentic", 0),
-        (1, "canon_lookup", "Canon Lookup", "agentic", 0),
-        (1, "long_memory", "Mine", "string", 1),
-    ]

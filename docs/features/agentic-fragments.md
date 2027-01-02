@@ -10,13 +10,8 @@ on the web, or find related details in earlier chats. All tools are read-only.
 For a task that needs no tools, such as suggesting three ways the scene could unfold,
 use a **single** or **list** [interactive fragment](director.md#interactive-fragments).
 
-Orb includes two examples, both disabled by default. Open them in **Interactive
-Fragments** to review their instructions or enable them.
-
-| Fragment | Tools | Task |
-|---|---|---|
-| **Long Memory** | Chats and messages | Find details from earlier chats that matter to your latest message. |
-| **Canon Lookup** | Web | Check facts about a person, place, or event in a published work or the real world. |
+For two ready-made examples, **Long Memory** and **Canon Lookup**, see
+[Curated Fragments](curated-fragments.md).
 
 ## Create one
 

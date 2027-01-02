@@ -263,13 +263,16 @@ function downloadPreset(name) {
   downloadBlob(name, `/api/backups/${encodeURIComponent(name)}/download`);
 }
 
-/** The file's profiles, each with the parts it holds and where it lands: the profile with its id, or a new one. */
+/** The file's profiles, each with the parts it holds and where it lands: a profile here, its own preselected, or a new one. */
 function targetRows(entry, live) {
   const rows = (entry?.profiles || []).map((p) => {
-    const same = live.find((l) => l.id === p.id);
+    const same = live.some((l) => l.id === p.id);
     const options = [
-      ...(same ? [`<option value="same">${esc(same.name)}</option>`] : []),
-      '<option value="new">New profile</option>',
+      ...live.map((l) => {
+        const own = l.id === p.id;
+        return `<option value="${own ? "same" : escAttr(l.id)}" ${own ? "selected" : ""}>${esc(l.name)}</option>`;
+      }),
+      `<option value="new" ${same ? "" : "selected"}>New profile</option>`,
     ].join("");
     const target = `<select class="backup-profile-target" aria-label="Apply to">${options}</select>`;
     return profileRow(p, p.parts, () => true, target);

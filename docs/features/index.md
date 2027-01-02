@@ -33,6 +33,7 @@ out requests across the whole app.
 | [State Fragments](state-fragments.md) | Keep a value or a list of story facts up to date on the active conversation branch. |
 | [Decision Fragments](decision-fragments.md) | Have a classifier settle a story question before the Director plans, rule on its plan midway, or judge the plan it made. |
 | [Agentic Fragments](agentic-fragments.md) | Let the Agent prepare context for the Director or Writer before each reply. |
+| [Curated Fragments](curated-fragments.md) | Download ready-made fragments and merge them into your profile. |
 
 ## Editing and quality
 

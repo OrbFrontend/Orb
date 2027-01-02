@@ -2,6 +2,7 @@
 
 import sqlite3
 from contextlib import closing
+from pathlib import Path
 
 
 def _snap_dir(db_path):
@@ -478,3 +479,43 @@ async def test_apply_preserves_local_workflow_toggles(client):
     # format_consistency's flag is the profile's, so applying the backup's active profile writes its saved on-state.
     assert s.get("workflow_enabled") == {"tts": False, "format_consistency": True}
     assert s.get("local_ml_enabled") == {"autocomplete": False}
+
+
+async def test_the_curated_fragments_join_the_profile_the_user_picks(client, db):
+    mine = (await client.post_json("/api/profiles", json={"name": "Mine"}))["id"]
+    query = "SELECT profile_id, id, label, enabled FROM interactive_fragments ORDER BY 1, 2"
+    before = {tuple(row) for row in await db.all(query)}
+
+    blob = (Path(__file__).parents[2] / "docs/assets/curated-fragments.db").read_bytes()
+    name = (await client.post_json("/api/backups/import", files={"file": ("curated-fragments.db", blob)}))["name"]
+    [held] = next(e for e in await client.get_json("/api/backups") if e["name"] == name)["profiles"]
+    assert held["parts"] == ["fragments"]
+    choice = {held["id"]: {"target": mine, "parts": held["parts"]}}
+    await client.post_checked(f"/api/backups/{name}/apply", json={"profiles": choice})
+
+    after = {tuple(row) for row in await db.all(query)}
+    curated = {("canon_lookup", "Canon Lookup"), ("considerations", "Considerations")}
+    curated |= {("fun_addition", "Fun"), ("long_memory", "Long Memory")}
+    assert before <= after and after - before == {(mine, fid, label, 0) for fid, label in curated}
+
+
+async def test_profiles_can_land_on_each_other_but_not_both_on_one(client, db):
+    first = (await client.get_json("/api/profiles"))["profiles"][0]
+    second = await client.post_json("/api/profiles", json={"name": "Second"})
+    for profile in (first, second):
+        await db.execute("UPDATE mood_fragments SET label = ? WHERE profile_id = ?", (f"From {profile['name']}", profile["id"]))
+    await db.commit()
+    parts = ["setup", "fragments"]
+    export = {"domains": [], "profiles": {first["id"]: parts, second["id"]: parts}}
+    name = (await client.post_json("/api/backups/export", json=export))["name"]
+
+    def onto(a: str, b: str) -> dict:
+        return {"profiles": {first["id"]: {"target": a, "parts": parts}, second["id"]: {"target": b, "parts": parts}}}
+
+    assert (await client.post(f"/api/backups/{name}/apply", json=onto(second["id"], "same"))).status_code == 400
+    await client.post_checked(f"/api/backups/{name}/apply", json=onto(second["id"], first["id"]))
+    rows = await db.all("SELECT DISTINCT p.id, p.name, m.label FROM profiles p JOIN mood_fragments m ON m.profile_id = p.id")
+    assert {tuple(row) for row in rows} == {
+        (first["id"], first["name"], "From Second"),
+        (second["id"], "Second", f"From {first['name']}"),
+    }

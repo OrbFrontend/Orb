@@ -1101,7 +1101,7 @@ class PresetExportRequest(BaseModel):
 class BackupProfileChoice(BaseModel):
     """Where one of a file's profiles lands, and which of its parts are taken."""
 
-    target: Literal["same", "new"]
+    target: str = Field(description='"same", "new", or the id of a profile here', max_length=64)
     parts: list[BackupPart]
 
 

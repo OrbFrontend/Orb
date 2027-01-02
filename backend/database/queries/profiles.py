@@ -395,7 +395,7 @@ def seed_library_statements(profile_id: str, parts: Collection[str] = SEEDED_PAR
                 )
             )
         columns = ("id", "label", "description", "field_type", "required", "enabled", "injection_label", "sort_order")
-        columns += ("gate_script", "agentic")
+        columns += ("gate_script",)
         columns += DECISION_COLUMNS + STATE_COLUMNS
         sql = (
             f"INSERT INTO interactive_fragments (profile_id, {', '.join(columns)}) "  # nosec B608 -- fixed columns
