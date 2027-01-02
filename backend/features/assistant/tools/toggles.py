@@ -78,7 +78,7 @@ class _Switch:
 def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
     """Every toggle name with one stored switch behind it, in a stable order; workflow names follow the registry."""
     table = {
-        "agent": _Switch("Agent", "enable_agent", default=True),
+        "agent": _Switch("Main Workflows", "enable_agent", default=True),
         "pre_writer": _Switch("Pre-Writer Fragments", "enabled_tools", "agent", item="direct_scene"),
         "director_individual_fragments": _Switch(
             "Individual fragment processing", "director_individual_fragments", "pre_writer"
@@ -92,7 +92,7 @@ def _switch_table(host: WorkflowSwitches) -> dict[str, _Switch]:
             "Output Auditor after fragments", "editor_audit_after_fragments", "output_auditor"
         ),
         "agentic_lorebook": _Switch("Agentic Lorebook", "agentic_lorebook_enabled", "agent"),
-        "workflows": _Switch("Secondary workflows", "workflows_globally_enabled", default=True),
+        "workflows": _Switch("Secondary Workflows", "workflows_globally_enabled", default=True),
     }
     for workflow in host.workflows():
         name = f"{workflow.display_name} workflow"

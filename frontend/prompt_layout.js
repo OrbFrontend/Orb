@@ -32,8 +32,8 @@ const BUILT_IN = {
   },
   scene_guidance: {
     about:
-      "The Director's and the Judge's guidance for this turn, in Judge & Director order, followed by the current state.",
-    source: "Director, Judge, State",
+      "Scene direction, decision guidance, and agentic fragment answers in Judge & Director order, followed by the current state.",
+    source: "Director, Judge, Agentic fragments, State",
   },
   user_message: { about: "Your message this turn.", source: "You" },
   depth_lore: { about: "Constant lorebook entries with @ Depth.", source: "Worlds" },

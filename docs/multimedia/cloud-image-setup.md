@@ -11,7 +11,7 @@ For general image settings, see [Image Generation](image-generation.md).
 
 ## Connect a provider
 
-1. Open **Workflow → Secondary**.
+1. Open **Workflows → Secondary**.
 2. In **Image Generation**, select **Settings**.
 3. Open **Connections → Add connection**.
 4. Select a provider and enter its API key.
@@ -80,4 +80,4 @@ requested resolution to a supported size.
 the provider. The provider dashboard is the source of truth for billing.
 
 Every action that creates an image is a new provider request, including Visualize,
-Regenerate, Reroll, and Rehydrate.
+Regenerate, Reroll, and Restore.

@@ -396,9 +396,8 @@ async def _run(
     if token.is_aborted:
         lookup.cut = lookup.cut or "stopped"
         if lookup.status == "late":
-            limit = f"the {lookup.fragment.wait_seconds} s it may keep the turn waiting"
-            reason = f"It was still working after {limit}." if lookup.began else f"It did not get its turn within {limit}."
-            lookup.record.reason = reason
+            status = "running" if lookup.began else "queued"
+            lookup.record.reason = f"The fragment was still {status} after a {lookup.fragment.wait_seconds}-second wait."
     elif isinstance(ended, Exception):
         logger.error("Agentic fragment %r failed", lookup.fragment.id, exc_info=ended)
         lookup.error, lookup.record.status = ended, "failed"
@@ -461,5 +460,5 @@ def _warning(lookup: _Lookup) -> CoreTurnEvent | None:
     if lookup.status not in ("late", "limit", "failed"):
         return None
     return step_unfinished_warning(
-        "agentic", f"{lookup.record.reason} The reply is written without it.".strip(), stage=STAGE_LOOKUP, label=label
+        "agentic", f"{lookup.record.reason} Orb will continue without this answer.".strip(), stage=STAGE_LOOKUP, label=label
     )

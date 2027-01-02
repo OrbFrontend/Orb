@@ -5,37 +5,30 @@ scene. It can find relevant lore even when none of the entry's keywords appear.
 
 ## How it works
 
-A [World](lorebooks.md) contains lorebook entries. An entry can be active because
-it is:
+A [World](lorebooks.md) contains lorebook entries. **Constant** entries stay
+active on every turn. By default, Orb activates other entries when their
+keywords match recent messages.
 
-- **Constant**: always included in the character context.
-- **Keyword-activated**: included when its keywords match recent messages, while Agentic Lorebook is off.
-- **Selected by the Agent**: chosen by the Director for the current scene.
+With **Agentic Lorebook** enabled, the Director selects the entries that fit
+the current scene. Keyword activation is disabled. If the Director selects
+nothing or the selection fails, only Constant entries stay active.
 
-When Agentic Lorebook is on, the Director has full control over non-constant
-entries. Keyword activation is disabled, so only the Director's picks are
-included. An empty selection or a failed selection call includes no non-constant
-entries. Constant entries stay active.
+## What the Director sees
 
-## What the agent sees
-
-How does the agent decide which entries are relevant? These info will be sent to it:
+The Director reads the scene and a catalog of non-constant entries. For
+each entry, the catalog shows three details.
 
 - The lorebook's name
-- The entries' names
-- Each entry's keywords as relevance hints (up to three, excluding the entry name)
-
-Constant entries are excluded from the catalog. They stay in the system prompt
-that every Agent call shares, selection included.
+- The entry's name
+- Up to three keywords other than the entry's name
 
 ## Enable it
 
-Open **Settings → Agents** and turn on **Agentic Lorebook**. The global **Agent**
-toggle must also be on.
+Under **Workflows → Main**, enable **Main Workflows** and **Agentic Lorebook**.
+You can use Agentic Lorebook independently of **Pre-Writer Fragments**.
 
-The Director receives a short catalog of non-constant entries and selects the
-ones that fit the current scene. This uses one additional lightweight model call
-per turn. If there are no selectable entries, no selection call is needed.
-Turning off Agentic Lorebook or the global Agent restores normal keyword activation.
+Selection costs one additional model call per turn. Orb skips the call
+when there are no entries to choose from.
+Turning off **Agentic Lorebook** or **Main Workflows** restores keyword activation.
 
 See [Lorebooks](lorebooks.md) for entry types, triggers, macros, and import rules.

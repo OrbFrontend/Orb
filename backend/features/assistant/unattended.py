@@ -112,7 +112,7 @@ async def _search_first(scope: ChatScope, message: str, known: str, sources: Sou
     try:
         rows = await search_scope(scope, message, known, sources)
         found = f"{len(rows)} result{'' if len(rows) == 1 else 's'}"
-        ok, summary = True, f"Searched {SEARCHED['character_chats']} for the words of the user's message: {found}."
+        ok, summary = True, f"Searched {SEARCHED['character_chats']} for words from your latest message. Found {found}."
     except ToolFailure as exc:
         rows, ok, summary = [], False, str(exc)
     spent = round((time.perf_counter() - started) * 1000)

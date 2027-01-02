@@ -210,7 +210,7 @@ def build_finish_tool(
     async def finish(args: Any) -> ToolOutput:
         if not args.hand_over:
             report("", [])
-            return ToolOutput({}, "Ended with nothing to hand over.")
+            return ToolOutput({}, "Finished with nothing to add.")
         if not args.text.strip():
             raise ToolFailure("text is empty. Write what to hand over, or set hand_over to false.")
         named = [str(key) for field in fields for key in getattr(args, field)]
@@ -219,7 +219,7 @@ def build_finish_tool(
             wanted = " and ".join(fields)
             raise ToolFailure(f"{wanted} named nothing these tools returned. Name what the text rests on, or leave it empty.")
         report(args.text.strip(), found or sources.read())
-        return ToolOutput({}, "Handed over its result.")
+        return ToolOutput({}, "Returned an answer.")
 
     return tools[0]
 

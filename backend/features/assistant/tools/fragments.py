@@ -328,16 +328,16 @@ async def effect_note(field_type: str, settings: Settings, host: AssistantHost, 
     elif state_update == "after_reply":
         needs, switch = "State updated after the reply updates under Post-Writer Fragments", "post_writer"
     else:
-        needs, switch = "The Agent runs state updates", "agent"
+        needs, switch = "Automatic state updates require Main Workflows", "agent"
     if not switch or (state := switches[switch]) is True:
         return ""
     if isinstance(state, dict):
         # The fragment's own switch is on; the Agent above it is what is off.
         return (
-            f"{needs}; that switch is on, but the Agent is off now, so this has no effect yet. Tell the user; turn the Agent "
-            "on only if they ask."
+            f"{needs}. That switch is on, but Main Workflows is off, so this has no effect yet. "
+            "Tell the user. Enable Main Workflows only if they ask."
         )
-    return f"{needs}, and it is off now, so this has no effect yet. Tell the user; turn it on only if they ask."
+    return f"{needs}. That switch is off, so this has no effect yet. Tell the user. Enable it only if they ask."
 
 
 def _slug(label: str) -> str:

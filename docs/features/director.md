@@ -27,24 +27,26 @@ When a cooldown makes a mood unavailable, Orb pauses it without sending its
 negative prompt. Negative prompts are reserved for ordinary Director-driven
 deactivation.
 
-When **Pre-Writer Fragments** or the Agent is off, new replies have no active moods. Existing
-cooldowns still age, and saved state fragments still inject as configured.
+In **Workflows → Main**, enable **Main Workflows** and **Pre-Writer Fragments**
+to use moods. If either is off, Orb skips moods. Cooldowns still count down,
+and saved state still follows each fragment's **Inject** setting.
 
 ## Interactive fragments
 
-An interactive fragment is a value the Director fills in for the current turn.
-For example, a `pacing` fragment might produce `slow burn` or `time skip`.
+An interactive fragment can guide a scene, track state, edit a reply, or
+give you feedback. Its **Field Type** determines when it runs and which
+model handles it. For example, the Director might fill a `pacing` field
+with `slow burn` or `time skip`.
 
 Each interactive fragment has:
 
-- **ID**, **Label**, and **Description**, with the same purpose as a mood fragment.
-  `moods` and `retire` are reserved, because the Agent's tools already use them.
-- **Injection label**: the heading shown to the Writer, such as `Pacing:`
-- **Field type**: the shape of the value
-- **Required**: whether the Director must provide a value every turn
-
-The Description is read by the Director. The Injection label is read by the
-Writer. Describe the value you want and include examples when useful.
+- **ID** identifies the fragment. The Agent's tools reserve `moods` and `retire`.
+- **Label** is the display name in the fragment list.
+- **Injection Label** is the heading for the fragment's output or instructions.
+- **Field Type** selects the behavior described below.
+- **Description** tells the model what to do. Agentic fragments use
+  **Instructions** and decisions use **Question**.
+- **Required**, where available, tells the Director to provide a value each turn.
 
 ### Field types
 
@@ -57,7 +59,7 @@ Writer. Describe the value you want and include examples when useful.
 | **Recast** | An editing instruction applied to the completed reply. See [Recast Fragments](recast-fragments.md). |
 | **Rewrite** | An instruction the Editor follows to rewrite the whole completed reply. See [Rewrite Fragments](rewrite-fragments.md). |
 | **Decision** | A question the Judge answers at its place in the list: above the Director fragments it settles something the Director plans around, between them it rules on the plan so far, below them it judges the finished plan for the Writer. See [Decision Fragments](decision-fragments.md). |
-| **Agentic** | A job you write, done with the tools you pick before the reply. See [Agentic Fragments](agentic-fragments.md). |
+| **Agentic** | The Agent follows your instructions and can use read-only tools to prepare context for the Director, the Writer, or both. See [Agentic Fragments](agentic-fragments.md). |
 
 ## Macros and order
 
@@ -67,7 +69,10 @@ emission, and the Judge, later Director steps and the Writer all read that roll.
 A `pick` there stays fixed for that field. Put a macro in single backticks
 when you want the Director to see it as literal text.
 
-The **Judge & Director** list runs top to bottom. Each Director request sees
+The Director and Judge process the **Judge & Director** list from top to bottom.
+Agentic fragments start at the beginning of the turn. Their answers appear in
+the Writer's Scene Guidance in list order when **Inject** is **Writer** or
+**Both**. Each Director request sees
 the Questions of eligible decisions below the fields it fills, and the guidance
 from **Director** or **Both** decisions above them, in order. The Director also
 sees every **Writer** Question, wherever it sits. Only the Writer receives
@@ -93,8 +98,9 @@ see [Recast Fragments](recast-fragments.md#merged-calls).
 **Settings → Show Inspector in chat** shows each reply's turn details above its
 text instead of one reply at a time in the Inspector panel. A **Reasoning** block
 has a tab for each pass that wrote some; the **Inspector** block under it holds
-moods, decisions, feedback, state changes, tool calls and the
-injection block. Empty sections and empty blocks are left out.
+moods, decisions, agentic fragments, feedback, state changes, tool calls, and the
+**Injection Block**. Turn on **Settings → Show mood prompts** to include mood
+prompts in that block. Orb hides empty sections.
 
 A collapsed Inspector block keeps a summary line of active moods and decision
 outcomes. Opening or collapsing a block or section applies to every reply and to

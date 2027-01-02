@@ -48,8 +48,8 @@ class RehydrateAlreadyDoneError(ValueError):
 # Attachment rejection reasons are response strings displayed by frontend chips. Oversized entries without seed/metadata cannot
 # recover and are dropped; workflows must declare produces_artifacts to persist attachments. Routes also report
 # validator-specific rejection reasons verbatim.
-OVERSIZE_NO_METADATA_REASON = "too large to cache, no recovery metadata"
-WORKFLOW_NOT_PRODUCES_ARTIFACTS_REASON = "workflow does not declare produces_artifacts"
+OVERSIZE_NO_METADATA_REASON = "too large to cache and missing the settings needed to restore it"
+WORKFLOW_NOT_PRODUCES_ARTIFACTS_REASON = "this workflow does not support attachments"
 
 
 def project_rejected_attachment(a: Mapping[str, Any], originating_attachment_id: int | None) -> dict:

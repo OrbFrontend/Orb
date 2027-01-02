@@ -118,9 +118,9 @@ async def test_a_cards_agentic_fragment_is_skipped_and_kept_in_the_card(client):
         ({"gate_script": "user(0).echo > 5"}, "not written yet"),
         ({"agentic": {"situation": "{{scene_guidance}}"}}, "before the Director"),
         ({"agentic": {"situation": "{{last_message::5}}"}}, "takes no argument"),
-        ({"description": " "}, "the instructions"),
-        ({"agentic": {"tools": ["edit_message"]}}, "there is no edit_message"),
-        ({"state_inject": "off"}, "state_inject"),
+        ({"description": " "}, "Instructions are required"),
+        ({"agentic": {"tools": ["edit_message"]}}, "Unsupported tool groups (edit_message)"),
+        ({"state_inject": "off"}, "Set Inject"),
     ],
 )
 async def test_a_definition_that_could_not_run_before_the_director_is_refused(client, change, problem):

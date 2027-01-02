@@ -80,7 +80,7 @@ function _evaluationHtml(record) {
     <div class="decision-eval-body">
       ${
         record.replay_invalidated
-          ? `<div class="decision-reason">The message this was anchored to is gone, so the stored answer was not replayed.</div>`
+          ? `<div class="decision-reason">The original message is no longer available. Orb could not reuse the saved answer.</div>`
           : ""
       }
       ${_distributionHtml(record, type)}
@@ -103,7 +103,7 @@ function _skippedHtml(entry) {
     <span class="decision-meta">${esc(skipReasonText(entry.reason))}</span>
     ${
       entry.state_limit
-        ? `<div class="decision-skipped-sizes">state ${entry.oversize_state_bytes}/${entry.state_limit} B · question ${entry.oversize_question_bytes}/${entry.question_limit} B</div>`
+        ? `<div class="decision-skipped-sizes">Situation ${entry.oversize_state_bytes}/${entry.state_limit} B · Question ${entry.oversize_question_bytes}/${entry.question_limit} B</div>`
         : ""
     }
   </div>`;

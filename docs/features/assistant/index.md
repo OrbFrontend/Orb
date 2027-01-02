@@ -24,7 +24,7 @@ turn on **Think** in the [options](options.md) for harder requests.
 drawer's header. On a narrow screen it is in the header's actions menu, and in
 the document header as a speech-bubble icon.
 
-The panel opens on the right, in place of the Tools panel or the Inspector, and
+The panel opens on the right, in place of the Workflows panel or the Inspector, and
 stays open as you move between chats, documents, and the library. On a narrow
 screen it slides over the page; tap beside it or press Back to close it.
 

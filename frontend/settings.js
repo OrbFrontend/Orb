@@ -8,7 +8,7 @@ import { loadAgentModelConfigs, loadEndpoints, loadJudgeConfig, renderEndpoints 
 import { loadPersonas, updateUserBtn } from "./settings_personas.js";
 import { applySettings, loadSettingsRow, persistSettings } from "./settings_store.js";
 import { effectiveWorkflowEnabled, localMlReady, notify, S } from "./state.js";
-import { $, bumpThumbnails, esc, escAttr, formatBytes, toast } from "./utils.js";
+import { $, bumpThumbnails, esc, escAttr, formatBytes, plural, toast } from "./utils.js";
 import { validate } from "./validate.js";
 
 let _themes = null;
@@ -71,12 +71,12 @@ function toggleCard(on, name, inputAttrs, body, cardAttrs = "", labelAttrs = "")
 
 function renderSettings() {
   $("settings-form").innerHTML = `
-    ${toggleCard(S.hideUntilBaked, "Hide until baked", 'data-setting-toggle="hideUntilBaked"', '<div class="tool-card-desc" data-hide-until-baked-desc>Hide replies until completion.</div>', "", " data-setting-stop")}
-    ${toggleCard(S.preventPromptOverrides, "Prevent prompt overrides", 'data-setting-toggle="preventPromptOverrides"', '<div class="tool-card-desc">Ignore system prompt and post-history instructions from character cards.</div>', "", " data-setting-stop")}
+    ${toggleCard(S.hideUntilBaked, "Hide replies until complete", 'data-setting-toggle="hideUntilBaked"', '<div class="tool-card-desc" data-hide-until-baked-desc>Show each reply once generation finishes.</div>', "", " data-setting-stop")}
+    ${toggleCard(S.preventPromptOverrides, "Prevent prompt overrides", 'data-setting-toggle="preventPromptOverrides"', '<div class="tool-card-desc">Ignore system prompts and post-history instructions from character cards.</div>', "", " data-setting-stop")}
     ${toggleCard(S.lorebookRecursiveScan, "Recursive lorebook scan", 'data-setting-toggle="lorebookRecursiveScan"', '<div class="tool-card-desc">Keywords in active lorebook entries can trigger other entries.</div>', "", " data-setting-stop")}
     ${toggleCard(S.showChatAvatars, "Show avatars in chat", 'data-setting-toggle="showChatAvatars"', '<div class="tool-card-desc">Show the speaker\'s portrait beside each message.</div>', "", " data-setting-stop")}
-    ${toggleCard(S.inspectorInline, "Show Inspector in chat", 'data-setting-toggle="inspectorInline"', '<div class="tool-card-desc">Show turn details above chatbox rather than in side panel.</div>', "", " data-setting-stop")}
-    ${toggleCard(S.showMoodInjection, "Show moods injection", 'data-setting-toggle="showMoodInjection"', '<div class="tool-card-desc">Show mood prompts in Inspector\'s Injection Block.</div>', "", " data-setting-stop")}
+    ${toggleCard(S.inspectorInline, "Show Inspector in chat", 'data-setting-toggle="inspectorInline"', '<div class="tool-card-desc">Show turn details above each reply.</div>', "", " data-setting-stop")}
+    ${toggleCard(S.showMoodInjection, "Show mood prompts", 'data-setting-toggle="showMoodInjection"', '<div class="tool-card-desc">Include mood prompts in the Inspector\'s Injection Block.</div>', "", " data-setting-stop")}
     ${divider("Expression Playback")}
     <div id="expression-playback-settings" class="expression-settings"><div class="tool-card-desc">Loading…</div></div>
     ${divider("Local ML")}
@@ -134,8 +134,8 @@ function syncHideUntilBakedCard() {
   const desc = $("settings-form")?.querySelector("[data-hide-until-baked-desc]");
   if (!desc) return;
   desc.textContent = expressionPlaybackEnabled()
-    ? "Hide replies until completion. Characters with expressions always wait for the finished reply."
-    : "Hide replies until completion.";
+    ? "Show each reply once generation finishes. This always applies to characters with expressions."
+    : "Show each reply once generation finishes.";
 }
 
 const SETTING_TOGGLES = {
@@ -453,12 +453,12 @@ const TOOL_DEFS = [
   {
     id: "direct_scene",
     name: "Pre-Writer Fragments",
-    desc: "Runs moods, scene, decision fragments, and state before the Writer.",
+    desc: "Runs mood, scene, decision, and agentic fragments. Updates state set to “Before the Writer.”",
   },
   {
     id: "editor_apply_patch",
     name: "Output Auditor",
-    desc: "Scans for LLM slop and repetition, then surgically patches the draft.",
+    desc: "Checks the draft for unwanted phrases and repetition, then edits the flagged text.",
   },
 ];
 
@@ -489,7 +489,7 @@ export const AUDIT_TYPE_DEFS = [
   {
     key: "negated_narration",
     label: "Negated narration",
-    title: "Flag narration that repeatedly describes what does not happen (e.g. She doesn't answer.).",
+    title: "Flag repeated negative descriptions in narration, such as “She doesn't answer.”",
   },
   {
     key: "subject_fixation",
@@ -512,7 +512,7 @@ async function toggleWorkflowEnabled(wid, on) {
     const res = await api.post(`/workflows/${wid}/enabled`, { enabled: on });
     if (res && typeof res.workflow_enabled === "object") applySettings({ workflow_enabled: res.workflow_enabled });
   } catch (_e) {
-    toast("Failed to toggle workflow", true);
+    toast("Could not save the workflow setting.", true);
   }
   renderToolsPanel();
 }
@@ -526,7 +526,7 @@ function buildWorkflowToggleRows() {
     globalOn,
     "Secondary Workflows",
     'data-wf-action="settings:workflowsGlobal" data-wf-on="change"',
-    '<div class="tool-card-desc">Toggles everything below.</div>',
+    '<div class="tool-card-desc">Enables the workflows selected below.</div>',
   );
 
   const panels = new Map(S.workflowToolsPanelRenderers.map(({ workflowId, render }) => [workflowId, render]));
@@ -536,7 +536,7 @@ function buildWorkflowToggleRows() {
       const effOn = effectiveWorkflowEnabled(w.id);
       let body = "";
       if (!globalOn) {
-        body = '<div class="tool-card-desc"><em>Workflows globally off.</em></div>';
+        body = '<div class="tool-card-desc"><em>Secondary Workflows is off.</em></div>';
       } else if (effOn && panels.has(w.id)) {
         try {
           const piece = panels.get(w.id)();
@@ -561,7 +561,7 @@ function buildWorkflowToggleRows() {
 // A pass's "Individual fragment processing" box: one LLM call per fragment instead of one combined call.
 function individualFragmentsBox(what, checked, action) {
   return `<div class="lg-config">
-             <label class="lg-enforce-label" title="${what} More focused output; higher latency.">
+             <label class="lg-enforce-label" title="${what} This can improve focus but takes longer.">
                <input type="checkbox" ${checked ? "checked" : ""} data-wf-action="settings:${action}" data-wf-on="change">
                Individual fragment processing
              </label>
@@ -577,7 +577,7 @@ export function renderToolsPanel() {
     alOn,
     "Agentic Lorebook",
     'data-wf-action="settings:agenticLorebook" data-wf-on="change"',
-    '<div class="tool-card-desc">Lets the agent pick relevant lorebook entries. It sees keywords.</div>',
+    '<div class="tool-card-desc">The Director selects lorebook entries using the scene, entry names, and keywords.</div>',
   );
 
   const cardById = {};
@@ -594,11 +594,11 @@ export function renderToolsPanel() {
       extras = `<div class="lg-config">
              <div class="audit-types">${auditChecks}</div>
              <div class="audit-options">
-               <label class="lg-enforce-label" title="Marks the Editor's changes to the reply: additions in green, removals struck through in red.">
+               <label class="lg-enforce-label" title="Show additions in green and deletions in red with a strikethrough.">
                  <input type="checkbox" ${S.showEditorDiff ? "checked" : ""} data-wf-action="settings:editorDiff" data-wf-on="change">
                  Show diff highlights
                </label>
-               <label class="lg-enforce-label" title="Audits the reply after recast and rewrite fragments, so it also catches slop they add.">
+               <label class="lg-enforce-label" title="Check the reply after the Editor applies recast and rewrite fragments.">
                  <input type="checkbox" ${S.editorAuditAfterFragments ? "checked" : ""} data-wf-action="settings:editorAuditAfterFragments" data-wf-on="change">
                  Run after Fragments
                </label>
@@ -606,7 +606,7 @@ export function renderToolsPanel() {
            </div>`;
     else if (t.id === "direct_scene" && on)
       extras = individualFragmentsBox(
-        "Director fills each interactive fragment in its own LLM call.",
+        "The Director makes a separate model call for each scene fragment.",
         S.directorIndividualFragments,
         "individualFragments",
       );
@@ -623,10 +623,10 @@ export function renderToolsPanel() {
     editorOn,
     "Post-Writer Fragments",
     'data-wf-action="settings:editorEnabled" data-wf-on="change"',
-    `<div class="tool-card-desc">Runs feedback, recast/rewrite fragments, and state updated after the Writer.</div>${
+    `<div class="tool-card-desc">Runs recast, rewrite, and feedback fragments. Updates state set to “After the reply.”</div>${
       editorOn
         ? individualFragmentsBox(
-            "Editor applies each fragment in its own LLM call.",
+            "The Editor makes a separate model call for each fragment.",
             S.editorIndividualFragments,
             "editorIndividualFragments",
           )
@@ -1121,7 +1121,7 @@ async function showCleanupModal() {
   showModal(`
     <h2>Data Hygiene</h2>
     <div class="field">
-      <label for="attach-budget-mb">Artifact cache limit before auto-eviction (MB)</label>
+      <label for="attach-budget-mb">Image and audio cache limit (MB)</label>
       <input id="attach-budget-mb" type="number" min="50" step="50"
              value="${Math.round((S.settings?.attachment_cache_budget_bytes ?? 524288000) / 1048576)}">
     </div>
@@ -1135,11 +1135,11 @@ async function showCleanupModal() {
     <div class="field cleanup-targets">
       <label class="modal-checkbox-label">
         <input type="checkbox" id="cleanup-artifacts" checked>
-        <span>Image &amp; audio artifacts (regenerable)<span class="cleanup-size" id="cleanup-artifacts-size">…</span></span>
+        <span>Cached images and audio (can be recreated)<span class="cleanup-size" id="cleanup-artifacts-size">…</span></span>
       </label>
       <label class="modal-checkbox-label">
         <input type="checkbox" id="cleanup-logs">
-        <span>Agent logs (deleted for good)<span class="cleanup-size" id="cleanup-logs-size">…</span></span>
+        <span>Agent logs (permanently deleted)<span class="cleanup-size" id="cleanup-logs-size">…</span></span>
       </label>
     </div>
     <div class="modal-actions">
@@ -1159,15 +1159,17 @@ async function showCleanupModal() {
     const picked =
       ($("cleanup-artifacts").checked ? stats.artifacts.bytes : 0) + ($("cleanup-logs").checked ? stats.logs.bytes : 0);
     const total = picked + stats.free_bytes;
-    $("cleanup-db").textContent = `Database ${formatBytes(stats.db_bytes)} · this cleanup frees ~${formatBytes(total)}`;
+    $("cleanup-db").textContent =
+      `Database ${formatBytes(stats.db_bytes)} · Estimated space to reclaim ${formatBytes(total)}`;
     $("cleanup-go").disabled = total === 0;
   };
   const refresh = async () => {
     try {
       stats = await api.get(`/storage?days=${daysEl.value}`);
       $("cleanup-artifacts-size").textContent =
-        `${formatBytes(stats.artifacts.bytes)} · ${stats.artifacts.count} items`;
-      $("cleanup-logs-size").textContent = `${formatBytes(stats.logs.bytes)} · ${stats.logs.count} entries`;
+        `${formatBytes(stats.artifacts.bytes)} · ${plural(stats.artifacts.count, "item")}`;
+      $("cleanup-logs-size").textContent =
+        `${formatBytes(stats.logs.bytes)} · ${plural(stats.logs.count, "entry", "entries")}`;
       paint();
     } catch (_e) {
       toast("Failed to read storage usage", true);

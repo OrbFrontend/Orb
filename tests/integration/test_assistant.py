@@ -641,7 +641,7 @@ async def test_toggles_set_an_explicit_state_keep_other_keys_and_report_master_s
     await client.put_checked("/api/settings", json={"enable_agent": False})
     output = await toggle.run(toggle.arguments.model_validate({"toggle": "pre_writer", "enabled": True}))
     assert output.data["switches"]["pre_writer"] == {"stored": True, "effective": False}
-    assert "Agent" in output.data["note_gates"] and "no effect" in output.summary
+    assert "Main Workflows" in output.data["note_gates"] and "no effect" in output.summary
     assert (await get_settings())["enable_agent"] == 0
 
     for bad in ({"toggle": "pre_writer"}, {"toggle": "pre_writer", "enabled": "off"}, {"toggle": "api_key", "enabled": False}):

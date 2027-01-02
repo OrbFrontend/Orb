@@ -66,27 +66,27 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
     errors: list[str] = []
     stored = row.get("agentic")
     if stored is not None and not isinstance(stored, Mapping):
-        errors.append("agentic must be a JSON object")
+        errors.append("Agentic fragment settings must be a JSON object")
     settings = {**AGENTIC_DEFAULTS, **(stored if isinstance(stored, Mapping) else {})}
     low, high = WAIT_SECONDS_RANGE
     if type(settings["wait_seconds"]) is not int or not low <= settings["wait_seconds"] <= high:
-        errors.append(f"wait_seconds must be a whole number from {low} to {high}")
+        errors.append(f"Max wait must be a whole number from {low} to {high} seconds")
     tools = settings["tools"]
     if not isinstance(tools, Sequence) or isinstance(tools, str) or not all(isinstance(name, str) for name in tools):
-        errors.append("tools must be a list of names")
+        errors.append("Tools must be a list of tool group names")
         tools = ()
     if unknown := [name for name in tools if name not in AGENTIC_TOOLS]:
-        errors.append(f"tools: there is no {', '.join(unknown)}; there are {', '.join(AGENTIC_TOOLS)}")
+        errors.append(f"Unsupported tool groups ({', '.join(unknown)}). Choose from {', '.join(AGENTIC_TOOLS)}")
     if not isinstance(settings["think"], bool):
-        errors.append("think must be true or false")
+        errors.append("Think must be true or false")
     if not isinstance(settings["situation"], str) or not settings["situation"].strip():
-        errors.append("situation must not be empty")
+        errors.append("Situation is required")
     instructions = row.get("description")
     if not isinstance(instructions, str) or not instructions.strip():
-        errors.append("description must not be empty: it holds the instructions")
+        errors.append("Instructions are required")
     inject = row.get("state_inject") or DEFAULT_AGENTIC_INJECT
     if inject not in AGENTIC_INJECTS:
-        errors.append(f"state_inject must be one of {', '.join(AGENTIC_INJECTS)}")
+        errors.append("Set Inject to Director, Writer, or Both")
     if errors:
         return None, errors
     fid = str(row["id"])
@@ -120,7 +120,7 @@ AGENTIC_FINISHED = ("found", "nothing")
 # Stands for an Answer in the turn's log, which is exported with the chat: an Answer can quote another chat, so its text stays in
 # agentic_runs and is filled in where the log is read.
 _ANSWER_MARK = re.compile(r"\{\{agentic_answer::([0-9a-f]{32})\}\}")
-ANSWER_NOT_KEPT = "(what this fragment handed over is not kept here)"
+ANSWER_NOT_KEPT = "(fragment answer unavailable in this log)"
 _BRACE_PAIRS = re.compile(r"(?<=\{)(?=\{)|(?<=\})(?=\})")
 _NAMED_SOURCES = 3
 _SOURCE_NAME_CHARS = 80

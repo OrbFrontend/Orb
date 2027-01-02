@@ -9,8 +9,8 @@ comments, or other information that would not belong in the scene.
 ## Set one up
 
 1. Create or edit an [interactive fragment](director.md#interactive-fragments).
-2. Set **Field type** to **Feedback**.
-3. Set its Description and optional Injection label.
+2. Set **Field Type** to **feedback**.
+3. Enter a **Description** and **Injection Label**.
 4. Enable the fragment.
 
 Orb runs all enabled feedback fragments once the reply is finished and shown, on
@@ -25,6 +25,5 @@ when the condition holds on the final reply; see
 fragment is left. Card JSON stores the condition as `gate_script`. Feedback
 fragments have no Judge question.
 
-The global **Agent** toggle and **Post-Writer Fragments** in the Workflows panel
-must be on. Feedback uses the existing prompt context
-and adds a separate model step.
+Enable **Main Workflows** and **Post-Writer Fragments** under **Workflows → Main**.
+Feedback uses the existing prompt context and adds a separate model call.

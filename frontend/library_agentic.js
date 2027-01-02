@@ -18,17 +18,13 @@ const DEFAULT_INJECT = "writer";
 const TOOLS = [
   [
     "chats",
-    "Chats",
-    "Searches and reads messages, and reads what the state fragments hold. Before the model starts, chats with the current cast are searched for the words of your new message.",
+    "Chats and messages",
+    "Search chat history and read messages and state fragments. Orb first searches chats with the current cast for words from your latest message.",
   ],
-  ["characters", "Characters", "Reads character cards and your personas"],
-  ["lore", "Lore", "Reads the lore in effect, or every entry of a world"],
-  ["web", "Web", "Searches the web and reads pages"],
-  [
-    "library",
-    "Library",
-    "Finds anything in the library, every chat included, with a read-only query, and reads documents",
-  ],
+  ["characters", "Characters and personas", "Read character cards and personas."],
+  ["lore", "Worlds and lore", "Read active lorebook entries or all entries in a world."],
+  ["web", "Web", "Search the web and read web pages."],
+  ["library", "Library", "Run read-only queries across your library, including chats, and read saved documents."],
 ];
 
 const INJECTS = [
@@ -38,16 +34,16 @@ const INJECTS = [
 ];
 const INJECT_HINTS = {
   writer:
-    "Added to the Writer's prompt, not the Director's. Runs in parallel with the Director if the Agent's server has a free slot.",
-  director: "Added to the Director's prompt, not the Writer's. The Director starts after this fragment ends.",
-  both: "Added to the Director's and the Writer's prompts. The Director starts after this fragment ends.",
+    "Adds the answer to the Writer's Scene Guidance. The fragment can run alongside the Director if the Agent endpoint has a free slot.",
+  director: "The Director waits for the answer before planning the reply.",
+  both: "The Director waits for the answer before planning the reply. The Writer receives it in Scene Guidance.",
 };
 const SITUATION_MACROS = ["recent_history", "recent_history::10", "last_message", "description", "state"];
 
 // A value from a newer version stays listed, so opening and saving the form cannot replace it.
 function _options(choices, value) {
   const known = choices.some(([key]) => key === value);
-  return [...choices, ...(known ? [] : [[value, `${value} (not in this version)`]])]
+  return [...choices, ...(known ? [] : [[value, `${value} (unsupported)`]])]
     .map(([key, text]) => `<option value="${escAttr(key)}" ${key === value ? "selected" : ""}>${esc(text)}</option>`)
     .join("");
 }
@@ -60,7 +56,7 @@ const _el = (id) => document.getElementById(`agentic-${id}`);
 // The checklist of tools. One from a newer version stays listed and checked, so saving the form cannot drop it unseen.
 function _toolsHtml(chosen) {
   const unknown = chosen.filter((name) => !TOOLS.some(([known]) => known === name));
-  return [...TOOLS, ...unknown.map((name) => [name, `${name} (not in this version)`, ""])]
+  return [...TOOLS, ...unknown.map((name) => [name, `${name} (unsupported)`, ""])]
     .map(
       ([name, label, about]) =>
         `<label class="modal-checkbox-label" title="${escAttr(about)}"><input type="checkbox" value="${escAttr(name)}" ${chosen.includes(name) ? "checked" : ""}> ${esc(label)}</label>`,
@@ -73,16 +69,16 @@ export function agenticSettingsHtml(d) {
   const s = _settings(d);
   const problem = d.field_type === "agentic" ? d.agentic_problem : "";
   return `<div id="agentic-settings" style="${d.field_type === "agentic" ? "" : "display:none"}">
-    ${problem ? `<div class="field-warning agentic-note">This version cannot run it: ${esc(problem)}</div>` : ""}
+    ${problem ? `<div class="field-warning agentic-note">This fragment can't run. ${esc(problem)}</div>` : ""}
     <div class="field">
-      <label>Tools <span class="ifrag-label-hint">(what it may use; with none, it only thinks)</span></label>
+      <label>Tools <span class="ifrag-label-hint">(optional, read-only)</span></label>
       <div class="agentic-checks" id="agentic-tools" data-agentic>${_toolsHtml(s.tools)}</div>
     </div>
-    <div class="field"><label for="agentic-inject">Inject answer into</label>
+    <div class="field"><label for="agentic-inject" title="Which passes receive the fragment's answer">Inject</label>
       <select id="agentic-inject" data-agentic>${_options(INJECTS, (d.field_type === "agentic" && d.state_inject) || DEFAULT_INJECT)}</select>
       <div class="field-hint" id="agentic-inject-hint"></div></div>
     <div class="field-hint" id="agentic-sent-hint"></div>
-    <div class="field-warning agentic-note" id="agentic-risk" style="display:none">It searches the web and also reads from your chats or library. A web page could contain text that tricks the model into putting private text, such as lines from your chats, into a search. Switch it on only if you accept that.</div>
+    <div class="field-warning agentic-note" id="agentic-risk" style="display:none">A web page could trick the model into including private information in a search query. To limit that risk, use a separate fragment for web searches.</div>
     <div class="field-warning agentic-note" id="agentic-no-server" style="display:none"></div>
   </div>`;
 }
@@ -97,15 +93,15 @@ export function agenticAdvancedHtml(d) {
   return `<details class="agentic-advanced" id="agentic-advanced" style="${d.field_type === "agentic" ? "" : "display:none"}">
     <summary><span class="reasoning-summary-arrow">${CHEVRON_RIGHT_ICON}</span>Advanced</summary>
     <div class="field">
-      <label for="agentic-situation">Situation <span class="ifrag-label-hint">(what it is shown before it starts)</span></label>
+      <label for="agentic-situation">Situation <span class="ifrag-label-hint">(context sent to the Agent)</span></label>
       <textarea id="agentic-situation" class="autosize" style="--rows:5" placeholder="${escAttr(DEFAULT_SITUATION)}">${esc(s.situation)}</textarea>
       <div class="decision-macros">${chips}</div>
     </div>
     <div class="field-row agentic-limits">
-      <div class="field field-narrow"><label for="agentic-wait">Wait at most (s)</label>
-        <input id="agentic-wait" type="number" min="2" max="60" step="1" value="${escAttr(s.wait_seconds)}" title="How long the turn waits for it once it has nothing else to do. After that the reply goes on without it."></div>
+      <div class="field field-narrow"><label for="agentic-wait">Max wait (s)</label>
+        <input id="agentic-wait" type="number" min="2" max="60" step="1" value="${escAttr(s.wait_seconds)}" title="Once Orb needs the answer, it waits up to this many seconds before continuing without it."></div>
       <div class="field agentic-checks">
-        <label class="modal-checkbox-label" title="Let the model reason before each step: slower, and sometimes better"><input type="checkbox" id="agentic-think" ${s.think ? "checked" : ""}> Think</label>
+        <label class="modal-checkbox-label" title="Let the model reason before each step. This can take longer."><input type="checkbox" id="agentic-think" ${s.think ? "checked" : ""}> Think</label>
       </div>
     </div>
     <div id="agentic-gates"></div>
@@ -120,23 +116,20 @@ function _agentHost() {
   return URL.parse?.(url)?.host || url;
 }
 
-/** Say which prompts get the answer, which chats can be read, and what is sent where. */
+/** Explain who receives the answer and where Orb sends the fragment's data. */
 function _paintHints(tools) {
   const inject = _el("inject").value;
   const limited =
     document.getElementById("interactive-frag-condition").value.trim() ||
     Number(document.getElementById("interactive-frag-cooldown").value) > 0;
-  const slow = inject === "writer" || limited ? "" : " A cooldown or a condition gate makes it run on fewer turns.";
+  const slow =
+    inject === "writer" || limited ? "" : " Use a cooldown or condition gate to run this fragment less often.";
   _el("inject-hint").textContent = `${INJECT_HINTS[inject] || ""}${slow}`;
-  const chats = tools.includes("chats")
-    ? "Its chat tools can read the current branch of every chat; the model chooses which. "
-    : "";
   const host = _agentHost();
-  const searches = tools.includes("web")
-    ? " Its web search queries are sent to the SearXNG server, which passes them to search engines."
-    : "";
+  const inputs = tools.length ? "instructions, context, and tool results" : "instructions and context";
+  const searches = tools.includes("web") ? " SearXNG forwards search queries to search engines." : "";
   _el("sent-hint").textContent =
-    `${chats}Everything it is shown or reads is sent to the Agent's model${host ? ` at ${host}` : ""}.${searches}`;
+    `Orb sends the fragment's ${inputs} to your Agent endpoint${host ? ` at ${host}` : ""}.${searches}`;
 }
 
 /** Show the agentic parts for an agentic fragment, and say what its settings do. */
@@ -159,7 +152,9 @@ export function syncAgenticControls() {
   show("risk", web && tools.length > 1);
   show("no-server", web && !S.settings?.searxng_url);
   _el("no-server").textContent =
-    `No search server is set, so ${tools.length === 1 ? "this fragment is skipped" : "its web search will not work"}. Set a SearXNG URL in the Assistant's options.`;
+    tools.length === 1
+      ? "Orb skips this web-only fragment until you set the SearXNG URL under Assistant → Options."
+      : "Web search is unavailable. Set the SearXNG URL under Assistant → Options to enable it.";
   _paintHints(tools);
 }
 

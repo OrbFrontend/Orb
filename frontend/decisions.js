@@ -41,21 +41,21 @@ export function outcomeLabel(type, key) {
 
 // Unknown reasons remain visible instead of being swallowed.
 const SKIP_REASONS = {
-  resting: "Resting on cooldown",
+  resting: "On cooldown",
   not_configured: "No Judge endpoint is configured",
-  invalid_definition: "The definition is not valid",
-  empty_input: "The situation rendered empty",
-  unavailable_context: "A macro had no value on this turn",
-  oversized_input: "The rendered request was over the size limit",
-  budget_exhausted: "The stage ran out of its request budget",
+  invalid_definition: "Invalid decision settings",
+  empty_input: "The Situation was empty after expanding macros",
+  unavailable_context: "A macro was unavailable this turn",
+  oversized_input: "The request exceeded the size limit",
+  budget_exhausted: "The step reached its request limit",
   transport_failure: "The provider could not be reached",
   timeout: "The provider did not answer in time",
   invalid_answer: "The answer was missing or unusable",
-  low_confidence: "Gated below the confidence floor",
-  missing_anchor: "The message this was anchored to is gone",
+  low_confidence: "Confidence was below the minimum",
+  missing_anchor: "The original message is no longer available",
   director_off: "Needs the Director, which is off", // recorded by older turns only
-  no_director_after: "Injects into the Director only, but runs after its last fragment",
-  no_plan: "The Director fragment above it gave no value to judge",
+  no_director_after: "Inject is set to Director, but this decision runs after the last Director fragment",
+  no_plan: "The preceding Director fragment returned no value",
 };
 
 export function skipReasonText(reason) {
@@ -69,5 +69,5 @@ export function skipNoticeText(skipped = []) {
   const reasons = [...new Set(failed.map((entry) => skipReasonText(entry.reason)))];
   const subject =
     failed.length === 1 ? failed[0].fragment_label || failed[0].fragment_id : `${failed.length} decisions`;
-  return `${subject} skipped: ${reasons.join("; ").toLowerCase()}`;
+  return `${subject} skipped. ${reasons.join(". ")}`;
 }

@@ -632,7 +632,7 @@ function _renderInspectorMain() {
        ${decHtml}
        ${fbHtml}
        ${stateHtml}
-       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see director output</div>`}`;
+       ${fbHtml || stateHtml || decHtml ? "" : `<div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see turn details.</div>`}`;
     });
     return;
   }

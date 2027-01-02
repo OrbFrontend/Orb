@@ -38,7 +38,7 @@ async def _access_counter(db) -> int:
 
 async def test_rehydrate_preconditions_return_409(client):
     response = await _rehydrate(client, await seed_attachment(client))
-    assert response.status_code == 409 and "bytes are present" in response.json()["detail"]
+    assert response.status_code == 409 and "already available" in response.json()["detail"]
     # Seed the invalid legacy row directly: the public eviction helper refuses to destroy rows that cannot be regenerated.
     response = await _rehydrate(client, await seed_attachment(client, seed=None, insert_as_evicted=True))
     assert response.status_code == 409 and "seed" in response.json()["detail"]

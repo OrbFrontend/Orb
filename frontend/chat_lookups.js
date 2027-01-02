@@ -7,24 +7,24 @@ import { esc, escAttr } from "./utils.js";
 
 // Run status -> its pill's text and modifier.
 const STATUSES = {
-  found: ["handed over", " active"],
+  found: ["injected", " active"],
   nothing: ["nothing to add", ""],
-  limit: ["gave up", " warn"],
-  late: ["too late", " warn"],
+  limit: ["limit reached", " warn"],
+  late: ["timed out", " warn"],
   failed: ["failed", " warn"],
   skipped: ["skipped by you", ""],
   stopped: ["stopped", ""],
 };
 
 const SKIP_REASONS = {
-  invalid: "This version cannot run it",
-  resting: "Resting on cooldown",
-  condition: "Its condition did not hold",
-  no_message: "There was no message of yours to work on",
-  no_search_server: "It only has web tools, and no search server is set in the Assistant's options",
+  invalid: "Invalid fragment settings",
+  resting: "On cooldown",
+  condition: "Condition gate not met",
+  no_message: "No message to process",
+  no_search_server: "This fragment needs web search. Set the SearXNG URL under Assistant → Options.",
   // Only in the logs of replies written before the tools could be picked.
-  nothing_to_look_up: "The whole chat was in view already",
-  failed: "It could not be prepared",
+  nothing_to_look_up: "The full chat was already in context",
+  failed: "Orb couldn't start the fragment",
 };
 
 const _count = (n, word) => `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
@@ -60,7 +60,7 @@ function _sourceHtml(source) {
 function _sourcesHtml(sources) {
   const shown = (sources || []).filter((source) => ["message", "page"].includes(source.kind));
   if (!shown.length) return "";
-  const head = shown.every((source) => source.cited === false) ? "It named no sources. It read:" : "Sources:";
+  const head = shown.every((source) => source.cited === false) ? "Sources consulted but not cited" : "Cited sources";
   return `<div class="decision-meta lookup-sources-head">${head}</div><ul class="lookup-sources">${shown.map((source) => `<li>${_sourceHtml(source)}</li>`).join("")}</ul>`;
 }
 
@@ -79,7 +79,7 @@ function _runHtml(run) {
   const answer = run.answer
     ? `<div class="decision-guidance">${esc(run.answer)}</div>`
     : run.status === "found"
-      ? `<div class="decision-guidance decision-guidance-empty">What it handed over is not kept here.</div>`
+      ? `<div class="decision-guidance decision-guidance-empty">The answer is unavailable in this log.</div>`
       : "";
   return `<details class="decision-eval"${run.status === "found" ? " open" : ""}>
     <summary>
@@ -102,7 +102,7 @@ function _skippedHtml(entry) {
   return `<div class="decision-skipped-row">
     <span class="decision-skipped-name">${esc(entry.label || entry.fragment_id)}</span>
     <span class="inspect-chip pill">skipped</span>
-    <span class="decision-meta">${esc(reason)}${entry.detail ? `: ${esc(entry.detail)}` : ""}</span>
+    <span class="decision-meta">${esc(reason)}${entry.detail ? `. ${esc(entry.detail)}` : ""}</span>
   </div>`;
 }
 

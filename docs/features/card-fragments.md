@@ -56,7 +56,7 @@ stopping the import.
 | `enabled: false` | Fragment is skipped |
 | Duplicate IDs in one card | The first fragment is kept |
 | Unknown `field_type` | Uses `string` |
-| `agentic` | Kept in the card and skipped: Orb does not run an [agentic fragment](agentic-fragments.md) that comes with a character |
+| `agentic` | Orb keeps [agentic fragments](agentic-fragments.md) in the character card and skips them during generation |
 | Missing or unknown state setting | Uses the default: `value`, `after_reply`, `both`, no entry limit |
 
 Valid interactive field types are `string`, `array`, `state`, `feedback`,

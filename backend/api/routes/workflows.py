@@ -633,10 +633,10 @@ async def api_rehydrate_attachment(
     if anchor is None or anchor["conversation_id"] != cid:
         raise HTTPException(status_code=404, detail="Message not found in conversation")
     if att.get("data_b64") != EVICTED_MARKER:
-        raise HTTPException(status_code=409, detail="Attachment bytes are present; nothing to rehydrate")
+        raise HTTPException(status_code=409, detail="The attachment is already available.")
     seed = att.get("seed")
     if not seed:
-        raise HTTPException(status_code=409, detail="Attachment has no stored seed; cannot rehydrate")
+        raise HTTPException(status_code=409, detail="Orb cannot restore this attachment without a saved seed.")
 
     # Gate before the root lock: rehydrate re-synthesizes evicted bytes by running the workflow's generative REROLL_GEN hook (an
     # LLM call for tts) -- the same hook reroll-gen gates -- so a disabled workflow must not fire it. An artifact evicted while
@@ -668,7 +668,7 @@ async def _rehydrate(cid: str, mid: int, aid: int, seed: str, settings_snapshot:
         # past the pre-lock check and double the reroll_gen LLM call before the cache helper's transactional recheck
         # deduplicates the bytes write.
         if att.get("data_b64") != EVICTED_MARKER:
-            raise HTTPException(status_code=409, detail="Attachment bytes are present; nothing to rehydrate")
+            raise HTTPException(status_code=409, detail="The attachment is already available.")
         wid = att.get("workflow_id")
         sub = get_subscription(wid, HookType.REROLL_GEN) if wid else None
         if sub is None:
@@ -695,12 +695,14 @@ async def _rehydrate(cid: str, mid: int, aid: int, seed: str, settings_snapshot:
         except RehydrateAlreadyDoneError:
             # Race with a concurrent rehydrate that already restored the bytes. End state is correct; surface as 409 so the
             # client treats it as success rather than the generic 500.
-            raise HTTPException(status_code=409, detail="Attachment bytes are present; nothing to rehydrate") from None
+            raise HTTPException(status_code=409, detail="The attachment is already available.") from None
         except LookupError:
             raise HTTPException(status_code=404, detail="Attachment was deleted during the render") from None
         except ValueError:
             logger.exception("rehydrate write failed for attachment %r", scrub_log(aid))
-            raise HTTPException(status_code=500, detail="rehydrate write failed; see server logs") from None
+            raise HTTPException(
+                status_code=500, detail="Could not save the restored attachment. Check the server logs."
+            ) from None
 
         return {"attachment_id": aid}
 
@@ -785,7 +787,7 @@ async def api_get_workflow_attachment_content(aid: int, request: Request):
     if att is None:
         raise HTTPException(status_code=404, detail="Attachment not found")
     if att["data_b64"] == EVICTED_MARKER:
-        raise HTTPException(status_code=410, detail="Attachment bytes were evicted")
+        raise HTTPException(status_code=410, detail="This attachment is no longer in the cache.")
     return attachment_content_response(att["data_b64"], att["mime_type"], request)
 
 
@@ -817,7 +819,7 @@ async def api_export_workflow_attachment(aid: int):
     with hook_failures("export hook", wid, aid, defect="Export handler raised; see server logs"):
         exported = await sub.callable(ctx)
     if exported is None:
-        raise HTTPException(status_code=410, detail="Attachment bytes were evicted")
+        raise HTTPException(status_code=410, detail="This attachment is no longer in the cache.")
     if not isinstance(exported, ExportedFile) or not exported.data:
         logger.error("export hook %r returned no file for attachment %r", scrub_log(wid), scrub_log(aid))
         raise HTTPException(status_code=500, detail="Export handler returned no file")

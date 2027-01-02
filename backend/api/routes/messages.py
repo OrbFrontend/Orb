@@ -331,9 +331,7 @@ async def api_prose_rewrite_message(
     settings = await get_settings()
     config = resolve_config(settings)
     if config is None:
-        raise HTTPException(
-            status_code=503, detail="Prose rewriter unavailable: turn it on and download a model in Workflow → Secondary"
-        )
+        raise HTTPException(status_code=503, detail="Enable Prose Rewriter and download a model under Workflows → Secondary.")
     return pipeline_sse_response(lambda tok: _stream_prose_rewrite_message(cid, msg_id, config, tok, selection), request, cid)
 
 

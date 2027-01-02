@@ -141,7 +141,7 @@
       <div class="chat-actions">
         <button class="btn btn-sm" id="user-profile-btn" data-wf-action="personas:open" title="User profile" aria-label="User profile">👤</button>
         <button class="btn btn-sm asst-launch" id="assistant-btn" data-wf-action="assistant:toggle" title="Assistant" aria-label="Assistant" aria-controls="assistant-panel">🤖<span class="btn-label">Assistant</span><span class="asst-launch-mark" aria-hidden="true"></span></button>
-        <button class="btn btn-sm" id="tools-panel-btn" data-wf-action="settings:toggleToolsPanel" title="Agentic Tools &amp; Workflows" aria-label="Workflow">🛠️<span class="btn-label">Workflow</span></button>
+        <button class="btn btn-sm" id="tools-panel-btn" data-wf-action="settings:toggleToolsPanel" title="Workflows" aria-label="Workflows">🛠️<span class="btn-label">Workflows</span></button>
         <button class="btn btn-sm" id="inspector-toggle" data-chat-action="inspector" title="Inspector" aria-label="Inspector">🔍<span class="btn-label">Inspector</span></button>
       </div>
     </div>
@@ -198,9 +198,9 @@
         <span id="doc-save-state" class="doc-save-state"></span>
       </div>
       <button class="btn btn-sm asst-launch" id="doc-assistant-btn" data-wf-action="assistant:toggle" title="Assistant" aria-controls="assistant-panel">🤖 Assistant<span class="asst-launch-mark" aria-hidden="true"></span></button>
-      <button class="btn btn-sm" id="doc-workflow-btn" title="Output Auditor &amp; Phrase Bank">🛠️ Workflow</button>
+      <button class="btn btn-sm" id="doc-workflow-btn" title="Document workflows">🛠️ Workflows</button>
       <button class="asst-launch" id="doc-assistant-mobile-btn" data-wf-action="assistant:toggle" title="Assistant" aria-label="Assistant" aria-controls="assistant-panel"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M21 12a8 8 0 0 1-11.6 7.1L4 20l1-4.4A8 8 0 1 1 21 12z"/></svg><span class="asst-launch-mark" aria-hidden="true"></span></button>
-      <button id="doc-workflow-mobile-btn" title="Output Auditor &amp; Phrase Bank" aria-label="Workflow"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button>
+      <button id="doc-workflow-mobile-btn" title="Document workflows" aria-label="Workflows"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true" focusable="false"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button>
     </div>
     <details id="doc-help">
       <summary id="doc-help-summary">How to prompt</summary>
@@ -267,12 +267,12 @@ Write a haiku about the sea.&lt;|im_end|&gt;
           <span class="tool-card-name">Main Workflows</span>
           <label class="tog"><input type="checkbox" id="agent-enable-chk" checked data-wf-action="settings:agentEnabled" data-wf-on="change"><span class="tog-slider"></span></label>
         </div>
-        <div class="tool-card-desc">Enables the core chat pipeline.</div>
+        <div class="tool-card-desc">Enables fragments, Agentic Lorebook, the Output Auditor, and Dynamic World proposals.</div>
       </div>
       <div id="tools-list"></div>
       <div class="phrase-bank-foot">
         <button class="btn btn-sm btn-block" data-wf-action="settings:phraseBank" style="margin-bottom: 8px;">📚 Phrase Bank</button>
-        <div style="font-size: var(--fs-xs); color: var(--text-muted); text-align: center;">Manage banned/overused phrases</div>
+        <div style="font-size: var(--fs-xs); color: var(--text-muted); text-align: center;">Manage banned and overused phrases.</div>
       </div>
     </div>
     <div id="tools-pane-secondary" class="hidden"><div id="tools-list-secondary"></div></div>
@@ -285,7 +285,7 @@ Write a haiku about the sea.&lt;|im_end|&gt;
       <button type="button" class="tab-button" id="inspector-tab-state" data-inspector-tab="state">State</button>
     </div>
     <div id="inspector-pane-main">
-      <div id="inspector-content"><div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see director output</div></div>
+      <div id="inspector-content"><div style="color:var(--text-muted);font-size:var(--fs-sm);">Send a message to see turn details.</div></div>
       <div id="inspector-workflow-content"></div>
     </div>
     <div id="inspector-pane-state" class="hidden"><div id="state-panel-content"></div></div>
@@ -297,9 +297,9 @@ Write a haiku about the sea.&lt;|im_end|&gt;
       <button type="button" class="btn btn-xs asst-head-btn asst-clear" id="assistant-clear" data-wf-action="assistant:clear" title="Clear this conversation with the assistant" aria-label="Clear the assistant conversation"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/></svg><span>Clear</span></button>
     </div>
     <div class="asst-options hidden" id="assistant-options" data-wf-action="assistant:option" data-wf-on="change">
-      <label class="asst-option" title="Let the model think before each step: slower, but steadier on harder requests"><span>Think</span><span class="tog"><input type="checkbox" id="assistant-think"><span class="tog-slider"></span></span></label>
+      <label class="asst-option" title="Let the model reason before each step. This can take longer."><span>Think</span><span class="tog"><input type="checkbox" id="assistant-think"><span class="tog-slider"></span></span></label>
       <label class="asst-option" title="Let the assistant read a reference guide, such as how macros or fragment conditions work, when a request needs it"><span>Skills</span><span class="tog"><input type="checkbox" data-category="skills" checked><span class="tog-slider"></span></span></label>
-      <div class="asst-options-label">Tools the assistant may use</div>
+      <div class="asst-options-label">Tools the assistant can use</div>
       <label class="asst-option" title="Read, create and edit cards and personas"><span>Characters and personas</span><span class="tog"><input type="checkbox" data-category="characters" checked><span class="tog-slider"></span></span></label>
       <label class="asst-option" title="Read and edit messages, start and branch chats, regenerate or continue replies"><span>Chats and messages</span><span class="tog"><input type="checkbox" data-category="chats" checked><span class="tog-slider"></span></span></label>
       <label class="asst-option" title="Read, create and edit lorebooks and their entries, and link them to chats and characters"><span>Worlds and lore</span><span class="tog"><input type="checkbox" data-category="lore" checked><span class="tog-slider"></span></span></label>

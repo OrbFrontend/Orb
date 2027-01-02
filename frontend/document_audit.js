@@ -5,7 +5,7 @@ import { closeUtilityPanel, isUtilityPanelOpen, openUtilityPanel } from "./panel
 import { AUDIT_TYPE_DEFS, showPhraseBankModal } from "./settings.js";
 import { persistSettings } from "./settings_store.js";
 import { S, subscribe } from "./state.js";
-import { $, esc, escAttr, toast } from "./utils.js";
+import { $, esc, escAttr, plural, toast } from "./utils.js";
 
 const DOC_AUDIT_KEYS = [
   "banned_phrases",
@@ -64,7 +64,7 @@ export function renderDocAuditPane() {
   const config = on
     ? `<div class="lg-config">
          <div class="audit-types">${checks}</div>
-         <label class="lg-enforce-label" title="After an audit with findings, automatically run one LLM patch call that rewrites the flagged spans in the generated run. Off by default: it is an extra LLM call.">
+         <label class="lg-enforce-label" title="Use one extra model call to rewrite flagged text after generation.">
            <input type="checkbox" id="doc-audit-autopatch-chk" ${autopatch ? "checked" : ""}>
            Auto-patch after generation
          </label>
@@ -81,7 +81,7 @@ export function renderDocAuditPane() {
           <span class="tog-slider"></span>
         </label>
       </div>
-      <div class="tool-card-desc">Scans each generation for LLM slop and repetition. Findings appear below and can be patched in place.</div>
+      <div class="tool-card-desc">Checks generated text for unwanted phrases and repetition. Review the findings below and patch the flagged text in place.</div>
       ${config}
     </div>
     <div class="doc-audit-phrasebank">
@@ -144,17 +144,17 @@ registerActions("docRewriter", {
 function statusText(r) {
   if (r.status === "auditing") return "Auditing…";
   if (r.status === "patching") return "Patching…";
-  if (r.status === "error") return "Failed — try Audit again";
+  if (r.status === "error") return "Audit failed. Try again.";
   const parts = [];
   if (r.patchedCount != null) parts.push(`Patched ${r.patchedCount}`);
   if (r.skipped === "no_complete_sentence") parts.push("No complete sentence to audit");
-  else if (r.skipped === "no_addressable_findings") parts.push("Nothing patchable — rewrite by hand");
+  else if (r.skipped === "no_addressable_findings") parts.push("No automatic fixes available. Edit the text manually.");
   else if (r.report) {
     parts.push(
       r.report.total_issues === 0 ? "Clean" : `${r.report.total_issues} issue${r.report.total_issues === 1 ? "" : "s"}`,
     );
   }
-  if (r.tailExcluded) parts.push("truncated tail excluded");
+  if (r.tailExcluded) parts.push("incomplete final sentence excluded");
   if (isStale(r)) parts.push("edited since audit");
   return parts.join(" · ");
 }
@@ -165,7 +165,7 @@ const _ids = (list) => ((list || []).length ? `<span class="doc-audit-id">[${(li
 function jumpButton(r, cls, text, inner) {
   const attrs =
     isStale(r) && locate(r, text) < 0
-      ? 'disabled title="No longer in the text"'
+      ? 'disabled title="This passage is no longer in the document."'
       : `data-wf-action="docAudit:reveal" data-text="${escAttr(text)}" title="Show in the document"`;
   return `<button type="button" class="${cls} doc-audit-jump" ${attrs}>${inner}</button>`;
 }
@@ -289,7 +289,7 @@ function revealFinding(el) {
   const r = S.docAuditResults;
   if (!runIsCurrent(r)) return;
   const at = locate(r, el.dataset.text);
-  if (at < 0) toast("No longer in the text");
+  if (at < 0) toast("This passage is no longer in the document.");
   else _ctx.selectRange(at, at + el.dataset.text.length);
 }
 
@@ -389,7 +389,7 @@ async function runPatch() {
     if (S.docAuditResults !== r) return;
     if (!runIsCurrent(r) || r.draft !== draft) {
       r.status = "done";
-      if (S.activeDocId === r.docId) toast("The text changed while patching — patch discarded", true);
+      if (S.activeDocId === r.docId) toast("The text changed before the patch could be applied.", true);
       return;
     }
     if (res.patch_count > 0 && res.patched_draft !== draft && _ctx.applyPatchedRun(r, res.patched_draft)) {
@@ -402,7 +402,7 @@ async function runPatch() {
     r.errors = res.errors || [];
     r.skipped = res.skipped;
     r.status = "done";
-    if (r.errors.length) toast(`${r.errors.length} patch(es) did not apply`, true);
+    if (r.errors.length) toast(`${plural(r.errors.length, "patch", "patches")} could not be applied.`, true);
   } catch (e) {
     if (S.docAuditResults === r) r.status = "error";
     toast(`Patch failed: ${e.message}`, true);

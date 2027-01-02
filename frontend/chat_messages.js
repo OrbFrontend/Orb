@@ -226,7 +226,7 @@ async function rewriteMessageProse(msgId, button) {
     if (!result) throw new Error("Prose rewrite stream ended before completion");
   } catch (e) {
     if (op.stopping || e?.name === "AbortError") toast("Prose rewrite stopped");
-    else if (e.status === 503) toast("Turn on the Prose Rewriter and download a model in Workflow → Secondary");
+    else if (e.status === 503) toast("Enable Prose Rewriter and download a model under Workflows → Secondary.");
     else {
       console.error("prose rewrite failed", e);
       toast(e.message || "Prose rewrite failed", true);

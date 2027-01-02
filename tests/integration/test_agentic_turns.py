@@ -465,11 +465,10 @@ async def test_lookups_keep_a_slot_free_for_the_chat_and_go_first_when_it_is_the
     model.release.clear()
     llm_mock.enqueue_writer("A reply.")
     warnings = _data(await _run(handle_turn(cid, "The brass key, again?")), "warning")
-    assert [warning["sentence"].split(" the ")[0] for warning in warnings] == [
-        "It was still working after",
-        "It did not get its turn within",
-        "It did not get its turn within",
-    ]
+    assert len(warnings) == 3
+    assert "still running" in warnings[0]["sentence"]
+    assert all("still queued" in warning["sentence"] for warning in warnings[1:])
+    assert all("1-second wait" in warning["sentence"] for warning in warnings)
 
 
 async def test_a_servers_slots_are_forgotten_only_when_it_has_no_such_route_and_never_hold_up_a_stop():

@@ -176,7 +176,7 @@ function validateInteractiveFragment(data) {
 
   if (data.field_type === "agentic") {
     if (!data.description?.trim()) return { valid: false, error: "Instructions are required" };
-    const wait = integerRange(data.agentic.wait_seconds, 2, 60, "Wait at most");
+    const wait = integerRange(data.agentic.wait_seconds, 2, 60, "Max wait (seconds)");
     if (!wait.valid) return wait;
   }
 

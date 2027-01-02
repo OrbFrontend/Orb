@@ -22,7 +22,7 @@ import {
 import { closeModal, closeSubModal, confirmDelete, showModal, showSubModal } from "./modal.js";
 import { S, subscribe, upgradeLegacyFragment } from "./state.js";
 import { refreshState, updateStateTab } from "./state_panel.js";
-import { $, boolFlag, esc, escAttr, toast } from "./utils.js";
+import { $, boolFlag, esc, escAttr, plural, toast } from "./utils.js";
 import { validate } from "./validate.js";
 
 const _dragAndDropContainers = new WeakSet();
@@ -72,18 +72,18 @@ export function renderMoodFragments() {
 function _moodFragFormHtml(d, lockId) {
   return `<div class="align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(unique identifier)</span></label>
         <input id="frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="terse"></div>
-      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(display name)</span></label>
         <input id="frag-label" value="${escAttr(d.label)}" placeholder="Terse"></div>
     </div>
-    <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(tells the Director when to activate)</span></label>
-      <input id="frag-desc" value="${escAttr(d.description)}" placeholder="The scene is finalizing and deserves a spontaneous haiku."></div>
-    <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into the writer context when this mood is active)</span></label>
-      <textarea id="frag-text" class="autosize" style="--rows:4" placeholder="Write the reply like a haiku, strictly following haiku format (5-7-5).">${esc(d.prompt_text)}</textarea></div>
+    <div class="field"><label>Description <span style="font-size:var(--fs-xs);color:var(--text-muted)">(when the Director should activate this mood)</span></label>
+      <input id="frag-desc" value="${escAttr(d.description)}" placeholder="Use short replies during fast-paced action scenes."></div>
+    <div class="field"><label>Prompt Text <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected into Scene Guidance while active)</span></label>
+      <textarea id="frag-text" class="autosize" style="--rows:4" placeholder="Keep the reply to one or two short sentences.">${esc(d.prompt_text)}</textarea></div>
     <div class="field">
-      <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected if this fragment is removed next turn)</span></label>
-      <textarea id="frag-neg" class="autosize" style="--rows:3" placeholder="Stop writing like it's a haiku.">${esc(d.negative_prompt || "")}</textarea>
+      <label>Negative Prompt <span style="font-size:var(--fs-xs);color:var(--text-muted)">(injected when the Director deactivates this mood)</span></label>
+      <textarea id="frag-neg" class="autosize" style="--rows:3" placeholder="Return to the usual reply length.">${esc(d.negative_prompt || "")}</textarea>
     </div>
     <div class="field-row">
       <div class="field"><label>Cooldown (turns)</label>
@@ -179,20 +179,24 @@ const INTERACTIVE_LANES = [
   {
     id: "director",
     label: "Judge & Director",
-    hint: "Runs top to bottom: the Director directs the scene the writer works from, and a decision asks the Judge at its place",
+    hint: "The Judge and Director process fragments from top to bottom. Agentic fragments start when the turn begins.",
   },
   {
     id: "state",
     label: "State",
-    hint: "Kept across turns; updated by the Agent or by you in the Inspector's State tab",
+    hint: "State carries over between turns. The Agent can update it, or you can edit it in Inspector → State.",
   },
-  { id: "editor", label: "Editor", hint: "Acts on the reply after it is written" },
+  {
+    id: "editor",
+    label: "Editor",
+    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes.",
+  },
 ];
 
 // In the Director's lane for their order, but never fields it fills; mirrors backend is_director_fragment.
 const BESIDE_DIRECTOR_TYPES = new Set(["decision", "agentic"]);
 const _isDirectorFragment = (f) => _interactiveLane(f) === "director" && !BESIDE_DIRECTOR_TYPES.has(f.field_type);
-const CARD_AGENTIC_SKIP = "Skipped: Orb does not run agentic fragments that come with a character";
+const CARD_AGENTIC_SKIP = "Orb skips agentic fragments from character cards.";
 
 function _interactiveLane(f) {
   if (f.field_type === "state") return "state";
@@ -280,14 +284,17 @@ function _skipReasons(rows, enabled = (f) => boolFlag(f.enabled)) {
   const directors = live.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const skips = new Map();
   for (const f of rows) {
-    if (f.agentic_problem && enabled(f)) skips.set(f.id, `Skipped: this version cannot run it: ${f.agentic_problem}`);
+    if (f.agentic_problem && enabled(f)) skips.set(f.id, `Fragment skipped. ${f.agentic_problem}`);
   }
   live.forEach((f, i) => {
     if (f.field_type !== "decision") return;
     if ((!directors.length || i < directors[0]) && SCENE_GUIDANCE_MACRO.test(f.decision_state_template || "")) {
-      skips.set(f.id, "Skipped: its Situation reads {{scene_guidance}}, but it runs before any Director fragment");
+      skips.set(f.id, "Decision skipped. The Situation uses {{scene_guidance}} before the Director has prepared it.");
     } else if (directors.length && i > directors.at(-1) && f.decision_inject === "director") {
-      skips.set(f.id, "Skipped: it injects into the Director, but it runs after the last Director fragment");
+      skips.set(
+        f.id,
+        "Decision skipped. Inject is set to Director, but this decision runs after the last Director fragment.",
+      );
     }
   });
   return skips;
@@ -363,56 +370,54 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     label: "e.g. Pacing",
     injection_label: "e.g. Pacing",
     description: "Set the pace of the narration, e.g. 'slow', 'fast', 'time-skip'",
-    inj_hint: "sent to the writer",
-    desc_hint: "tells the Director what this is about",
+    inj_hint: "sent to the Writer",
+    desc_hint: "what the Director should provide",
   },
   array: {
     id: "e.g. plot_threads",
     label: "e.g. Plot Threads",
     injection_label: "e.g. Active Threads",
     description: "List the active plot threads, e.g. 'unresolved rivalry', 'looming deadline'",
-    inj_hint: "sent to the writer",
-    desc_hint: "tells the Director what this is about",
+    inj_hint: "sent to the Writer",
+    desc_hint: "what the Director should provide",
   },
   state: {
     id: "e.g. trust",
     label: "e.g. Trust",
     injection_label: "e.g. Trust",
-    description:
-      "How far the character trusts the user now, and what earned or cost it, e.g. 'wary: the user lied about the key'",
-    inj_hint: "state block heading",
+    description: "Track how much the character trusts the user and what changed that trust.",
+    inj_hint: "heading for the saved state",
     desc_hint: "tells the Agent what to record",
   },
   feedback: {
     id: "e.g. next_actions",
     label: "e.g. Next Actions",
     injection_label: "e.g. What you could do next",
-    description:
-      "A short out-of-character note shown to you after each reply, e.g. 'suggest what the player could do or say next'",
+    description: "Suggest two things the player could say or do next. Keep the suggestions short and out of character.",
     inj_hint: "shown to you",
-    desc_hint: "tells the Editor what this is about",
+    desc_hint: "what feedback the Editor should give you",
   },
   decision: {
     id: "e.g. outcome",
     label: "e.g. Outcome",
     injection_label: "e.g. Outcome",
-    inj_hint: "for Director & Writer",
+    inj_hint: "heading for the decision guidance",
   },
   agentic: {
     id: "e.g. long_memory",
     label: "e.g. Long Memory",
     injection_label: "e.g. From earlier chats",
     description:
-      "What to do before each reply, what to hand over, and when to hand over nothing, e.g. 'Find what earlier chats say about the people and places the new message names. Hand over the facts that matter now, in two sentences. Hand over nothing when it names none.'",
-    inj_hint: "heading above its answer",
-    desc_hint: "what to do before each reply, what to hand over, and when to hand over nothing",
+      "Search earlier chats for people or places mentioned in the latest message. Summarize relevant facts in up to two sentences. Return nothing if you find no matches.",
+    inj_hint: "heading for the answer",
+    desc_hint: "the Agent's task, what to return, and when to return nothing",
   },
   recast: {
     id: "e.g. tighten_dialogue",
     label: "e.g. Tighten Dialogue",
     injection_label: "e.g. Tighten Dialogue",
     description:
-      "Rewrite spoken dialogue to be shorter and more natural. Preserve meaning and characterization; do not change narration.",
+      "Shorten the dialogue while preserving each speaker's voice and meaning. Leave the narration unchanged.",
     inj_hint: "sent to the Editor",
     desc_hint: "editing instruction for the Editor",
   },
@@ -420,8 +425,7 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     id: "e.g. trim",
     label: "e.g. Trim",
     injection_label: "e.g. Trim",
-    description:
-      "Combine wordy phrases into fewer, more impactful words, and drop filler and loose beats that add nothing to the scene.",
+    description: "Tighten the prose. Remove filler and repeated details while preserving the events of the scene.",
     inj_hint: "sent to the Editor",
     desc_hint: "rewriting instruction for the Editor",
   },
@@ -429,8 +433,8 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
 
 // What saving the open fragment as another type clears, by its stored type.
 const TYPE_CHANGE_CLEARS = {
-  decision: "the question, its outcomes and its guidance",
-  agentic: "its tools and its Advanced settings",
+  decision: "the question, outcomes, and guidance",
+  agentic: "the selected tools and advanced settings",
 };
 let _editingStoredType = "";
 
@@ -460,16 +464,16 @@ let _conditionMeaning = null;
 /** The gates as they are set, said as what will happen: when the fragment runs and when a
  * strict fragment edits again. Mirrors the backend's gate order and retry rules. */
 function _gateSummary({ every, gated, condition, meaning, question, judgeReady, strictCondition, strictJudge }) {
-  const holds = meaning || "the condition holds";
+  const holds = meaning || "the condition is met";
   const judge = gated && !!question && judgeReady;
   const reJudge = judge && strictJudge;
-  let when = `Runs on every ${every}`;
-  if (condition && judge) when = `Runs when ${holds} and then the Judge says yes`;
+  let when = `Runs on every eligible ${every}`;
+  if (condition && judge) when = `Runs when ${holds} and the Judge answers yes`;
   else if (condition) when = `Runs when ${holds}`;
-  else if (judge) when = "Runs when the Judge says yes";
+  else if (judge) when = "Runs when the Judge answers yes";
   if (gated && ((condition && strictCondition) || reJudge)) {
-    const stop = condition && reJudge ? "either gate fails" : reJudge ? "the Judge says no" : "the condition fails";
-    when += `, and keeps editing until ${stop}`;
+    const stop = condition && reJudge ? "either gate fails" : reJudge ? "the Judge answers no" : "the condition fails";
+    when += `. Repeats until ${stop} or the retry limit is reached`;
   }
   return `${when}.`;
 }
@@ -524,7 +528,7 @@ const CONDITION_TYPE_PROBLEM = "Condition must be text.";
 // has nothing to be strict about, so its box starts unchecked and stays disabled until the gate has text.
 function _strictToggleHtml(id, checked, gate, gated, set) {
   return `<label class="modal-checkbox-label ifrag-strict" id="${id}-wrap" style="${gated ? "" : "display:none"}"
-      title="After each edit, check the ${gate} again, and edit again while it still triggers (up to ${STRICT_MAX_RETRIES} retries).">
+      title="Recheck the ${gate} after each edit. Retry up to ${STRICT_MAX_RETRIES} times while it still applies.">
       <input type="checkbox" id="${id}" ${checked && set ? "checked" : ""} ${set ? "" : "disabled"}> Strict</label>`;
 }
 
@@ -769,14 +773,14 @@ function _gateRowHtml(d) {
   return `<div class="ifrag-gate" id="interactive-frag-gate-row" style="${GATED_FIELD_TYPES.has(d.field_type) ? "" : "display:none"}">
       <div class="ifrag-gate-head">
         <label for="interactive-frag-gate">Judge gate <span class="ifrag-gate-sub">(yes/no question)</span></label>
-        <span class="ifrag-gate-history" id="interactive-frag-gate-history" style="${hidden}" title="Previous replies to send to the Judge">
+        <span class="ifrag-gate-history" id="interactive-frag-gate-history" style="${hidden}" title="Number of previous replies to include with the Judge question">
           <label for="interactive-frag-gate-replies">History</label>
           <input id="interactive-frag-gate-replies" type="number" min="0" max="10" step="1" value="${escAttr(d.gate_replies || 0)}"></span>
         ${_strictToggleHtml("interactive-frag-gate-strict", d.gate_question_strict, "Judge gate", true, !!(d.gate_question || "").trim())}
       </div>
       <textarea id="interactive-frag-gate" class="autosize" style="--rows:2" data-gate-question placeholder="Does the reply control the user's character ({{user}})?">${esc(d.gate_question || "")}</textarea>
       <div class="field-warning" id="interactive-frag-gate-note" style="${_judgeKnownUnconfigured() ? "" : "display:none"}">
-        No Judge endpoint is configured, so the Judge question is skipped.
+        Orb skips the Judge gate until you configure an endpoint under Endpoints → Judge.
       </div>
     </div>`;
 }
@@ -885,14 +889,15 @@ function _stateMaxEntries() {
 function _stateHint(mode, update, maxEntries) {
   const modeText =
     mode === "entries"
-      ? `Keeps ${maxEntries ? `up to ${maxEntries}` : "any number of"} entries; updates add new ones and retire stale ones.`
-      : "Keeps one value; each update replaces it.";
+      ? `Keeps ${maxEntries ? `up to ${plural(maxEntries, "entry", "entries")}` : "any number of entries"}. Updates can add or retire entries.`
+      : "Each update replaces the current value.";
   const updateText = {
-    after_reply: "Updated after the reply, from what it actually showed.",
-    before_writer: `Updated with the Director's scene direction, so it records intent the Writer may not carry out. Kept as is while the Agent or Pre-Writer Fragments is off.`,
-    manual: "Only you change it, in the Inspector's State tab.",
+    after_reply:
+      "The Agent records what happened in the saved reply. Requires Main Workflows and Post-Writer Fragments.",
+    before_writer: `The Agent records the Director's plan, which may differ from the final reply. Requires Main Workflows and Pre-Writer Fragments.`,
+    manual: "Edit the saved state yourself in Inspector → State.",
   }[update];
-  return `${modeText} ${updateText} Changing the mode keeps saved state.`;
+  return `${modeText} ${updateText} Changing modes preserves saved state.`;
 }
 
 function _stateSectionHtml(d) {
@@ -913,7 +918,7 @@ function _stateSectionHtml(d) {
       ${select("inject", "Inject")}
       <div class="field field-narrow ifrag-state-max" id="interactive-frag-state-max-row" style="${current.mode === "entries" ? "" : "display:none"}">
         <label>Max entries</label>
-        <input id="interactive-frag-state-max" data-state-setting="max" type="number" min="0" max="1000" step="1" value="${maxEntries || ""}" placeholder="No limit" title="The most entries the list keeps; empty is no limit"></div>
+        <input id="interactive-frag-state-max" data-state-setting="max" type="number" min="0" max="1000" step="1" value="${maxEntries || ""}" placeholder="No limit" title="Maximum number of active entries. Leave blank for no limit."></div>
     </div>
     <div class="field-hint" id="interactive-frag-state-hint">${esc(_stateHint(current.mode, current.update, maxEntries))}</div>
   </div>`;
@@ -949,12 +954,12 @@ function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[d.field_type] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
   return `<div class="ifrag-form align-controls">
     <div class="field-row">
-      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For tool-calling)</span></label>
+      <div class="field"><label>ID <span style="font-size:var(--fs-xs);color:var(--text-muted)">(unique identifier)</span></label>
         <input id="interactive-frag-id" value="${escAttr(d.id)}" ${lockId ? "disabled" : ""} placeholder="${escAttr(ex.id)}"></div>
-      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(For display only)</span></label>
+      <div class="field"><label>Label <span style="font-size:var(--fs-xs);color:var(--text-muted)">(display name)</span></label>
         <input id="interactive-frag-label" value="${escAttr(d.label)}" placeholder="${escAttr(ex.label)}"></div>
       <div class="field field-narrow"><label>Cooldown</label>
-        <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Turns to wait before this fragment can fire again"></div>
+        <input id="interactive-frag-cooldown" type="number" min="0" step="1" value="${escAttr(d.cooldown_turns || 0)}" title="Number of turns to skip before this fragment can run again"></div>
     </div>
     <div class="field-row">
       <div class="field"><label>Injection Label <span id="interactive-frag-inj-hint" style="font-size:var(--fs-xs);color:var(--text-muted)">(${esc(ex.inj_hint)})</span></label>
@@ -968,7 +973,7 @@ function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
           <option value="recast" ${d.field_type === "recast" ? "selected" : ""}>recast (patches reply)</option>
           <option value="rewrite" ${d.field_type === "rewrite" ? "selected" : ""}>rewrite (rewrites reply)</option>
           <option value="decision" ${d.field_type === "decision" ? "selected" : ""}>decision (asks the Judge)</option>
-          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (works with tools)</option>`}
+          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (prepares context)</option>`}
         </select>
       </div>
     </div>
@@ -1135,7 +1140,7 @@ function _interactiveTypeBadge(f) {
 /** Why a state fragment's automatic updates do not run, or "" when they do. */
 function _stateUpdatesOffReason(f) {
   if (f.field_type !== "state" || f.state_update === "manual") return "";
-  if (!S.agentEnabled) return "The Agent is off";
+  if (!S.agentEnabled) return "Main Workflows is off";
   if (f.state_update === "before_writer" && !S.enabledTools.direct_scene) return "Pre-Writer Fragments is off";
   if (f.state_update === "after_reply" && !S.editorReplyEditsEnabled) return "Post-Writer Fragments is off";
   return "";
@@ -1156,13 +1161,13 @@ function _featureGate(f) {
   // Without a Judge, decisions remain enabled but are skipped at runtime.
   const judgeOff = f.field_type === "decision" && decisionConfig()?.configured === false;
   const title = stateUpdatesOff
-    ? `${stateUpdatesOff} -- this fragment is still injected and editable in the Inspector's State tab, but not updated automatically`
+    ? `${stateUpdatesOff}. Automatic updates are paused. You can still edit saved state in Inspector → State. Inject settings still apply.`
     : agentOff
-      ? "Agent is disabled -- enable it to use this fragment"
+      ? "Enable Main Workflows under Workflows → Main to use this fragment."
       : switchOff
-        ? `${switchOff} -- enable it in the Workflows panel to use this fragment`
+        ? `${switchOff}. Enable it under Workflows → Main to use this fragment.`
         : judgeOff
-          ? "No Judge endpoint is configured -- this decision is skipped"
+          ? "Orb skips this decision until you configure an endpoint under Endpoints → Judge."
           : f.description || "";
   return { disabled: Boolean(agentOff || switchOff), title };
 }

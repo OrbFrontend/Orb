@@ -22,9 +22,9 @@ For unwanted words, contrastive negation, and dialogue echoed from the user, see
 **Subject fixation** cuts repeated descriptions and incidental mentions from
 narration across **20 subject categories**, such as eyes, hair, hands, and scenery.
 
-It is **off by default**. Enable **Agent**, **Output Auditor**, and its **Subject
-fixation** option. Under **Local ML**, download and enable **Subject Analyzer**;
-the download includes **2 required models**.
+It is **off by default**. Under **Workflows → Main**, enable **Main Workflows**,
+**Output Auditor**, and its **Subject fixation** option. Under **Settings → Local ML**,
+download and enable **Subject Analyzer**. The download includes both required models.
 
 ### Detection rules
 

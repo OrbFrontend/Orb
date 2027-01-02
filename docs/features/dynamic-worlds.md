@@ -10,7 +10,7 @@ propose new entries, revisions, and retractions. The two features work separatel
 
 Open the World and turn on **Dynamic World**. Proposals are generated only when:
 
-- The global **Agent** toggle is on
+- **Main Workflows** is enabled under **Workflows → Main**
 - The World is on in this conversation
 - **Dynamic World** is enabled for that World
 

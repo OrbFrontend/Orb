@@ -32,7 +32,7 @@ out requests across the whole app.
 | [Feedback Fragments](feedback-fragments.md) | Receive out-of-character notes after a reply. |
 | [State Fragments](state-fragments.md) | Keep a value or a list of story facts up to date on the active conversation branch. |
 | [Decision Fragments](decision-fragments.md) | Have a classifier settle a story question before the Director plans, rule on its plan midway, or judge the plan it made. |
-| [Agentic Fragments](agentic-fragments.md) | Give a model a job to do before each reply, with the tools you pick. |
+| [Agentic Fragments](agentic-fragments.md) | Let the Agent prepare context for the Director or Writer before each reply. |
 
 ## Editing and quality
 
@@ -43,7 +43,7 @@ out requests across the whole app.
 | [Length Guard](length-guard.md) | Rewrite replies that run over a word limit. |
 | [Recast Fragments](recast-fragments.md) | Apply ordered, exact Editor changes to replies. |
 | [Rewrite Fragments](rewrite-fragments.md) | Have the Editor rewrite each whole reply. |
-| [Fragment Conditions](fragment-conditions.md) | Run an Editor or agentic fragment only when an exact check on the chat's text holds. |
+| [Fragment Conditions](fragment-conditions.md) | Run an Editor or agentic fragment only when the chat meets a condition. |
 | [Prose Rewriter](prose-rewriter.md) | Use a local model to revise the texture of each paragraph. |
 
 ## Writing tools

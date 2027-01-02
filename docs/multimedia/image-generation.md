@@ -26,7 +26,7 @@ negative prompts, not the conversation, character card, or composition-skill lib
 
 ## Enable image generation
 
-1. Open **Workflow**.
+1. Open **Workflows**.
 2. Select **Secondary**.
 3. Turn on **Image Generation**.
 4. Select **Settings** in the Image Generation card.
@@ -181,7 +181,7 @@ after preparation. A provider may accept fewer references or refuse to use them.
 
 ## Make an image
 
-1. Open **Workflow → Secondary**.
+1. Open **Workflows → Secondary**.
 2. Choose a style in the Image Generation card.
 3. Find the assistant reply to visualize.
 4. Select **Visualize reply**.
@@ -226,10 +226,10 @@ Each image result is a variant of the selected reply.
 |---|---|
 | **Reroll** | Reuses the stored prompt and settings with a new seed when supported. |
 | **Regenerate** | Composes a new prompt using the current style, scene-skill library, and character settings, for the selected text or the same moment as the image. |
-| **Rehydrate** | Recreates an image whose stored bytes were evicted, using its saved prompt and seed. |
+| **Restore** | Recreates an image removed from the cache using its saved prompt and seed. |
 
 Each cloud action is a new provider request and may be billed. Providers that do
-not use seeds return a new image for Reroll or Rehydrate.
+not use seeds return a new image for Reroll or Restore.
 
 Changing the selected style before a reroll uses that style's connection and
 workflow. Orb keeps the stored prompt and records any backend or style change in
@@ -339,7 +339,7 @@ stays removed.
 When enabled and at least one usable skill exists, selection adds one Agent-model
 call for each new image or regeneration. A failed or malformed selection does not
 fail the render; Orb composes without skills and uses its broader subject behavior.
-Reroll and Rehydrate reuse the stored prompt and skill attribution without selecting
+Reroll and Restore reuse the stored prompt and skill attribution without selecting
 again. **Regenerate** selects again from the current library.
 
 ## Prompter thinking
@@ -536,7 +536,8 @@ the servers above. When it can't work, it reads **Inactive** with the reason.
 | Reference image is too large or unreadable | Use PNG, JPEG, or WebP and a smaller file. |
 | Prompt generation fails | Check the LLM endpoint and use a model with tool calling. |
 | **Prompter reference** or **Review turns** stops with a provider error | Use an Agent model that accepts images, or turn the setting off. |
-| **Bytes evicted** | Select **Rehydrate**. A cloud backend creates and bills a new image. |
+| **File unavailable** | Orb cannot recreate the image because it has no saved seed. |
+| **Restore** | Orb can recreate the image from its saved settings. A cloud provider may charge for the new request. |
 | Provider rejects the key or request | Check the provider dashboard, account credits, model access, and the provider message. |
 | Cloud image has the wrong shape | Choose a resolution closer to a ratio supported by that provider. |
 | Seed says **not used** | The provider ignores seeds; this is expected. |

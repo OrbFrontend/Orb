@@ -251,7 +251,7 @@ export function buildStateHtml(state) {
         d.text,
       );
     blocks.push(`<div class="inspect-subhead">Corrections not carried over</div>
-       <div class="state-note">They changed entries from the discarded reply.</div>
+       <div class="state-note">These corrections applied to entries from the discarded reply.</div>
        <div class="state-rejected">${rows(dropped, row)}</div>`);
   }
   return blocks.length

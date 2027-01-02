@@ -42,8 +42,8 @@ Select **Snapshot current**, choose the domains, then what to save of each
 | Phrase bank | Phrase-bank entries and dismissed suggestions |
 | Global lorebooks | Which Worlds are global |
 
-A chat's [agentic fragment runs](agentic-fragments.md) travel without what they handed over, which can
-quote another chat.
+Exported backups omit [agentic fragment](agentic-fragments.md) answers because
+they can quote other chats.
 
 Selecting **Chats** also includes **Characters**, because a conversation needs its
 character. Selecting **Global lorebooks** also includes **Lorebooks**, because a
@@ -58,7 +58,7 @@ mark needs its World.
 
 Use **Apply** to merge a file into the current database. Matching items are
 overwritten and new items are added. Other items stay unchanged.
-[Agentic fragments](agentic-fragments.md#when-it-may-run) in the file arrive switched off.
+Orb disables [agentic fragments](agentic-fragments.md#when-it-may-run) imported with **Apply**.
 
 Use **Restore** to replace the domains covered by the file. A full backup replaces
 the whole database. A partial file replaces only its included domains and profile
