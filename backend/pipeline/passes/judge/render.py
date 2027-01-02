@@ -26,10 +26,8 @@ _STATE_MACRO_ORDER = (
 )
 STATE_MACROS = frozenset(_STATE_MACRO_ORDER)
 TEXT_MACROS = frozenset(_TEXT_MACRO_ORDER)
-# An agentic fragment's Situation: it runs before the plan exists, and may read what is new since its last run.
-_NEW_MESSAGES = "new_messages"
-AGENTIC_MACROS = (STATE_MACROS - {"scene_guidance"}) | {_NEW_MESSAGES}
-_KNOWN_MACROS = STATE_MACROS | AGENTIC_MACROS
+# An agentic fragment's Situation: it runs before the plan exists.
+AGENTIC_MACROS = STATE_MACROS - {"scene_guidance"}
 # Names, resolved before inline macros as the main prompt path does, so they can
 # sit inside a {{random}} option. Message bodies are inserted after, and never can.
 _IDENTITY_MACROS = TEXT_MACROS
@@ -72,8 +70,6 @@ class DecisionSnapshot:
     scope: str = "solo"
     anchor_message_id: int | None = None
     seed: str = ""
-    # An agentic fragment's only: what the branch gained since its last run.
-    new_messages: str | None = None
 
     def recent_history(self, depth: int = _RECENT_HISTORY_DEPTH) -> str:
         return "\n\n".join(self.history[-depth:])
@@ -201,7 +197,7 @@ def _depth(name: str, argument: str | None) -> int | None:
 def _macro_uses(text: str) -> list[tuple[str, str | None]]:
     """Each macro in *text* with its "::" argument, in order, repeats included.
 
-    An argument on a name outside _KNOWN_MACROS is inline grammar left raw (an
+    An argument on a name outside STATE_MACROS is inline grammar left raw (an
     unrollable ``{{roll::0d6}}``), so only that name's bare form counts.
     """
     found: list[tuple[str, str | None]] = []
@@ -209,7 +205,7 @@ def _macro_uses(text: str) -> list[tuple[str, str | None]]:
     def collect(body: str) -> str:
         for match in _MACRO_RE.finditer(body):
             name, argument = match.group(1).lower(), match.group(2)
-            if argument is None or name in _KNOWN_MACROS:
+            if argument is None or name in STATE_MACROS:
                 found.append((name, argument))
         return body
 

@@ -113,11 +113,6 @@ class AppReads(Protocol):
         it cannot be read."""
         ...
 
-    async def fragment_request(self, row: Mapping[str, Any], cid: str) -> str:
-        """What agentic fragment *row* is shown when it runs for the user's latest message in chat *cid*: its earlier results there,
-        then its situation. Empty when the chat holds no message of the user's."""
-        ...
-
     async def judge_configured(self, settings: Settings) -> bool: ...
 
     def definition_problems(self, row: Mapping[str, Any]) -> list[str]:

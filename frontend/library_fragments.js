@@ -6,10 +6,8 @@ import { GRIP_ICON } from "./icons.js";
 import {
   agenticAdvancedHtml,
   agenticSettingsHtml,
-  needsPermission,
   openAgenticAdvanced,
   readAgenticFields,
-  showPermissionDialog,
   syncAgenticControls,
 } from "./library_agentic.js";
 import {
@@ -22,7 +20,7 @@ import {
   repaintDecisionSection,
 } from "./library_decisions.js";
 import { closeModal, closeSubModal, confirmDelete, showModal, showSubModal } from "./modal.js";
-import { notify, S, subscribe, upgradeLegacyFragment } from "./state.js";
+import { S, subscribe, upgradeLegacyFragment } from "./state.js";
 import { refreshState, updateStateTab } from "./state_panel.js";
 import { $, boolFlag, esc, escAttr, toast } from "./utils.js";
 import { validate } from "./validate.js";
@@ -234,7 +232,6 @@ function _bySortOrder(fragments) {
 
 export function renderInteractiveFragments() {
   updateStateTab();
-  notify("interactive-fragments");
   const el = document.getElementById("interactive-frag-list");
   if (!el) return;
   const cardHtml = _cardInteractiveSidepanelHtml();
@@ -254,7 +251,7 @@ export function renderInteractiveFragments() {
   // accounts for it, and tinting every row would be decoration without a point.
   const grouped = lanes.length > 1;
 
-  const skips = _positionSkips(sorted);
+  const skips = _skipReasons(sorted);
   const html = lanes
     .map((lane) => {
       const rows = lane.items.map((f) => _interactiveFragmentRowHtml(f, skips.get(f.id))).join("");
@@ -274,13 +271,17 @@ export function renderInteractiveFragments() {
 const SCENE_GUIDANCE_MACRO = /\{\{\s*scene_guidance\s*\}\}/i;
 
 /**
- * Why each enabled decision's place in *rows* makes the Judge skip it, by id. Ahead of every Director fragment the plan does
- * not exist yet; after the last one the Director has already run. *enabled* reads a row's switch.
+ * Why each enabled fragment of *rows* is skipped, by id: an agentic one this version cannot run, or a decision for its place.
+ * Ahead of every Director fragment the plan does not exist yet; after the last one the Director has already run. *enabled*
+ * reads a row's switch.
  */
-function _positionSkips(rows, enabled = (f) => boolFlag(f.enabled)) {
+function _skipReasons(rows, enabled = (f) => boolFlag(f.enabled)) {
   const live = rows.filter((f) => enabled(f) && _interactiveLane(f) === "director");
   const directors = live.flatMap((f, i) => (_isDirectorFragment(f) ? [i] : []));
   const skips = new Map();
+  for (const f of rows) {
+    if (f.agentic_problem && enabled(f)) skips.set(f.id, `Skipped: this version cannot run it: ${f.agentic_problem}`);
+  }
   live.forEach((f, i) => {
     if (f.field_type !== "decision") return;
     if ((!directors.length || i < directors[0]) && SCENE_GUIDANCE_MACRO.test(f.decision_state_template || "")) {
@@ -292,22 +293,12 @@ function _positionSkips(rows, enabled = (f) => boolFlag(f.enabled)) {
   return skips;
 }
 
-/** What an agentic fragment that is switched on still needs before it runs: the user's permission, or a fix. */
-function _permissionHtml(f) {
-  if (f.field_type !== "agentic" || !boolFlag(f.enabled)) return "";
-  if (f.agentic_grant?.state === "invalid")
-    return _skipBadge(`Skipped: this version cannot run it: ${f.agentic_grant.problem}`);
-  return needsPermission(f)
-    ? ` <button type="button" class="btn btn-xs frag-allow" data-wf-action="fragments:allow" data-frag-id="${escAttr(f.id)}" title="Skipped until you allow it to run">Allow…</button>`
-    : "";
-}
-
 function _skipBadge(skip) {
   return skip ? ` <span class="frag-type-badge frag-skip-badge" title="${escAttr(skip)}">!</span>` : "";
 }
 
 /** Move the skip marks to where a reorder left the decisions, keeping the rows (and a keyboard reorder's focus) in place. */
-function _repaintSkipMarks(container, skips = _positionSkips(_bySortOrder(S.interactiveFragments || []))) {
+function _repaintSkipMarks(container, skips = _skipReasons(_bySortOrder(S.interactiveFragments || []))) {
   for (const item of container.querySelectorAll(".fragment-item[data-id]")) {
     item.querySelector(".frag-skip-badge")?.remove();
     item
@@ -325,7 +316,7 @@ function _interactiveFragmentRowHtml(f, skip = "") {
     <div class="fragment-item${featureDisabled ? " frag-feature-disabled" : ""}" data-id="${escAttr(f.id)}" title="${escAttr(itemTitle)}" data-wf-action="fragments:openInteractive" data-frag-id="${escAttr(f.id)}">
       <button type="button" class="frag-drag-handle" title="Drag, or use the arrow keys, to reorder" aria-label="Reorder ${escAttr(f.label)}">${GRIP_ICON}</button>
       <div style="flex:1; min-width:0;">
-        <span class="frag-label">${esc(f.label)}</span>${userBadge}${_permissionHtml(f)}
+        <span class="frag-label">${esc(f.label)}</span>${userBadge}
       </div>
       <div class="frag-toggle-wrapper">
         <label class="tog" for="${toggleId}">
@@ -413,7 +404,7 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     injection_label: "e.g. From earlier chats",
     description:
       "What to do before each reply, what to hand over, and when to hand over nothing, e.g. 'Find what earlier chats say about the people and places the new message names. Hand over the facts that matter now, in two sentences. Hand over nothing when it names none.'",
-    inj_hint: "heading of what it hands over",
+    inj_hint: "heading above its answer",
     desc_hint: "what to do before each reply, what to hand over, and when to hand over nothing",
   },
   recast: {
@@ -439,7 +430,7 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
 // What saving the open fragment as another type clears, by its stored type.
 const TYPE_CHANGE_CLEARS = {
   decision: "the question, its outcomes and its guidance",
-  agentic: "its tools, the chats it may read, its Advanced settings and its permission",
+  agentic: "its tools and its Advanced settings",
 };
 let _editingStoredType = "";
 
@@ -1056,7 +1047,6 @@ function showInteractiveFragmentModal(fragId = null) {
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="fragments:deleteInteractive" data-frag-id="${escAttr(d.id)}">Delete</button>` : ""}
       <button class="btn" data-wf-action="modal:close">Cancel</button>
-      <button class="btn" id="agentic-work-on" data-wf-action="assistant:saveFragment" data-frag-id="${escAttr(d.id)}" title="Save, then work with this fragment in the Assistant's panel">Save &amp; work on it</button>
       <button class="btn btn-accent" data-wf-action="fragments:saveInteractive" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
     </div>`,
     { size: "wide", focusFirst: !isEdit },
@@ -1065,50 +1055,29 @@ function showInteractiveFragmentModal(fragId = null) {
   if (_hasCondition(d.field_type)) _checkConditionSoon($("interactive-frag-condition"));
 }
 
-/** Ask whether fragment *id* may run, as the server has it now: an edit by the assistant may have changed it since the list loaded. */
-async function askPermission(id) {
-  await loadInteractiveFragments().catch((e) => toast(e.message, true));
-  const f = S.interactiveFragments.find((row) => row.id === id);
-  if (!f) return toast("That fragment was deleted");
-  // A past reply's Inspector entry can still offer it.
-  if (!needsPermission(f)) return toast(f.agentic_grant?.problem || `${f.label} is already allowed to run`);
-  showPermissionDialog(f, (row) => {
-    if (!row) return loadInteractiveFragments().catch(() => {});
-    const at = S.interactiveFragments.findIndex((other) => other.id === row.id);
-    if (at >= 0) S.interactiveFragments[at] = row;
-    renderInteractiveFragments();
-  });
-}
-
-/** Save the open form, as fragment *editId* or as a new one. Returns the saved row, or null when it was not saved. */
-export async function saveInteractiveFragment(editId) {
+async function saveInteractiveFragment(editId) {
   const d = _readInteractiveFragForm();
   const validation = validate.validateInteractiveFragment(d);
   if (!validation.valid) {
     toast(validation.error, true);
-    return null;
+    return;
   }
   // Option names collapse into the JSON objects the columns are sent as, so a blank or repeated one has to be caught
   // before the request or it is caught by nobody. Routed through the same renderer as a 422.
-  if (d.field_type === "decision" && _showDecisionProblems(decisionDraftProblems())) return null;
+  if (d.field_type === "decision" && _showDecisionProblems(decisionDraftProblems())) return;
   try {
-    const saved = editId
-      ? await api.put(`/interactive-fragments/${editId}`, d)
-      : await api.post("/interactive-fragments", d);
+    if (editId) await api.put(`/interactive-fragments/${editId}`, d);
+    else await api.post("/interactive-fragments", d);
     closeModal();
+    await loadInteractiveFragments();
     toast("Interactive fragment saved");
-    // Saving is not permission: that names the definition as it was saved.
-    if (needsPermission(saved)) await askPermission(saved.id);
-    else await loadInteractiveFragments();
-    return saved;
   } catch (e) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
-    if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return null;
+    if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
     if (e.status === 422 && d.field_type === "agentic") openAgenticAdvanced();
     if (e.status === 422 && e.message.startsWith("Condition:")) _setConditionProblem(e.message.slice(10).trim());
     toast(e.message, true);
-    return null;
   }
 }
 
@@ -1142,7 +1111,6 @@ async function toggleInteractiveFragmentEnabled(id, newEnabled) {
     // A disabled state fragment turns read-only in the Inspector's State tab.
     if (frag?.field_type === "state") refreshState();
     toast(newEnabled ? "Interactive fragment enabled" : "Interactive fragment disabled");
-    if (newEnabled && needsPermission(frag)) await askPermission(id);
   } catch (e) {
     toast(e.message, true);
   }
@@ -1250,7 +1218,7 @@ export function initCardFragments(fragments) {
 }
 
 function _cardSkips() {
-  const skips = _positionSkips(_cardFragPending.interactive, _cardEnabled);
+  const skips = _skipReasons(_cardFragPending.interactive, _cardEnabled);
   for (const f of _cardFragPending.interactive) if (f.field_type === "agentic") skips.set(f.id, CARD_AGENTIC_SKIP);
   return skips;
 }
@@ -1426,7 +1394,6 @@ registerActions("fragments", {
   openInteractive: (el, e) => {
     if (!_onRowControl(e)) showInteractiveFragmentModal(el.dataset.fragId);
   },
-  allow: (el) => askPermission(el.dataset.fragId),
   toggleInteractive: (el) => toggleInteractiveFragmentEnabled(el.dataset.fragId, el.checked),
   exampleType: (el) => updateInteractiveFragmentExample(el.value),
   saveInteractive: (el) => saveInteractiveFragment(el.dataset.fragId),

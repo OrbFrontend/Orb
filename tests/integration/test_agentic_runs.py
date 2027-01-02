@@ -15,6 +15,7 @@ from backend.features.assistant.tools import web
 from backend.features.assistant.tools.host import current_host
 from backend.features.assistant.tools.scoped import build_chat_tools, build_finish_tool, build_own_tools
 from backend.features.assistant.tools.sources import Sources
+from backend.features.assistant.tools.targets import ChatScope
 from backend.inference import AbortToken, LLMClient
 from tests.integration.test_assistant import _tools
 
@@ -49,7 +50,7 @@ def _found(data) -> set[int]:
     return {row["id"] for row in data["results"]}
 
 
-async def test_a_fragment_reaches_only_its_chats_their_kept_branches_and_what_comes_before_the_anchor(client, db):
+async def test_a_fragment_searches_the_chats_it_chooses_on_their_kept_branches_and_up_to_the_anchor(client, db):
     mira = await client.create("/api/characters", json={"name": "Mira"})
     ivo = await client.create("/api/characters", json={"name": "Ivo"})
     alex, sam = [await client.post_json("/api/user-personas", json={"name": name}) for name in ("Alex", "Sam")]
@@ -68,41 +69,37 @@ async def test_a_fragment_reaches_only_its_chats_their_kept_branches_and_what_co
     group = (await client.post_json("/api/conversations", json={"kind": "group", "members": cast}))["id"]
     grouped, _ = await dbmod.add_message(group, "user", "Group lighthouse.", 0, parent_id=None, advance_leaf=True)
 
-    async def reach(persona=alex, **settings):
-        return build_chat_tools(await chat_scope(_fragment(**settings), home, here[2], [mira], persona), "", Sources())
+    async def reach():
+        return build_chat_tools(await chat_scope(home, here[2], [mira], alex), "", Sources())
 
-    narrow, wide, every, library = (
-        await reach(),
-        await reach(chats="character_chats"),
-        await reach(chats="character_chats", other_personas=True),
-        await reach(chats="every_chat"),
-    )
+    async def search(tools, query: str = "lighthouse", **chosen) -> set[int]:
+        return _found(await _call(tools, "search_messages", query=query, **chosen))
+
+    tools = await reach()
     # The reply after the anchor is the one a regenerate replaces, and the anchor is what was just asked.
-    assert _found(await _call(narrow, "search_messages", query="lighthouse")) == {here[0]}
+    assert await search(tools, chats="this_chat") == {here[0]}
     near = {here[0], there[0], unnamed[0], mixed[0], grouped}
-    assert _found(await _call(wide, "search_messages", query="lighthouse")) == near
-    assert _found(await _call(every, "search_messages", query="lighthouse")) == {*near, sams[0]}
-    assert _found(await _call(library, "search_messages", query="lighthouse")) == {*near, sams[0], ivos[0]}
-    assert [row["id"] for row in (await _call(narrow, "read_messages"))["messages"]] == here[:3]
+    assert await search(tools) == await search(tools, chats="character_chats") == near
+    assert await search(tools, chats="every_chat") == {*near, sams[0], ivos[0]}
+    assert [row["id"] for row in (await _call(tools, "read_messages"))["messages"]] == here[:3]
     with pytest.raises(ToolFailure, match="#1 to #3"):
-        await _call(narrow, "read_messages", number=4)
-    for tools, hidden in ((narrow, [here[3], off, there[0]]), (wide, [here[3], off, sams[0], ivos[0], 10_000])):
-        for argument in ("message_id", "before_message_id"):
-            for mid in hidden:
-                with pytest.raises(ToolFailure, match="There is no message"):
-                    await _call(tools, "read_messages", **{argument: mid})
-    around = await _call(wide, "read_messages", message_id=there[1])
+        await _call(tools, "read_messages", number=4)
+    for argument in ("message_id", "before_message_id"):
+        for mid in (here[3], off, 10_000):
+            with pytest.raises(ToolFailure, match="There is no message"):
+                await _call(tools, "read_messages", **{argument: mid})
+    around = await _call(tools, "read_messages", message_id=there[1])
     assert [row["id"] for row in around["messages"]] == there and around["chat"] != "this chat"
 
     # What was indexed above is read again: an edit and a delete are seen at once, a branch switch by the next run.
     original = await dbmod.get_message_by_id(there[0])
     assert original is not None and await dbmod.save_message_edit(original, "The harbour burned.")
     await client.delete_checked(f"/api/conversations/{plain}")
-    assert _found(await _call(wide, "search_messages", query="lighthouse")) == {here[0], mixed[0], grouped}
-    assert _found(await _call(wide, "search_messages", query="harbour")) == {there[0]}
+    assert await search(tools) == {here[0], mixed[0], grouped}
+    assert await search(tools, "harbour") == {there[0]}
     await dbmod.add_message(both, "user", "Another way.", 0, parent_id=None, advance_leaf=True)
-    later = await reach(chats="character_chats")
-    assert _found(await _call(later, "search_messages", query="lighthouse")) == {here[0], grouped}
+    later = await reach()
+    assert await search(later) == {here[0], grouped}
     with pytest.raises(ToolFailure, match="There is no message"):
         await _call(later, "read_messages", message_id=mixed[0])
 
@@ -115,7 +112,7 @@ async def test_a_checkpoint_keeps_its_shared_history_as_its_own_and_other_chats_
     there.append(later)
     _, ivos = await _chat(client, ivo, "A brass key for Ivo.", "Mine.")
     here = [message["id"] for message in await dbmod.get_messages(copy)]
-    scope = await chat_scope(_fragment(chats="character_chats"), copy, here[-1], [mira, ivo], None)
+    scope = await chat_scope(copy, here[-1], [mira, ivo], None)
     sources = Sources()
     tools = build_chat_tools(scope, "", sources)
     rows = {row["id"]: row for row in (await _call(tools, "search_messages", query="brass key"))["results"]}
@@ -180,10 +177,12 @@ async def test_a_web_run_reads_only_pages_its_own_search_returned(client, monkey
     settings = await dbmod.get_settings()
     reports = []
     written = "https://wiki.example/rules"
-    fragment, sources = _fragment(tools=["read_web_page", "search_web"]), Sources(frozenset([written]))
+    fragment, sources = _fragment(tools=["web"]), Sources(frozenset([written]))
     tools = [
         build_finish_tool(fragment, sources, lambda text, found: reports.append((text, found))),
-        *build_own_tools(fragment, settings, ViewContext("library"), current_host(), scope=None, known="", sources=sources),
+        *build_own_tools(
+            fragment, settings, ViewContext("library"), current_host(), scope=ChatScope("", {}, 0), known="", sources=sources
+        ),
     ]
     assert [tool.name for tool in tools] == ["finish", "search_web", "read_web_page"]
     for url in ("https://elsewhere.example/?q=secret", "https://wiki.example/keep"):
@@ -204,10 +203,9 @@ async def test_a_web_run_reads_only_pages_its_own_search_returned(client, monkey
     assert reports[1] == ("Describe the towers.", [{**keep, "cited": False}, {**keep, "url": written, "cited": False}])
 
 
-async def test_a_fragments_other_tools_are_the_assistants_held_to_the_chats_it_may_read(client, db):
+async def test_a_fragments_other_tools_are_the_assistants_read_up_to_the_message_it_is_about(client, db):
     mira = await client.create("/api/characters", json={"name": "Mira", "description": "A lighthouse keeper."})
     home, here = await _chat(client, mira, "Dark.", "She nods.", "And now?", "A reply.")
-    other, _ = await _chat(client, mira, "Elsewhere.", "Yes.")
     await dbmod.create_interactive_fragment(
         {
             "id": "mood",
@@ -225,19 +223,17 @@ async def test_a_fragments_other_tools_are_the_assistants_held_to_the_chats_it_m
             (home, mid, op, text),
         )
     await db.commit()
-    fragment = _fragment(tools=["read_chat_state", "read_context", "read_character"])
+    fragment = _fragment(tools=["characters", "chats"])
     view = ViewContext("chat", conversation_id=home, character_id=mira, character_name="Mira")
-    scope = await chat_scope(fragment, home, here[2], [mira], None)
+    scope = await chat_scope(home, here[2], [mira], None)
     settings, sources = await dbmod.get_settings(), Sources()
     tools = build_own_tools(fragment, settings, view, current_host(), scope=scope, known="", sources=sources)
-    assert [tool.name for tool in tools] == list(fragment.tools) and len(tools) == 3
+    chats, characters = ["search_messages", "read_messages", "read_chat_state"], ["read_character", "list_personas"]
+    assert [tool.name for tool in tools] == [*chats, *characters]
     assert (await _call(tools, "read_character"))["description"] == "A lighthouse keeper."
     # The state is the one the run's message met, not the one a reply after it left.
     shown = {row["fragment_id"]: row["entries"] for row in (await _call(tools, "read_chat_state"))["fragments"]}
     assert [entry["text"] for entry in shown["mood"]] == ["calm"]
-    for name in ("read_chat_state", "read_context"):
-        with pytest.raises(ToolFailure, match="No chat has the id"):
-            await _call(tools, name, conversation_id=other)
 
 
 def _reply(*calls: tuple[str, dict]) -> dict:
@@ -266,8 +262,9 @@ async def test_a_run_searches_first_reports_what_it_can_source_and_must_finish_w
     home, here = await _chat(
         client, card, "The brass key is under the mat.", "Noted.", "Rain falls.", "Yes.", "Where is the brass key?"
     )
-    fragment = _fragment(tool_limit=1, search_first=True)
-    scope = await chat_scope(fragment, home, here[-1], [card], None)
+    monkeypatch.setattr("backend.features.assistant.unattended.AGENTIC_TOOL_LIMIT", 1)
+    fragment = _fragment()
+    scope = await chat_scope(home, here[-1], [card], None)
     view = ViewContext("chat", conversation_id=home)
     client_, settings = LLMClient("http://127.0.0.1:9/v1"), await dbmod.get_settings()
     wanted = {"hand_over": True, "text": "The brass key is under the mat."}
@@ -300,7 +297,12 @@ async def test_a_run_searches_first_reports_what_it_can_source_and_must_finish_w
         and '"number": 1' in request
         and "at most 1 tool runs" in sent[0]["messages"][0]["content"]
     )
-    assert [tool["function"]["name"] for tool in sent[0]["tools"]] == ["finish", "search_messages", "read_messages"]
+    assert [tool["function"]["name"] for tool in sent[0]["tools"]] == [
+        "finish",
+        "search_messages",
+        "read_messages",
+        "read_chat_state",
+    ]
     assert [call["tool_choice"] for call in sent[:2]] == ["required", "required"]
     assert all(call["tool_choice"]["function"]["name"] == "finish" for call in sent[2:])
 

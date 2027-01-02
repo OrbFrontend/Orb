@@ -771,12 +771,6 @@ const SUGGESTIONS = {
     "Tighten the passage I selected.",
     "Which of my characters appear in this document?",
   ],
-  // The assistant's session with an agentic fragment, whatever page is behind it.
-  fragment: [
-    "Do your job for my last message and show me what you would hand over.",
-    "What in your instructions is unclear or missing for this chat?",
-    "Hand over less: only what would change the next reply. Update your instructions.",
-  ],
   library: [
     "What can you do?",
     "Make a character based on my favorite archetype, then start a chat.",
@@ -785,11 +779,6 @@ const SUGGESTIONS = {
     "Fix the Miku card to be lore-accurate, use web search.",
   ],
 };
-
-// What an empty log says above its suggestions.
-const ABOUT = "I can do most things you can from the UI, but not beyond.";
-const FRAGMENT_ABOUT =
-  "This is the fragment itself, with its instructions and tools, on the chat in view. Nothing it hands over here reaches a reply.";
 
 const MAX_SUGGESTIONS = 20;
 const MAX_SUGGESTION_CHARS = 500;
@@ -845,7 +834,7 @@ function suggestionEditor(list, custom) {
   );
 }
 
-function emptyEntries({ view, list, editing = false, custom = false }) {
+function emptyEntries({ list, editing = false, custom = false }) {
   const edit = editing
     ? ""
     : `<button type="button" class="asst-suggest-edit" data-wf-action="assistant:editSuggestions" ` +
@@ -853,7 +842,7 @@ function emptyEntries({ view, list, editing = false, custom = false }) {
   const rows = [
     {
       key: "empty",
-      html: `<div class="asst-empty"><span>${view === "fragment" ? FRAGMENT_ABOUT : ABOUT}</span>${edit}</div>`,
+      html: `<div class="asst-empty"><span>I can do most things you can from the UI, but not beyond.</span>${edit}</div>`,
     },
   ];
   if (editing) {
@@ -930,7 +919,7 @@ function argsHtml(args) {
  * The log's rows as `[{ key, html }]`, each one element. User text, labels, tool lines, outcomes and proposed edits are
  * escaped; only an assistant reply goes through *renderProse*, inside `.msg-body`, where no element can name an action.
  * A change's controls are drawn while this page holds its proposal, and are disabled while *busy*. An empty log
- * offers *view*'s *suggestions* (`{ view, list, editing, custom }`), or their editor while *editing*.
+ * offers *suggestions* (`{ list, editing, custom }`), or their editor while *editing*.
  */
 export function transcriptEntries(
   items,

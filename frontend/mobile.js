@@ -54,10 +54,6 @@ const MOBILE_SIDE_PANELS = Object.freeze([
   {
     elementId: IDS.assistantPanel,
     toggleIds: [IDS.assistantToggle, IDS.docAssistantMobileToggle, IDS.drawerAssistantToggle],
-    // The Inspector's buttons that open it on a fragment.
-    openers: '[data-wf-action="assistant:workOn"]',
-    // The form and the permission dialog of the fragment it works on open over it, and leave it open.
-    keepUnderModals: true,
     appStateClass: APP_STATE.assistantOpen,
   },
 ]);
@@ -248,12 +244,10 @@ function handleDocumentClick(event) {
     closeMobileSidebar();
   }
 
-  const inModal = [IDS.modalRoot, IDS.subModalRoot, IDS.cropModalRoot].some((id) => matcher.hasId(id));
   let closedUtilityPanel = false;
   for (const panel of MOBILE_SIDE_PANELS) {
     if (!isElementOpen(panel.elementId)) continue;
     if (matcher.hasId(panel.elementId) || panel.toggleIds.some((id) => matcher.hasId(id))) continue;
-    if ((inModal && panel.keepUnderModals) || (panel.openers && matcher.matches(panel.openers))) continue;
 
     closeUtilityPanel(panel.elementId);
     closedUtilityPanel = true;

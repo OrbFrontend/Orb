@@ -60,7 +60,7 @@ DERIVED_TABLES: frozenset[str] = frozenset(
 )
 
 # Machine-local tables: never exported, and a full restore keeps the live rows, so none may have a foreign key.
-LOCAL_TABLES: frozenset[str] = frozenset({"access_password", "assistant_chats", "agentic_grants"})
+LOCAL_TABLES: frozenset[str] = frozenset({"access_password", "assistant_chats"})
 
 # Exclude bookkeeping, caches and historical artifacts from export/merge.
 # Coverage checks require every table to have a domain or an exclusion.

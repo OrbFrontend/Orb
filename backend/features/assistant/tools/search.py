@@ -253,8 +253,8 @@ async def hit_rows(hits: Sequence[Hit], *, home: str = "") -> list[dict[str, Any
     return rows
 
 
-def found_summary(query: str, count: int) -> str:
-    return f"Searched messages for {quoted(query)}: {count} {'result' if count == 1 else 'results'}."
+def found_summary(query: str, count: int, where: str = "messages") -> str:
+    return f"Searched {where} for {quoted(query)}: {count} {'result' if count == 1 else 'results'}."
 
 
 def build_search_tool() -> AssistantTool:

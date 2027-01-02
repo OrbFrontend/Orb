@@ -20,7 +20,6 @@ from ...database import (
     get_interactive_fragments,
     get_mood_fragment,
     get_mood_fragments,
-    grant_agentic_fragment,
     rename_interactive_fragment,
     rename_mood_fragment,
     reorder_interactive_fragments,
@@ -29,9 +28,8 @@ from ...database import (
 )
 from ...features.assistant.tools import retarget_fragment
 from ..deps import profile_change_fence
-from ..fragments import DecisionProblems, checked_interactive_write, with_grants
+from ..fragments import DecisionProblems, checked_interactive_write, with_problems
 from ..schemas import (
-    AgenticGrant,
     FragmentConditionCheck,
     InteractiveFragmentCreate,
     InteractiveFragmentReorder,
@@ -106,7 +104,7 @@ async def api_delete_mood_fragment(fid: str):
 
 @router.get("/api/interactive-fragments")
 async def api_list_interactive_fragments():
-    return await with_grants(await get_interactive_fragments())
+    return with_problems(await get_interactive_fragments())
 
 
 @router.post("/api/interactive-fragments")
@@ -119,7 +117,7 @@ async def api_create_interactive_fragment(data: InteractiveFragmentCreate):
     result = await create_interactive_fragment(_checked(data.model_dump()))
     if not result:
         raise HTTPException(status_code=500, detail="Failed to create interactive fragment")
-    return (await with_grants([result]))[0]
+    return with_problems([result])[0]
 
 
 @router.get("/api/interactive-fragments/condition-vocabulary")
@@ -164,20 +162,7 @@ async def api_update_interactive_fragment(fid: str, data: InteractiveFragmentUpd
     result = await update_interactive_fragment(fid, payload)
     if not result:
         raise HTTPException(status_code=404, detail="Interactive fragment not found")
-    return (await with_grants([result]))[0]
-
-
-@router.put("/api/interactive-fragments/{fid}/grant")
-async def api_allow_agentic_fragment(fid: str, data: AgenticGrant):
-    """Let an agentic fragment run as the definition the user was shown. Nothing else gives this permission."""
-    if not await grant_agentic_fragment(fid, data.digest):
-        if not await get_interactive_fragment(fid):
-            raise HTTPException(status_code=404, detail="Interactive fragment not found")
-        raise HTTPException(status_code=409, detail="This fragment has changed since it was shown. Check it again.")
-    row = await get_interactive_fragment(fid)
-    if not row:
-        raise HTTPException(status_code=404, detail="Interactive fragment not found")
-    return (await with_grants([row]))[0]
+    return with_problems([result])[0]
 
 
 @router.delete("/api/interactive-fragments/{fid}")

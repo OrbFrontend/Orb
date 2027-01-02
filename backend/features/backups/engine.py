@@ -15,6 +15,7 @@ import time
 import uuid
 from collections.abc import Iterable, Mapping
 
+from ...core import AGENTIC_FIELD_TYPE
 from ...database import SEEDED_PARTS, capture_uploaded_profile, seed_library_statements
 from ...database import preset_schema as ps
 from ...database.connection import checkpoint_wal, current_db_path
@@ -1248,7 +1249,9 @@ def _retarget(work: str, plan: Mapping[str, tuple[str, set[str]]]) -> dict[str, 
 
 def apply_preset(preset_path: str, *, replace: bool = False, choices: Mapping[str, Mapping] | None = None) -> dict:
     """Merge a preset into the live database by identity; *choices* says where each of its profiles lands (``_plan_targets``).
-    A profile the merge creates gets the seed fragments and phrase bank for the parts it did not take, as a new profile does."""
+    A profile the merge creates gets the seed fragments and phrase bank for the parts it did not take, as a new profile does.
+    Agentic fragments arrive switched off: they read chats and may search the web, and the file can be somebody else's. With
+    *replace* the user rolls back to the file, so they come as it has them."""
     work = os.path.join(_snapshots_dir(), f".apply-{os.getpid()}-{datetime.datetime.now():%H%M%S%f}.tmp")
     shutil.copyfile(preset_path, work)
     try:
@@ -1266,6 +1269,8 @@ def apply_preset(preset_path: str, *, replace: bool = False, choices: Mapping[st
             conn.execute("PRAGMA foreign_keys=OFF")
             conn.execute("ATTACH DATABASE ? AS preset", (work,))
             conn.execute("BEGIN")
+            if not replace:
+                conn.execute("UPDATE preset.interactive_fragments SET enabled = 0 WHERE field_type = ?", (AGENTIC_FIELD_TYPE,))
             summary = _merge(conn, included, replace, profiles)
             for target, missing in created.items():
                 for sql, params in seed_library_statements(target, missing):

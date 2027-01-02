@@ -18,7 +18,7 @@ from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient, gpu_swap
 from backend.inference.ledger import LEDGER
 from backend.pipeline import entrypoints, handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
-from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
+from tests.integration.test_agentic_fragments import MEMORY, URL
 from tests.integration.test_agentic_runs import _chat, _reply, _script
 from tests.integration.test_endpoint_transport_passes import _anthropic_text, _openai_tool, _Response
 from tests.integration.test_group_chats import _card, _chain, _direct_scene, _group
@@ -73,10 +73,8 @@ class _Model:
         )
 
 
-async def _allowed(client, **changes) -> str:
-    row = await client.post_json(URL, json={**MEMORY, **changes})
-    assert await dbmod.grant_agentic_fragment(row["id"], await _digest(row["id"]))
-    return row["id"]
+async def _added(client, **changes) -> str:
+    return (await client.post_json(URL, json={**MEMORY, **changes}))["id"]
 
 
 async def _home(client, *, agent: bool = True) -> tuple[str, str]:
@@ -108,7 +106,7 @@ async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_ke
     client, llm_mock, db_path, monkeypatch
 ):
     model = _Model(monkeypatch, held=True)
-    await _allowed(client, cooldown_turns=1)
+    await _added(client, cooldown_turns=1)
     cid, other = await _home(client)
     token = llm_mock.abort_token = AbortToken()
     director = llm_mock.gate("director")
@@ -134,7 +132,7 @@ async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_ke
     assert "brass key lies" not in "".join(cached)
     assert not [request for request in _requests(llm_mock, "director") if "brass key lies" in request]
     [run] = _data(events, "agentic")[-1]["runs"]
-    assert (run["status"], run["reused"], run["chats"], run["chats_left_out"]) == ("found", False, 2, 0)
+    assert (run["status"], run["reused"]) == ("found", False)
     reply = await _last_reply(cid)
     assert reply["fragment_cooldowns"]["memory"] == 1
 
@@ -173,7 +171,7 @@ async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_ke
 
 async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={**MEMORY["agentic"], "situation": "{{new_messages}}"})
+    await _added(client, agentic={**MEMORY["agentic"], "situation": "{{recent_history}}"})
     cid, other = await _home(client)
     [buried, _] = await dbmod.get_messages(other)
 
@@ -209,16 +207,18 @@ async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(
     await dbmod.add_message(other, "user", "Another way.", 0, parent_id=None, advance_leaf=True)
     assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 5
     await dbmod.set_active_leaf(other, leaf)
-    assert "A spoon lies there." in await writes(handle_regenerate(cid, reply, look_up_again=True))
+    # A setting that changes how it works asks anew.
+    await client.put_checked(f"{URL}/memory", json={"agentic": {"think": True}})
+    assert "A spoon lies there." in await writes(handle_regenerate(cid, reply))
     await dbmod.delete_conversation(other)
     assert "A spoon lies there." not in await writes(handle_regenerate(cid, reply)) and len(model.requests) == 7
 
 
-async def test_look_up_again_asks_anew_and_the_inspector_shows_what_was_found(client, llm_mock, monkeypatch):
+async def test_a_regenerate_reuses_a_run_until_its_fragment_changes_and_the_inspector_shows_it(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client)
+    await _added(client)
     cid, other = await _home(client)
-    # A chat played only as another persona is left out, and the record says so.
+    # A chat played only as another persona is left out of the search before the model.
     alex = await client.post_json("/api/user-personas", json={"name": "Alex"})
     chat = await dbmod.get_conversation(other)
     assert chat is not None
@@ -227,15 +227,17 @@ async def test_look_up_again_asks_anew_and_the_inspector_shows_what_was_found(cl
     await _run(handle_turn(cid, "Where is the brass key?"))
     reply = (await _last_reply(cid))["id"]
     model.fact = "The key is gone."
-    for body, asked, fact in (({}, 1, FACT), ({"look_up_again": True}, 2, "The key is gone."), ({}, 2, "The key is gone.")):
+    for change, asked, fact in (({}, 1, FACT), ({"think": True}, 2, "The key is gone."), ({}, 2, "The key is gone.")):
+        if change:
+            await client.put_checked(f"{URL}/memory", json={"agentic": change})
         llm_mock.enqueue_writer("She digs again.")
-        response = await client.post_checked(f"/api/conversations/{cid}/messages/{reply}/regenerate", json=body)
+        response = await client.post_checked(f"/api/conversations/{cid}/messages/{reply}/regenerate", json={})
         assert "event: error" not in response.text and len(model.requests) == asked
         log = await client.get_json(f"/api/conversations/{cid}/messages/{(await _last_reply(cid))['id']}/director-log")
         [run] = log["agentic"]["runs"]
-        assert (run["reused"], run["answer"], run["sources"][0]["chat"]) == ("look_up_again" not in body, fact, "The quarry")
+        assert (run["reused"], run["answer"], run["sources"][0]["chat"]) == (not change, fact, "The quarry")
         assert [step["tool"] for step in run["trace"]["steps"]] == ["search_messages", "finish"]
-        assert (run["chats"], run["chats_left_out"]) == (2, 1) and "Alex took" not in model.requests[-1]
+        assert "Alex took" not in model.requests[-1]
 
 
 async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_itself(client, llm_mock, monkeypatch):
@@ -262,7 +264,7 @@ async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_it
         _reply(("read_web_page", {"url": url})),
         _reply(("finish", {"hand_over": True, "text": "It has four towers.", "pages": [url]})),
     )
-    await _allowed(client, agentic={"tools": ["search_web", "read_web_page"], "search_first": False})
+    await _added(client, agentic={"tools": ["web"]})
     cid, _ = await _home(client)
     llm_mock.enqueue_writer("A reply.")
     events = await _run(handle_turn(cid, "We ride to the keep."))
@@ -284,7 +286,7 @@ async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_it
 
 async def test_what_goes_wrong_with_a_finished_run_is_the_runs_own_failure(client, llm_mock, monkeypatch):
     _Model(monkeypatch)
-    await _allowed(client)
+    await _added(client)
     cid, _ = await _home(client)
 
     def broken(text, sources):
@@ -318,7 +320,7 @@ async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client)
 async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers_its_answers(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
     llm_mock.slots = 1
-    await _allowed(client, state_inject="both", agentic={**MEMORY["agentic"], "situation": "{{new_messages}}"})
+    await _added(client, state_inject="both", agentic={**MEMORY["agentic"], "situation": "{{recent_history}}"})
     conv, members = await _group(client, "Aria", "Kael")
     await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
     cid = conv["id"]
@@ -343,11 +345,10 @@ async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers
     await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
     assert len(model.requests) == 1 and "brass key lies under" in _requests(llm_mock, "writer", start)[0]
 
-    # The next run is told what is new since, and what it said then.
+    # The next run is told what it said then.
     await exchange("Is the brass key safe?")
     request = model.requests[1]
     assert "For message #3: The brass key lies" in request and "Kael looks away." in request
-    assert "So we did." not in request.split("already searched")[0]
 
     # With no message of the user's own a run is about the last reply, and a regenerate still matches it.
     llm_mock.enqueue_writer("Kael shrugs.")
@@ -361,7 +362,6 @@ async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers
 @pytest.mark.parametrize(
     ("case", "status", "warned"),
     [
-        ("ungranted", "not_allowed", False),
         ("condition", "condition", False),
         ("nothing", "nothing", False),
         ("late", "late", True),
@@ -399,10 +399,7 @@ async def test_a_lookup_without_an_answer_leaves_the_turn_as_it_would_be_without
         "cooldown_turns": 2,
         **({"gate_script": "user(0).words > 90"} if case == "condition" else {}),
     }
-    if case == "ungranted":
-        await client.post_json(URL, json={**MEMORY, **changes})
-    else:
-        await _allowed(client, **changes)
+    await _added(client, **changes)
     if case == "late":
         monkeypatch.setattr("backend.core.agentic.WAIT_SECONDS_RANGE", (0, 60))
         with closing(sqlite3.connect(db_path)) as conn:
@@ -423,7 +420,7 @@ async def test_a_lookup_without_an_answer_leaves_the_turn_as_it_would_be_without
 async def test_lookups_keep_a_slot_free_for_the_chat_and_go_first_when_it_is_the_only_one(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch, held=True)
     for fid in ("one", "two", "three"):
-        await _allowed(client, id=fid, label=fid)
+        await _added(client, id=fid, label=fid)
     cid, _ = await _home(client)
 
     judged: list[int] = []
@@ -505,7 +502,7 @@ async def test_a_servers_slots_are_forgotten_only_when_it_has_no_such_route_and_
 
 async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm_mock, monkeypatch, db):
     model = _Model(monkeypatch, held=True)
-    await _allowed(client)
+    await _added(client)
     cid, _ = await _home(client)
     director = llm_mock.gate("director")
     # The shared fake takes no token of its own, so the route's turn is given the fake's.
@@ -531,7 +528,7 @@ async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm
 
 async def test_a_situations_state_is_the_one_before_the_reply_so_a_regenerate_still_reuses(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={**MEMORY["agentic"], "situation": "State:\n{{state}}"})
+    await _added(client, agentic={**MEMORY["agentic"], "situation": "State:\n{{state}}"})
     for fid, update in (("mood_log", "before_writer"), ("threads", "after_reply")):
         row = {"id": fid, "label": fid, "description": "Track it.", "field_type": "state", "injection_label": fid}
         await client.post_checked(URL, json={**row, "state_mode": "entries", "state_update": update, "state_inject": "both"})
@@ -558,7 +555,7 @@ async def test_a_situations_state_is_the_one_before_the_reply_so_a_regenerate_st
 
 async def test_a_lookup_reads_what_rolling_compression_took_out_of_the_prompt(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={"chats": "this_chat", "search_first": True, "situation": "{{last_message}}"})
+    await _added(client, agentic={"situation": "{{last_message}}"})
     await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
     cid = await client.create("/api/conversations", json={"character_card_id": await _card(client, "Mira")})
     lines = [
@@ -647,7 +644,7 @@ class _Wire:
 
 async def _two_servers(client) -> str:
     """The Writer on an Anthropic Messages route and the Agent on a server of its own; a chat with something to look up."""
-    await _allowed(client)
+    await _added(client)
     for url, model, lane in (
         ("https://api.anthropic.com/v1/messages", "claude-haiku-4-5", {}),
         ("http://agent.test/v1", "agent-model", {"agent_same_as_writer": False}),
@@ -773,7 +770,7 @@ async def test_a_lookup_runs_through_the_claude_code_cli(client, monkeypatch, tm
     monkeypatch.setenv("PATH", str(tmp_path))
     endpoint = await client.post_json("/api/endpoints", json={"url": "claude-code://local"})
     await client.put_checked("/api/settings", json={"active_endpoint_id": endpoint["id"], "agent_same_as_writer": True})
-    await _allowed(client)
+    await _added(client)
     cid, _ = await _home(client)
     events = await _run(handle_turn(cid, "Where is the brass key?"))
     assert not _data(events, "error") and not _data(events, "warning")

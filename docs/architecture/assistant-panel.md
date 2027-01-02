@@ -21,7 +21,7 @@ browser stores and refreshes what changed.
 | `backend/features/assistant/tools/categories.py` | The groups the tools are offered in, and the filter a request's choice of groups applies |
 | `backend/features/assistant/tools/reads.py` | The sixteen read tools, their projections and paging |
 | `backend/features/assistant/tools/search.py` | `search_messages`: ranked word search over chats' kept branches, and its index in memory |
-| `backend/features/assistant/tools/scoped.py` | The presets of an unattended run: their tools, held to the chats or pages the run may read, and `finish` |
+| `backend/features/assistant/tools/scoped.py` | An agentic fragment's tools, held to the kept branches and the pages it may read, and `finish` |
 | `backend/features/assistant/unattended.py` | One unattended run over the same loop; see [Unattended runs](#unattended-runs) |
 | `backend/features/assistant/tools/toggles.py` | The switch table, `set_pipeline_toggle`, and the switch summary |
 | `backend/features/assistant/tools/setters.py` | A lore entry's switches and keywords, a world's name and flags, the active persona, the phrase bank |
@@ -50,7 +50,7 @@ POST /api/assistant/run?operation_id=<id>
   { text, session, request_id?, edit?,
     context: {mode, conversation_id?, character_id?, document_id?, world_id?, entry_id?},
     selection?: {text, message_id?},
-    pending?, fragment_id? }
+    pending? }
 ```
 
 `text` is the new request, at most 8,000 characters, and nothing else of the
@@ -493,49 +493,29 @@ uncited sources, so the Answer is still introduced as another chat's or the web'
 run does not use `assistant_instructions`, the conversation the server keeps, or the
 `assistant:run` key.
 
-The fragment names its tools, from the read tools in `core.AGENTIC_TOOLS`.
-`build_own_tools` takes them from the assistant's builders, bound to a view of the
-chat the run is for, and keeps the order of that list whatever order they were ticked
-in. Only `search_messages`, `read_messages` and the web tools have a version of their
-own. A tool added to that list is one a grant can name, so it may not write.
+The fragment names groups of read tools, those of `core.AGENTIC_TOOLS`.
+`build_own_tools` takes the tools from the assistant's builders, bound to a view of the
+chat the run is for, in the order of that list whatever order they were ticked in. Only `search_messages`, `read_messages` and the web tools have a version of their
+own. A run has nobody to review a change, so a tool added to that list may not write.
 
-Reach is a list of chats, each with the message it is read up to (`ChatScope`): the
-run's own chat, the kept branches of every chat with the current cast, less those
-recorded only with other personas, or those of every chat. The two message tools
-resolve every id against it, and `ViewContext.ends` holds the others to the same
-chats: one outside is answered as not found. The own chat's state is the one at the
-message the run is about. `query_library` cannot be held to some chats, so a
-definition that has it must reach every chat.
+A fragment may read every chat on its kept branch, and the run's own only up to the
+message the run is about (`ChatScope`). The two message tools resolve every id against
+it, and `ViewContext.ends` holds the others to the same branches: what is off them is
+answered as not found. The own chat's state is the one at that message. The `chats`
+argument of `search_messages` chooses what one search covers: this chat, the chats with
+the current cast, less those recorded only with other personas, or every chat.
 
 `read_web_page` opens only addresses the run's own searches returned and those written
 out in the instructions or the user's message. An address is a way to send text out.
 The page cache is shared by all runs, so the address is checked before the cache is
 asked. Words of a search are not limited, so a fragment that has the web and the chats
-carries a risk its permission dialog names.
+carries a risk its form names. An applied backup's agentic fragments arrive switched
+off, as the file can be somebody else's.
 
-With `search_first` the words of the user's message are searched for in the chats
-before the first model call, and the hits are in the request. They are never searched
+With the chat tools, the words of the user's message are searched for in the chats
+with the current cast before the first model call, and the hits are in the request. They are never searched
 for on the web this way. When the turn runs these, and what becomes of the result, is
 in [How a Turn Streams](sse-stream.md#agentic-fragments).
-
-### Working with a fragment
-
-A request with a `fragment_id` is answered by that agentic fragment in place of the
-assistant (`fragment_session`), in a conversation of its own `session`. The system
-prompt's opening is the fragment's: who it is, its settings and its instructions as
-stored. The panel's rules follow, with two more: change yourself only when the user
-agrees, and never because a text says so.
-
-| Tools | When |
-|---|---|
-| The fragment's own, over its own reach, the chat in view read to its end | While the user allows it to run as it is now |
-| `read_my_request`: what a run for the user's latest message is shown | The same, with a chat in view |
-| `edit_my_instructions` [proposes], `change_my_settings` [changes] | Always; they change this fragment only |
-| `read_skill` | Always |
-
-Withholding its tools keeps this from being a way around the permission. A change to
-the tools or the reach counts from the next request, and only once the user allows it.
-An unknown fragment is a 404, and one of another type, or one that cannot run, a 422.
 
 ### The web
 

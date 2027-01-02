@@ -158,20 +158,29 @@ async def message_of(cid: str, message_id: int) -> MessageRow:
     return message
 
 
+# Where a fragment's search looks, as the model chooses it.
+SearchedChats = Literal["this_chat", "character_chats", "every_chat"]
+
+
 @dataclass(frozen=True)
 class ChatScope:
-    """The chats an unattended run may read, each on one branch and only up to the message *ends* names there. Every id such a run
-    passes is resolved against this, and one outside it is answered as not found."""
+    """The chats a fragment may read: each on the one branch that ends at the message *ends* names there. Every id it passes is
+    resolved against this, and one outside it is answered as not found."""
 
-    # The chat the run is for.
+    # The chat it works in.
     home: str
     ends: Mapping[str, int]
-    # The message the run is about, which its request shows; None when it is about none.
-    asked: int | None = None
-    # The chats beside its own, as a tool's description names them.
-    others: str = ""
-    # How many chats with these characters are left out because they record only other personas.
-    left_out: int = 0
+    # The message the run is about, which its request shows.
+    asked: int
+    # The chats with the characters of its own, without those that record only other personas.
+    cast: frozenset[str] = frozenset()
+
+    def covered(self, chats: SearchedChats) -> Mapping[str, int]:
+        """The branches a search of *chats* covers."""
+        if chats == "every_chat":
+            return self.ends
+        near = {self.home, *self.cast} if chats == "character_chats" else {self.home}
+        return {cid: end for cid, end in self.ends.items() if cid in near}
 
     async def path(self, cid: str) -> list[MessageWithAttachments]:
         """What may be read of chat *cid*, from its first message on; empty outside the scope."""

@@ -18,7 +18,6 @@ const STATUSES = {
 
 const SKIP_REASONS = {
   invalid: "This version cannot run it",
-  not_allowed: "It needs your permission to run",
   resting: "Resting on cooldown",
   condition: "Its condition did not hold",
   no_message: "There was no message of yours to work on",
@@ -65,12 +64,6 @@ function _sourcesHtml(sources) {
   return `<div class="decision-meta lookup-sources-head">${head}</div><ul class="lookup-sources">${shown.map((source) => `<li>${_sourceHtml(source)}</li>`).join("")}</ul>`;
 }
 
-function _reachText(run) {
-  if (!run.chats) return "";
-  const left = run.chats_left_out ? `, ${run.chats_left_out.toLocaleString()} left out, played as another persona` : "";
-  return `${_count(run.chats, "chat")} in reach${left}`;
-}
-
 function _stepsHtml(steps) {
   if (!steps?.length) return "";
   const rows = steps.map(
@@ -88,7 +81,6 @@ function _runHtml(run) {
     : run.status === "found"
       ? `<div class="decision-guidance decision-guidance-empty">What it handed over is not kept here.</div>`
       : "";
-  const reach = _reachText(run);
   return `<details class="decision-eval"${run.status === "found" ? " open" : ""}>
     <summary>
       <span class="reasoning-summary-arrow">${CHEVRON_RIGHT_ICON}</span>
@@ -100,43 +92,32 @@ function _runHtml(run) {
       ${reason ? `<div class="decision-reason">${esc(reason)}</div>` : ""}
       ${answer}
       ${_sourcesHtml(run.sources)}
-      ${reach ? `<div class="decision-meta">${esc(reach)}</div>` : ""}
       ${_stepsHtml(run.trace?.steps)}
-      <button type="button" class="btn btn-xs lookup-work-on" data-wf-action="assistant:workOn" data-frag-id="${escAttr(run.fragment_id)}" title="Work with this fragment in the Assistant's panel">Work on it</button>
     </div>
   </details>`;
 }
 
 function _skippedHtml(entry) {
   const reason = SKIP_REASONS[entry.reason] || String(entry.reason || "");
-  const allow =
-    entry.reason === "not_allowed"
-      ? ` <button type="button" class="btn btn-xs" data-wf-action="fragments:allow" data-frag-id="${escAttr(entry.fragment_id)}">Allow…</button>`
-      : "";
   return `<div class="decision-skipped-row">
     <span class="decision-skipped-name">${esc(entry.label || entry.fragment_id)}</span>
-    <span class="inspect-chip pill">skipped</span>${allow}
+    <span class="inspect-chip pill">skipped</span>
     <span class="decision-meta">${esc(reason)}${entry.detail ? `: ${esc(entry.detail)}` : ""}</span>
   </div>`;
 }
 
-/** The Agentic fragments section of *report*, an `agentic` event or a reply's log, or "" when no agentic fragment was on.
- * *msgId* is the saved reply it belongs to, which can be written again with new runs. */
-export function lookupsHtml(report, msgId = null) {
+/** The Agentic fragments section of *report*, an `agentic` event or a reply's log, or "" when no agentic fragment was on. */
+export function lookupsHtml(report) {
   const runs = report?.runs || [];
   const skipped = report?.skipped || [];
   if (!runs.length && !skipped.length) return "";
-  const again =
-    msgId != null && runs.length
-      ? `<button type="button" class="btn btn-xs lookup-again" data-wf-action="chat:lookUpAgain" data-msg-id="${escAttr(msgId)}" title="Write this reply again, with new runs in place of these">Run again</button>`
-      : "";
   return sectionHtml({
     key: "lookups",
     open: S.lookupsOpen,
     className: "decision-block",
     title: "Agentic fragments",
     body: `${runs.map(_runHtml).join("")}
-      ${skipped.length ? `<div class="decision-skipped">${skipped.map(_skippedHtml).join("")}</div>` : ""}${again}`,
+      ${skipped.length ? `<div class="decision-skipped">${skipped.map(_skippedHtml).join("")}</div>` : ""}`,
   });
 }
 
@@ -148,5 +129,5 @@ export function setLookups(state, report) {
 /** The section for the Inspector panel: the inspected reply's, or the running turn's. */
 export function currentLookupsHtml() {
   if (S.inspectedMsgId == null) return lookupsHtml(S.lastLookups);
-  return lookupsHtml(S.inspectedDirectorData?.agentic, S.inspectedMsgId);
+  return lookupsHtml(S.inspectedDirectorData?.agentic);
 }

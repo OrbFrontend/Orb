@@ -213,8 +213,5 @@ async def delete_interactive_fragment(fid: str, profile_id: str | None = None) -
     profile_id = profile_id or await get_active_profile_id()
     async with get_db() as db:
         cur = await db.execute("DELETE FROM interactive_fragments WHERE profile_id = ? AND id = ?", (profile_id, fid))
-        await db.execute(
-            "DELETE FROM agentic_grants WHERE owner_kind = 'profile' AND owner_id = ? AND fragment_id = ?", (profile_id, fid)
-        )
         await db.commit()
         return cur.rowcount > 0

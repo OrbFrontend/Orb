@@ -1,4 +1,4 @@
-"""Add Long Memory and Canon Lookup, switched off, to every profile that has no fragment of that id. They come without a grant."""
+"""Add Long Memory and Canon Lookup, switched off, to every profile that has no fragment of that id."""
 
 from __future__ import annotations
 

@@ -28,17 +28,14 @@ from ....core import (
     STRICT_MAX_RETRIES,
     FragmentStage,
     fragment_stage,
-    is_granted,
     outcome_keys_of,
     outcome_text,
-    parse_agentic_fragment,
     with_outcome_text,
 )
 from ....core.settings import Settings
 from ....database import (
     create_interactive_fragment,
     create_mood_fragment,
-    get_agentic_grants,
     get_interactive_fragments,
     get_mood_fragments,
     get_settings,
@@ -830,9 +827,6 @@ def build_fragment_tools(host: AssistantHost) -> list[AssistantTool]:
         if not changes and not moved:
             return ToolOutput(data, f"The {label} already had that; nothing changed.", ids)
         data = await noted(data, after["field_type"], after["enabled"], after["state_update"])
-        if after["enabled"] and (definition := parse_agentic_fragment(after)):
-            if not is_granted(definition, await get_agentic_grants()):
-                data["note_permission"] = "It does not run until the user allows it, which no tool can do. Tell the user."
         said = _said({**changes, **({"position": data["fragment"]["position"]} if moved else {})})
         return ToolOutput(data, f"Set the {label}: {said}.", ids, committed=({"kind": "interactive_fragment", **ids},))
 

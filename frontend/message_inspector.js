@@ -322,7 +322,7 @@ function inspectorBlockHtml(view) {
   const sections = [
     moodsHtml(view.moods),
     decisionsHtml(view.decisions, { stored }),
-    lookupsHtml(view.lookups, view.msgId),
+    lookupsHtml(view.lookups),
     buildFeedbackHtml(view.feedback),
     buildStateHtml(view.state),
     toolCallsHtml(view.toolCalls),

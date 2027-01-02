@@ -8,7 +8,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
-from ...core import AGENTIC_TOOLS, AgenticFragment
+from ...core import AGENTIC_TOOL_LIMIT, AgenticFragment
 from ...core.settings import Settings
 from ...database import get_branch_ends, get_branch_personas
 from ...inference import LLMClient
@@ -17,7 +17,7 @@ from .contracts import AssistantUnavailable, ToolFailure, ViewContext
 from .loop import run_assistant
 from .prompt import RunStyle
 from .tools.host import current_host
-from .tools.scoped import build_finish_tool, build_own_tools, search_scope
+from .tools.scoped import SEARCHED, build_finish_tool, build_own_tools, search_scope
 from .tools.search import SEARCH_TOOL
 from .tools.sources import Sources, addresses
 from .tools.targets import ChatScope
@@ -49,10 +49,10 @@ _RULES = (
     "as you can."
 )
 _FOUND_FIRST = (
-    "Messages that share words with the user's new message, already searched for you, best match first. They may have nothing to do "
-    "with your job:\n{rows}"
+    "Messages that share words with the user's new message, already searched for you in this chat and the others with its "
+    "characters, best match first. They may have nothing to do with your job:\n{rows}"
 )
-_NONE_FIRST = "No earlier message shares words with the user's new message."
+_NONE_FIRST = "No earlier message in this chat or the others with its characters shares words with the user's new message."
 
 RunStatus = Literal["found", "nothing", "limit", "stopped", "failed"]
 _MODEL_CALLS_SPARE = 6
@@ -69,9 +69,6 @@ class RunRecord:
     steps: list[dict[str, Any]] = field(default_factory=list)
     # Why a run that handed nothing over ended, when there is more to say than its status.
     reason: str = ""
-    # The chats its tools could read, its own included, and those left out because they record only other personas.
-    chats: int = 0
-    chats_left_out: int = 0
     model_calls: int = 0
     prompt_tokens: int = 0
     cached_tokens: int = 0
@@ -92,39 +89,20 @@ def _wrote_as(personas: Sequence[tuple[int | None, str]], persona: Mapping[str, 
 
 
 async def chat_scope(
-    fragment: AgenticFragment,
-    conversation_id: str,
-    last_id: int,
-    card_ids: Sequence[str],
-    persona: Mapping[str, Any] | None,
-    *,
-    asked: bool = True,
+    conversation_id: str, last_id: int, card_ids: Sequence[str], persona: Mapping[str, Any] | None
 ) -> ChatScope:
-    """What *fragment* may read of the chats when it works in *conversation_id*, whose branch is read up to the message *last_id*;
-    with *asked*, that message is what the run is about, and no search returns it.
+    """What a run for the message *last_id* of *conversation_id* may read of the chats: that chat's branch up to the message, which
+    no search returns, and the kept branch of every other.
 
-    The kept branches of other chats join it as the fragment's ``chats`` say: every one, or those with *card_ids* that the user
-    wrote as *persona* at some point or that record no persona, and with the fragment's switch on the rest of them.
+    The chats with its cast are those with *card_ids* that the user wrote as *persona* at some point or that record no persona.
     """
-    ends: dict[str, int] = {}
-    others, found = "", 0
-    if fragment.chats == "every_chat":
-        ends = await get_branch_ends()
-        others = "every other chat in the library"
-    elif fragment.chats == "character_chats" and card_ids:
-        ends = await get_branch_ends(card_ids)
-        others = "the other chats with its characters"
-    ends.pop(conversation_id, None)
-    found = len(ends)
-    if fragment.chats == "character_chats" and not fragment.other_personas:
-        recorded = await get_branch_personas(ends)
-        ends = {cid: end for cid, end in ends.items() if cid not in recorded or _wrote_as(recorded[cid], persona)}
+    near = await get_branch_ends(card_ids) if card_ids else {}
+    recorded = await get_branch_personas(near)
     return ChatScope(
         conversation_id,
-        {conversation_id: last_id, **ends},
-        asked=last_id if asked else None,
-        others=others,
-        left_out=found - len(ends),
+        {**await get_branch_ends(), conversation_id: last_id},
+        cast=frozenset(cid for cid in near if cid not in recorded or _wrote_as(recorded[cid], persona)),
+        asked=last_id,
     )
 
 
@@ -134,7 +112,7 @@ async def _search_first(scope: ChatScope, message: str, known: str, sources: Sou
     try:
         rows = await search_scope(scope, message, known, sources)
         found = f"{len(rows)} result{'' if len(rows) == 1 else 's'}"
-        ok, summary = True, f"Searched for the words of the user's message: {found}."
+        ok, summary = True, f"Searched {SEARCHED['character_chats']} for the words of the user's message: {found}."
     except ToolFailure as exc:
         rows, ok, summary = [], False, str(exc)
     spent = round((time.perf_counter() - started) * 1000)
@@ -162,31 +140,29 @@ async def run_unattended(
     done and handed over.
 
     *scope* is what :func:`chat_scope` gave. *memory* is what the fragment itself left before. *message* is the user's own new
-    message, which a fragment that says so has searched for first in the chats, never on the web. The caller checks the grant,
+    message, whose words are searched for first in the chats when the fragment has the tool for it, never on the web. The caller
     stores the record and decides what reaches the prompts. A provider's failure is raised as the client raises it.
     """
     record = record or RunRecord()
-    if fragment.reads_chats:
-        record.chats, record.chats_left_out = len(scope.ends), scope.left_out
     sources = Sources(addresses(fragment.instructions) | addresses(message))
     started = time.perf_counter()
 
     def report(text: str, named: list[dict[str, Any]]) -> None:
         record.status = "found" if text else "nothing"
         record.text, record.sources = text, named
-        if text and any(step["tool"] in AGENTIC_TOOLS["library"] and step.get("ok") for step in record.steps):
+        if text and any(step["tool"] == "query_library" and step.get("ok") for step in record.steps):
             record.sources = [*named, {"kind": "library", "cited": False}]
 
     parts = [f"Your instructions:\n{instructions}", memory, situation]
-    if fragment.search_first and SEARCH_TOOL in fragment.tools and message.strip():
+    if "chats" in fragment.tools and message.strip():
         parts.append(await _search_first(scope, message, situation, sources, record))
     own = build_own_tools(fragment, settings, view, current_host(), scope=scope, known=situation, sources=sources)
     running: dict[str, float] = {}
     style = RunStyle(
         label=f"agentic:{fragment.id}",
-        rules=_RULES.format(limit=fragment.tool_limit, reader=READERS[fragment.inject]),
-        tool_limit=fragment.tool_limit,
-        model_calls=2 * fragment.tool_limit + _MODEL_CALLS_SPARE,
+        rules=_RULES.format(limit=AGENTIC_TOOL_LIMIT, reader=READERS[fragment.inject]),
+        tool_limit=AGENTIC_TOOL_LIMIT,
+        model_calls=2 * AGENTIC_TOOL_LIMIT + _MODEL_CALLS_SPARE,
         opening=_OPENING,
     )
     try:

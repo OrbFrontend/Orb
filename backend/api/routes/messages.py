@@ -201,8 +201,7 @@ async def api_regenerate_msg(
     _conv: ConversationRow = Depends(require_conversation),  # noqa: B008
 ):
     """Regenerate a specific assistant message as a new sibling branch."""
-    again = data is not None and data.look_up_again
-    return pipeline_sse_response(lambda tok: handle_regenerate(cid, msg_id, abort_token=tok, look_up_again=again), request, cid)
+    return pipeline_sse_response(lambda tok: handle_regenerate(cid, msg_id, abort_token=tok), request, cid)
 
 
 @router.post("/api/conversations/{cid}/messages/{msg_id}/super_regenerate")

@@ -159,16 +159,12 @@ rest.
   and Director wait; see [Agentic fragments have a lane of their
   own](kv-cache.md#agentic-fragments-have-a-lane-of-their-own).
 
-Each run is stored with a digest of what it was asked: the definition, the
-rendered instructions and Situation, its memory, the user's message, and what decides
-which chats it may read. A regenerate, a rewrite or a later speaker of the
+Each run is stored with a digest of what it was asked: its tools and Think,
+the rendered instructions and Situation, its memory, the user's message, and what
+decides which chats its searches cover. A regenerate, a rewrite or a later speaker of the
 exchange that would ask the same uses the stored run, if its source messages
 still have the same text and, in another chat, are still on the branch that chat
-keeps. The regenerate route's `look_up_again` runs them anew.
-
-The permission is checked when a run is prepared, against the row about to run.
-It names the definition by digest, so any change to what the run is asked or may
-reach ends it.
+keeps.
 
 ## Group exchanges
 

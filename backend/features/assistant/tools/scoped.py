@@ -21,11 +21,10 @@ from ..contracts import (
     encode_result,
 )
 from .host import AssistantHost
-from .layout import build_layout_tools
 from .reads import MAX_MESSAGES, build_read_tools, text_page
 from .search import DESCRIPTION, FoundIn, SearchArgs, found_in, found_summary, hit_rows, search_branches
 from .sources import MAX_SOURCES, Sources
-from .targets import ChatScope, clip
+from .targets import ChatScope, SearchedChats, clip
 from .web import build_web_tools
 
 _DEFAULT_MESSAGES = 8
@@ -33,6 +32,23 @@ _MESSAGE_CHARS = 1200
 _TITLE_CHARS = 120
 _ROWS_BUDGET = MAX_RESULT_CHARS - 400
 _HANDOVER_CHARS = 4000
+
+
+# Where a search looked, as the Inspector's steps name it.
+SEARCHED: Mapping[SearchedChats, str] = {
+    "this_chat": "this chat",
+    "character_chats": "chats with the current cast",
+    "every_chat": "every chat",
+}
+
+
+class _SearchArgs(SearchArgs):
+    chats: SearchedChats = Field(
+        default="character_chats",
+        description="Where to look. this_chat: only this chat. character_chats: this chat and the others with its characters, "
+        "without those the user played only as another persona. every_chat: the whole library. Take the narrowest your "
+        "instructions call for.",
+    )
 
 
 class _ReadArgs(ToolArguments):
@@ -52,13 +68,15 @@ def _source(row: Mapping[str, Any], number: int, chat: FoundIn, home: str) -> di
     return {**named, "text_hash": text_hash(row["content"])}
 
 
-async def search_scope(scope: ChatScope, query: str, known: str, sources: Sources) -> list[dict[str, Any]]:
-    """The best matches for *query* in *scope*, as the model reads them, added to *sources*.
+async def search_scope(
+    scope: ChatScope, query: str, known: str, sources: Sources, chats: SearchedChats = "character_chats"
+) -> list[dict[str, Any]]:
+    """The best matches for *query* in those of *scope* that *chats* names, as the model reads them, added to *sources*.
 
     Messages the request already shows (their text is in *known*) are left out, and so is the message the run is about.
     """
     hits = await search_branches(
-        scope.ends,
+        scope.covered(chats),
         query,
         leave_out=lambda row: row["id"] == scope.asked or (row["content"] or "").strip() in known,
         home=scope.home,
@@ -75,13 +93,12 @@ async def search_scope(scope: ChatScope, query: str, known: str, sources: Source
 def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[AssistantTool]:
     """Search and read over *scope*. *known* is what the request already shows, and *sources* collects what the tools return."""
     tools = ToolSet()
-    wide = len(scope.ends) > 1
-    where = f"this chat and {scope.others}, each named under `with`" if wide else "this chat"
 
-    @tools.add("read", SearchArgs, DESCRIPTION.format(where=where))
-    async def search_messages(args: SearchArgs) -> ToolOutput:
-        rows = await search_scope(scope, args.query, known, sources)
-        return ToolOutput({"results": rows}, found_summary(args.query, len(rows)), {"message_ids": [row["id"] for row in rows]})
+    @tools.add("read", _SearchArgs, DESCRIPTION.format(where="the chats you choose; `with` names another chat's characters"))
+    async def search_messages(args: _SearchArgs) -> ToolOutput:
+        rows = await search_scope(scope, args.query, known, sources, args.chats)
+        summary = found_summary(args.query, len(rows), SEARCHED[args.chats])
+        return ToolOutput({"results": rows}, summary, {"message_ids": [row["id"] for row in rows]})
 
     @tools.add(
         "read",
@@ -184,9 +201,9 @@ def build_finish_tool(
     text it reports nothing. Sources its tools never returned are refused."""
     tools = ToolSet()
     fields: dict[str, Any] = {}
-    if not {"search_messages", "read_messages"}.isdisjoint(fragment.tools):
+    if "chats" in fragment.tools:
         fields["messages"] = (list[int], _MESSAGES)
-    if not {*AGENTIC_TOOLS["web"]}.isdisjoint(fragment.tools):
+    if "web" in fragment.tools:
         fields["pages"] = (list[str], _PAGES)
 
     @tools.add("finish", create_model("_Finish", __base__=_Handover, **fields), "End, with what you hand over or with nothing.")
@@ -213,24 +230,21 @@ def build_own_tools(
     view: ViewContext,
     host: AssistantHost,
     *,
-    scope: ChatScope | None,
+    scope: ChatScope,
     known: str,
     sources: Sources,
 ) -> list[AssistantTool]:
     """The tools *fragment* was given, over the chats in *scope* and bound to *view*.
 
-    *known* is what its request already shows, and *sources* collects what the tools return. Without a *scope*, where no chat is in
-    view, the tools that read chats are left out.
+    *known* is what its request already shows, and *sources* collects what the tools return.
     """
-    ends = scope.ends if scope else {}
     own = {
         tool.name: tool
         for tool in (
-            *build_read_tools(settings, replace(view, ends=ends), host),
-            *build_layout_tools(),
+            *build_read_tools(settings, replace(view, ends=scope.ends), host),
             *build_web_tools(settings, sources=sources),
             # Last, in place of the assistant's own of the same names.
-            *(build_chat_tools(scope, known, sources) if scope else ()),
+            *build_chat_tools(scope, known, sources),
         )
     }
-    return [own[name] for name in fragment.tools if scope or name not in AGENTIC_TOOLS["chats"]]
+    return [own[name] for group in fragment.tools for name in AGENTIC_TOOLS[group]]

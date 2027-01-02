@@ -672,17 +672,6 @@ CREATE TABLE IF NOT EXISTS assistant_chats (
     updated_at TEXT NOT NULL
 );
 
--- The agentic fragments the user allowed to run here, each by the digest of the definition they were shown. Machine-local, and
--- without foreign keys: a full restore carries the live rows over a file whose profiles and cards may differ.
-CREATE TABLE IF NOT EXISTS agentic_grants (
-    owner_kind TEXT NOT NULL CHECK (owner_kind IN ('profile', 'card')),
-    owner_id TEXT NOT NULL,
-    fragment_id TEXT NOT NULL,
-    definition_digest TEXT NOT NULL,
-    granted_at TEXT NOT NULL,
-    PRIMARY KEY (owner_kind, owner_id, fragment_id)
-);
-
 -- What each agentic run was asked and found. fragment_key is the fragment's id, as the chat's other records name it, and the
 -- anchor the message the run is about. The id is random and unique per chat, so a copied chat can keep its runs' ids.
 CREATE TABLE IF NOT EXISTS agentic_runs (

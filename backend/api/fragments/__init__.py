@@ -21,15 +21,12 @@ from ...core import (
     REPLY_EDIT_FIELD_TYPES,
     STATE_COLUMNS,
     STATE_FIELD_TYPE,
-    definition_digest,
     is_agentic_row,
-    parse_agentic_fragment,
 )
-from ...database import get_agentic_grants
 from ...pipeline import agentic_problems
 from ...pipeline.passes.judge import definition_problems
 
-__all__ = ["DecisionProblems", "checked_interactive_write", "with_grants"]
+__all__ = ["DecisionProblems", "checked_interactive_write", "with_problems"]
 
 _STATE_DEFAULTS = {
     "state_mode": DEFAULT_STATE_MODE,
@@ -91,7 +88,7 @@ def _checked_agentic_write(payload: dict, existing: Mapping[str, Any] | None) ->
     """Keep agentic settings on agentic fragments only, and validate the merged definition.
 
     The settings named in *payload* go over the stored ones, and a new fragment's over the defaults, so the stored column always
-    spells out what a grant covers. A write grants nothing (``database.grant_agentic_fragment`` does).
+    spells out every setting.
     """
     stored = existing if existing and existing.get("field_type") == AGENTIC_FIELD_TYPE else {}
     if payload.get("field_type", (existing or {}).get("field_type")) != AGENTIC_FIELD_TYPE:
@@ -157,19 +154,6 @@ def checked_interactive_write(payload: dict, existing: Mapping[str, Any] | None 
     return payload
 
 
-def _grant(row: Mapping[str, Any], grants: Mapping[str, str]) -> dict[str, str]:
-    """Whether agentic *row* may run as it is now: its ``digest``, which allowing it names, and a ``state`` of ``allowed``, ``none``,
-    ``changed`` since it was allowed, or ``invalid`` for what this version cannot run, with the ``problem``."""
-    problems = agentic_problems(row)
-    fragment = None if problems else parse_agentic_fragment(row)
-    if fragment is None:
-        return {"digest": "", "state": "invalid", "problem": "; ".join(problems)}
-    digest = definition_digest(fragment)
-    given = grants.get(fragment.id)
-    return {"digest": digest, "state": "allowed" if given == digest else "changed" if given else "none", "problem": ""}
-
-
-async def with_grants(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
-    """*rows* of the active profile as the API returns them, each agentic one with its ``agentic_grant``."""
-    grants = await get_agentic_grants() if any(is_agentic_row(row) for row in rows) else {}
-    return [{**row, "agentic_grant": _grant(row, grants)} if is_agentic_row(row) else dict(row) for row in rows]
+def with_problems(rows: Sequence[Mapping[str, Any]]) -> list[dict[str, Any]]:
+    """*rows* as the API returns them, each agentic one with its ``agentic_problem``: why this version cannot run it, or empty."""
+    return [{**row, "agentic_problem": "; ".join(agentic_problems(row))} if is_agentic_row(row) else dict(row) for row in rows]

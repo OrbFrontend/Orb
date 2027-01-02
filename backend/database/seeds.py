@@ -211,7 +211,7 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "decision_threshold": None,
         "decision_confidence_floor": None,
     },
-    # Off, and not allowed to run until the user says so (see ``grant_agentic_fragment``).
+    # Off: an agentic fragment runs once the user switches it on.
     {
         "id": "long_memory",
         "label": "Long Memory",
@@ -222,7 +222,7 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "injection_label": "From earlier chats",
         "sort_order": -90,
         "state_inject": "writer",
-        "agentic": {**AGENTIC_DEFAULTS, "chats": "character_chats", "search_first": True},
+        "agentic": {**AGENTIC_DEFAULTS},
     },
     {
         "id": "canon_lookup",
@@ -234,7 +234,7 @@ SEED_INTERACTIVE_FRAGMENTS = [
         "injection_label": "Looked up on the web",
         "sort_order": -80,
         "state_inject": "writer",
-        "agentic": {**AGENTIC_DEFAULTS, "tools": ["search_web", "read_web_page"]},
+        "agentic": {**AGENTIC_DEFAULTS, "tools": ["web"]},
     },
     {
         "id": "user_intent",

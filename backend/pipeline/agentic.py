@@ -6,11 +6,10 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
 from typing import Any, NamedTuple
 
 from ..analysis import validate_condition
-from ..core import AgenticFragment, agentic_definition_errors, definition_digest
+from ..core import AgenticFragment, agentic_definition_errors
 from .passes.judge import (
     AGENTIC_LATER_MACROS,
     AGENTIC_MACROS,
@@ -20,8 +19,6 @@ from .passes.judge import (
     render,
 )
 
-# {{new_messages}} on a fragment's first run.
-_FIRST_NEW_MESSAGES = 10
 _MEMORY = (
     "What you handed over for earlier messages of this chat. It was given for that one reply and is gone from the prompt: where it "
     "still matters now, hand it over again."
@@ -53,14 +50,6 @@ class LookupRequest(NamedTuple):
     digest: str
 
 
-def _new_messages(snapshot: DecisionSnapshot, history: Sequence[Mapping[str, Any]], last_anchor: int | None) -> str:
-    """The messages *history* gained after the message *last_anchor*, where the fragment's last finished run was about it, or its
-    latest few on a first run; no more than a Situation can show."""
-    at = next((i for i, row in enumerate(history) if row["id"] == last_anchor), None)
-    count = _FIRST_NEW_MESSAGES if at is None else len(history) - at - 1
-    return "\n\n".join(snapshot.history[-count:]) if count else ""
-
-
 def _memory(history: Sequence[Mapping[str, Any]], runs: Sequence[Mapping[str, Any]]) -> str:
     numbers = {row["id"]: number for number, row in enumerate(history, 1)}
     found = [
@@ -77,14 +66,13 @@ def build_request(
     history: Sequence[Mapping[str, Any]],
     message: str,
     *,
-    last_anchor: int | None,
     answers: Sequence[Mapping[str, Any]],
     reach: Mapping[str, Any],
 ) -> LookupRequest:
     """Render *fragment* over *snapshot*, the branch as it was at the message the run is about.
 
-    *last_anchor* and *answers* come from the fragment's runs about earlier messages only: one about this message would change the
-    request a regenerate has to match. *reach* is what else decides which chats the run may read. Random macros are seeded by that
+    *answers* come from the fragment's runs about earlier messages only: one about this message would change the request a
+    regenerate has to match. *reach* is what decides which chats its searches cover. Random macros are seeded by that
     message, as a decision's are.
     """
 
@@ -92,11 +80,10 @@ def build_request(
         seeds = {"seed": snapshot.roll_seed(fragment.id, field), "pick_seed": snapshot.pick_seed(fragment.id, field)}
         return render(template, snapshot, allowed=allowed, **seeds)
 
-    snapshot = replace(snapshot, new_messages=_new_messages(snapshot, history, last_anchor))
     instructions = filled(fragment.instructions, TEXT_MACROS, "instructions")
     situation = filled(fragment.situation, AGENTIC_MACROS, "situation")
     memory = _memory(history, answers)
     # *message* may be searched for first, whatever the Situation shows of it.
-    asked = [definition_digest(fragment), instructions, situation, memory, message, reach]
+    asked = [fragment.tools, fragment.think, instructions, situation, memory, message, reach]
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
     return LookupRequest(instructions, situation, memory, digest)

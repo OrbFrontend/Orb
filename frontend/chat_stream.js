@@ -1300,15 +1300,15 @@ async function regenerateFromUser(userMsgId) {
   await continueFromUser();
 }
 
-async function regenerate(msgId, options) {
+async function regenerate(msgId) {
   if (!S.activeConvId || !canStartGeneration()) return;
-  await startRegenerate(msgId, options);
+  await startRegenerate(msgId);
 }
 
-/** *options* go with the request: `look_up_again` runs the turn's lookups anew instead of reusing what they found. */
-function startRegenerate(msgId, options = {}) {
-  const body = { ...agentPayload(), ...options };
-  return runStreamRequest(convUrl(S.activeConvId, "messages", msgId, "regenerate"), body, { cutoffMsgId: msgId });
+function startRegenerate(msgId) {
+  return runStreamRequest(convUrl(S.activeConvId, "messages", msgId, "regenerate"), agentPayload(), {
+    cutoffMsgId: msgId,
+  });
 }
 
 /**
@@ -1496,7 +1496,6 @@ registerActions("chat", {
   skip: (_el, e) => skipStep(!!e?.shiftKey),
   continue: () => continueFromUser(),
   regenerate: (el) => regenerate(Number(el.dataset.msgId)),
-  lookUpAgain: (el) => regenerate(Number(el.dataset.msgId), { look_up_again: true }),
   regenerateFromUser: (el) => regenerateFromUser(Number(el.dataset.msgId)),
   superRegenerate: (el) => superRegenerate(Number(el.dataset.msgId)),
   toggleMagic: (el) => toggleMagicInput(Number(el.dataset.msgId)),

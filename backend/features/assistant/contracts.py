@@ -214,7 +214,7 @@ class ViewContext:
     selection: str = ""
     selection_message_id: int | None = None
     selection_number: int | None = None
-    # An agentic fragment's reach: the chats its tools may name, each with the message it is read up to. None is every chat, whole.
+    # For an agentic fragment: the chats its tools may name, each with the message it is read up to. None is every chat, whole.
     ends: Mapping[str, int] | None = None
 
 

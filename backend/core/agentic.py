@@ -1,9 +1,8 @@
-"""Agentic fragments: instructions the model follows with the tools the user picked, and the digest a grant names."""
+"""Agentic fragments: instructions the model follows with the tools the user picked, and what they hand over."""
 
 from __future__ import annotations
 
 import hashlib
-import json
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -12,47 +11,30 @@ from urllib.parse import urlsplit
 
 AGENTIC_FIELD_TYPE = "agentic"
 
-# When a fragment runs, and what it leaves behind.
-AGENTIC_TRIGGERS = ("before_director",)
-AGENTIC_OUTPUTS = ("answer",)
-# The assistant's tools a fragment may be given, by group, in the order a run offers them. Each only reads: a run has nobody to
-# review a change yet.
+# What a fragment may be given: groups of the assistant's tools, in the order a run offers them. Each tool only reads: a run has
+# nobody to review a change yet.
 AGENTIC_TOOLS: Mapping[str, tuple[str, ...]] = {
-    "chats": ("search_messages", "read_messages", "read_chat_state", "read_context"),
+    "chats": ("search_messages", "read_messages", "read_chat_state"),
     "characters": ("read_character", "list_personas"),
     "lore": ("list_active_lore_entries", "list_lore_entries"),
-    "documents": ("read_document",),
-    "fragments": ("list_fragments", "read_fragment"),
-    "layout": ("list_prompt_blocks", "read_prompt_block"),
-    "settings": ("read_settings",),
     "web": ("search_web", "read_web_page"),
-    "library": ("query_library",),
+    "library": ("query_library", "read_document"),
 }
-AGENTIC_TOOL_NAMES = tuple(name for names in AGENTIC_TOOLS.values() for name in names)
-# Which chats the tools that read chats may reach.
-AGENTIC_CHATS = ("this_chat", "character_chats", "every_chat")
+# The most tool calls of one run.
+AGENTIC_TOOL_LIMIT = 6
 # Which passes receive the Answer, kept in ``state_inject``. An Answer nobody reads is a wasted run, so there is no "off".
 AGENTIC_INJECTS = ("director", "writer", "both")
 DEFAULT_AGENTIC_INJECT = "writer"
-TOOL_LIMIT_RANGE = (1, 12)
 WAIT_SECONDS_RANGE = (2, 60)
 
 # No clock here: a Situation that changes by the minute would never match the run a regenerate could reuse.
 DEFAULT_SITUATION = "Recent messages:\n{{recent_history}}\n\nThe user's new message, not answered yet:\n{{last_message}}"
 # What the ``agentic`` column holds, each setting at its default.
 AGENTIC_DEFAULTS: Mapping[str, Any] = {
-    "trigger": "before_director",
-    "tools": ["search_messages", "read_messages"],
-    "chats": "this_chat",
-    "output": "answer",
+    "tools": ["chats"],
     "situation": DEFAULT_SITUATION,
-    "tool_limit": 6,
     "wait_seconds": 10,
     "think": False,
-    # With search_messages: the words of the user's new message are searched for before the model is asked.
-    "search_first": False,
-    # character_chats only: also reads chats recorded only with other personas.
-    "other_personas": False,
 }
 
 
@@ -65,24 +47,14 @@ class AgenticFragment:
     # The heading its Answer goes under, falling back to the label.
     heading: str
     instructions: str
-    trigger: str
-    # In AGENTIC_TOOLS order, whatever order they were picked in.
+    # Groups of AGENTIC_TOOLS, in its order, whatever order they were picked in.
     tools: tuple[str, ...]
-    chats: str
-    output: str
     situation: str
-    tool_limit: int
     wait_seconds: int
     think: bool
-    search_first: bool
-    other_personas: bool
     inject: str = DEFAULT_AGENTIC_INJECT
     condition: str = ""
     cooldown_turns: int = 0
-
-    @property
-    def reads_chats(self) -> bool:
-        return not {*AGENTIC_TOOLS["chats"], *AGENTIC_TOOLS["library"]}.isdisjoint(self.tools)
 
 
 def is_agentic_row(row: Mapping[str, Any]) -> bool:
@@ -96,23 +68,17 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
     if stored is not None and not isinstance(stored, Mapping):
         errors.append("agentic must be a JSON object")
     settings = {**AGENTIC_DEFAULTS, **(stored if isinstance(stored, Mapping) else {})}
-    for key, allowed in (("trigger", AGENTIC_TRIGGERS), ("chats", AGENTIC_CHATS), ("output", AGENTIC_OUTPUTS)):
-        if settings[key] not in allowed:
-            errors.append(f"{key} must be one of {', '.join(allowed)}")
-    for key, (low, high) in (("tool_limit", TOOL_LIMIT_RANGE), ("wait_seconds", WAIT_SECONDS_RANGE)):
-        if type(settings[key]) is not int or not low <= settings[key] <= high:
-            errors.append(f"{key} must be a whole number from {low} to {high}")
+    low, high = WAIT_SECONDS_RANGE
+    if type(settings["wait_seconds"]) is not int or not low <= settings["wait_seconds"] <= high:
+        errors.append(f"wait_seconds must be a whole number from {low} to {high}")
     tools = settings["tools"]
     if not isinstance(tools, Sequence) or isinstance(tools, str) or not all(isinstance(name, str) for name in tools):
-        errors.append("tools must be a list of tool names")
+        errors.append("tools must be a list of names")
         tools = ()
-    if unknown := [name for name in tools if name not in AGENTIC_TOOL_NAMES]:
-        errors.append(f"tools: there is no {', '.join(unknown)} for a fragment")
-    if not {*AGENTIC_TOOLS["library"]}.isdisjoint(tools) and settings["chats"] != "every_chat":
-        errors.append("query_library reads every chat, so chats must be every_chat with it")
-    for key in ("think", "search_first", "other_personas"):
-        if not isinstance(settings[key], bool):
-            errors.append(f"{key} must be true or false")
+    if unknown := [name for name in tools if name not in AGENTIC_TOOLS]:
+        errors.append(f"tools: there is no {', '.join(unknown)}; there are {', '.join(AGENTIC_TOOLS)}")
+    if not isinstance(settings["think"], bool):
+        errors.append("think must be true or false")
     if not isinstance(settings["situation"], str) or not settings["situation"].strip():
         errors.append("situation must not be empty")
     instructions = row.get("description")
@@ -130,7 +96,7 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
         label=label,
         heading=str(row.get("injection_label") or "").strip() or label,
         instructions=str(instructions),
-        tools=tuple(name for name in AGENTIC_TOOL_NAMES if name in tools),
+        tools=tuple(name for name in AGENTIC_TOOLS if name in tools),
         inject=inject,
         condition=str(row.get("gate_script") or ""),
         cooldown_turns=int(row.get("cooldown_turns") or 0),
@@ -145,29 +111,6 @@ def agentic_definition_errors(row: Mapping[str, Any]) -> list[str]:
 def parse_agentic_fragment(row: Mapping[str, Any]) -> AgenticFragment | None:
     """The definition of agentic *row*; ``None`` for another type, or a definition that cannot run."""
     return _parse(row)[0] if is_agentic_row(row) else None
-
-
-def definition_digest(fragment: AgenticFragment) -> str:
-    """What a grant names: everything that decides what a run is asked, what it may reach and what it leaves behind.
-
-    The rest (limits, who reads the Answer, when it rests) changes no reach, so changing it keeps the grant.
-    """
-    definition = {
-        "instructions": fragment.instructions,
-        "trigger": fragment.trigger,
-        "tools": fragment.tools,
-        "chats": fragment.chats,
-        "output": fragment.output,
-        "situation": fragment.situation,
-        "search_first": fragment.search_first,
-        "other_personas": fragment.other_personas,
-    }
-    return hashlib.sha256(json.dumps(definition, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-
-
-def is_granted(fragment: AgenticFragment, grants: Mapping[str, str]) -> bool:
-    """Whether *grants*, digests by fragment id, allow *fragment* as it is defined now."""
-    return grants.get(fragment.id) == definition_digest(fragment)
 
 
 # -- Answers

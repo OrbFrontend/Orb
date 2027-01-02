@@ -23,7 +23,6 @@ from ...database import (
 )
 from ...features.assistant import (
     DEFAULT_INSTRUCTIONS,
-    PANEL,
     AssistantUnavailable,
     Transcript,
     ViewContext,
@@ -43,7 +42,6 @@ from ..assistant import (
     forget_transcript,
     held_transcript,
     hold_transcript,
-    open_fragment_session,
     open_proposals,
     pending_note,
     revise_proposal,
@@ -168,8 +166,7 @@ async def _resolve_page(context: AssistantViewContext) -> ViewContext:
 
 @router.post("/api/assistant/run")
 async def api_run_assistant(data: AssistantRunRequest, request: Request, operation_id: str = _OPERATION_ID):
-    """Stream one request to the assistant, or to the agentic fragment the request names, which then answers as itself, with its own
-    instructions and tools. The run is registered under *operation_id*, which its Stop must name."""
+    """Stream one assistant request. The run is registered under *operation_id*, which its Stop must name."""
     settings = await get_settings()
     view = await _with_selection(await resolve_view(data.context), data.selection)
     abort_token = AbortToken()
@@ -178,11 +175,6 @@ async def api_run_assistant(data: AssistantRunRequest, request: Request, operati
     media = MediaRun(job=f"assistant:{operation_id}", abort=abort_token, report=progress.put_nowait, landed=progress.put_nowait)
     # Read at Send: what the user's card still holds pending, by the ids it names; the texts are the server's own.
     held = open_proposals(data.pending)
-    fragment = (
-        await open_fragment_session(data.fragment_id, settings, view, request=data.text, held=held)
-        if data.fragment_id
-        else None
-    )
     # What this run proposes, as its confirm events pass: with what is held, what the model is left believing waits.
     proposed: list[str] = []
 
@@ -211,8 +203,7 @@ async def api_run_assistant(data: AssistantRunRequest, request: Request, operati
                 agent_client,
                 model,
                 settings=settings,
-                tools=fragment.tools if fragment else build_tools(settings, view, media=media, held=held),
-                style=fragment.style if fragment else PANEL,
+                tools=build_tools(settings, view, media=media, held=held),
                 transcript=transcript,
                 request=data.text.strip(),
                 view=view,
@@ -222,7 +213,7 @@ async def api_run_assistant(data: AssistantRunRequest, request: Request, operati
                 progress=progress,
                 keep=keep,
                 reasoning=bool(settings["assistant_reasoning"]),
-                withheld=() if fragment else withheld_labels(settings["assistant_tool_groups"]),
+                withheld=withheld_labels(settings["assistant_tool_groups"]),
             ):
                 if event["type"] == "confirm":
                     proposed.append(event["proposal"]["proposal_id"])

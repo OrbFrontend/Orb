@@ -313,26 +313,23 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
             if value
         }
         if not args.conversation_id and not view.conversation_id:
-            note = "No chat is in view; the view note names everything that is open."
-            return ToolOutput({"mode": view.mode, "note": note}, f"Read the {view.mode} view.", ids)
+            data = {"mode": view.mode, "note": "No chat is in view; the view note names everything that is open."}
+            return ToolOutput(data, f"Read the {view.mode} view.", ids)
         conv = await chat_in_view(args.conversation_id, view, host, changes=False)
         in_view = conv["id"] == view.conversation_id
+        size = await host.context_size(conv)
         worlds = {world["id"]: world["name"] for world in await get_worlds()}
         grouped = conv.get("kind") == "group"
-        data: dict[str, Any] = {
+        data = {
             "kind": conv.get("kind") or "solo",
+            "active_leaf_id": conv.get("active_leaf_id"),
             # A solo chat in view has its cast in the view note's character.
             **({"cast": await cast_of(conv)} if grouped or not (in_view and view.character_id) else {}),
             "effective_worlds": [
                 {"id": world_id, "name": clip(worlds.get(world_id), _QUERY_CHARS)}
                 for world_id in await get_effective_world_ids(conv["id"])
             ],
-        }
-        if view.ends is None:
-            # Where the chat ends now, which a fragment reading it up to one message is not told.
-            size = await host.context_size(conv)
-            data["active_leaf_id"] = conv.get("active_leaf_id")
-            data["context_size"] = {
+            "context_size": {
                 "messages": size["message_count"],
                 "tokens_est": size["total_tokens_est"],
                 "tokens_by_block": [
@@ -340,7 +337,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
                     for row in size["breakdown"]
                     if row["tokens_est"]
                 ],
-            }
+            },
+        }
         if not in_view:
             data["title"] = clip(conv["title"], _QUERY_CHARS)
             return ToolOutput(data, f"Read chat {quoted(conv['title'])}.", {"conversation_id": conv["id"]})

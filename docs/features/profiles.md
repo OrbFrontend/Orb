@@ -52,9 +52,6 @@ The picker's list ends with:
 | **Rename…** | Rename the active profile |
 | **Delete…** | Delete the active profile and everything it owns; Orb switches to the first one left |
 
-A profile's [agentic fragments](agentic-fragments.md#permission) run only after you
-allow them in that profile, a copy's included.
-
 The last profile cannot be deleted. Before deleting a profile, Orb saves an
 `auto` [backup](backups.md) of its setup, fragments, and phrase bank.
 

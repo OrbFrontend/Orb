@@ -20,6 +20,5 @@ from .entrypoints import (
     handle_super_regenerate,
     handle_turn,
 )
-from .lookups import agentic_request
 from .passes.judge import remap_anchors as remap_decision_anchors
 from .prose_rewrite import prose_rewrite_source, retained_draft
