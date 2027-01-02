@@ -873,7 +873,8 @@ class LLMClient:
                 return None
 
     async def slot_count(self, model: str) -> int | None:
-        """How many requests the server runs at once, or ``None`` where it does not say in time.
+        """How many requests the server runs at once, or ``None`` where it does not say in time. Waiting for the GPU is not timed:
+        the call this is asked for waits for it too.
 
         Read from llama.cpp's ``/props`` every time, as a restart may change it; an endpoint that answers without it is not asked
         again.
@@ -884,11 +885,14 @@ class LLMClient:
 
         async def read() -> Any:
             async with gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted:
-                return await self._fetch_props(self.server_root(), model=model) if admitted else {"total_slots": None}
+                if not admitted:
+                    return {"total_slots": None}
+                async with asyncio.timeout(_SLOTS_TIMEOUT):
+                    return await self._fetch_props(self.server_root(), model=model)
 
         reading, cut = asyncio.ensure_future(read()), asyncio.ensure_future(self.abort_token.wait_cut())
         try:
-            await asyncio.wait({reading, cut}, timeout=_SLOTS_TIMEOUT, return_when=asyncio.FIRST_COMPLETED)
+            await asyncio.wait({reading, cut}, return_when=asyncio.FIRST_COMPLETED)
         finally:
             reading.cancel()
             cut.cancel()

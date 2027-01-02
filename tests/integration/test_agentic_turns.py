@@ -15,7 +15,7 @@ from backend.api import deps
 from backend.core import answer_text, text_hash
 from backend.features.assistant.tools import web
 from backend.features.backups import engine as backups
-from backend.inference import AbortToken, LLMClient
+from backend.inference import AbortToken, LLMClient, gpu_swap
 from backend.inference.ledger import LEDGER
 from backend.pipeline import entrypoints, handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
 from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
@@ -681,6 +681,65 @@ async def test_a_lookup_runs_on_the_agents_own_server_and_its_answer_reaches_an_
     assert wire.calls(4) == ["director", "writer"]
     again = wire.sent[-1][1]
     assert SHOWN in json.dumps(again["messages"][-1]) and json.dumps([again["system"], again["messages"][:-1]]) == prefix
+
+
+async def test_lookups_share_the_gpu_with_the_turn_and_a_cut_one_leaves_no_half_swap(client, monkeypatch):
+    wire = _Wire(monkeypatch, slots=4)
+    cid = await _two_servers(client)
+    swaps: list[str] = []
+    wait_cap = 5.0
+
+    async def claim(plan, target, model):
+        swaps.append("claim")
+        await asyncio.sleep(0.05)
+        gpu_swap._arbiter.owner = "llm"
+        swaps.append("claimed")
+
+    async def unload(plan, notify):
+        swaps.append(f"unload after {len(wire.sent)}")
+
+    async def plan() -> gpu_swap.SwapPlan:
+        target = gpu_swap.LlmTarget("http://agent.test", "agent-model", "llama_single")
+        return gpu_swap.SwapPlan(True, (target,), "http://comfy.test", wait_cap=wait_cap)
+
+    async def render() -> None:
+        async with gpu_swap.comfy_lease():
+            pass
+
+    monkeypatch.setattr(gpu_swap, "_arbiter", gpu_swap._Arbiter())
+    monkeypatch.setattr(gpu_swap, "_provider", plan)
+    monkeypatch.setattr(gpu_swap, "_claim_for_llm", claim)
+    monkeypatch.setattr(gpu_swap, "_unload_all", unload)
+    monkeypatch.setattr("backend.inference.client._SLOTS_TIMEOUT", 0.01)
+    await render()
+    wire.release.clear()
+    turn = asyncio.ensure_future(_run(handle_turn(cid, "Where is the brass key?")))
+    while not {"lookup", "director"} <= set(wire.calls()):
+        await asyncio.sleep(0.001)
+    rendering = asyncio.ensure_future(render())
+    await asyncio.sleep(0.01)
+    wire.release.set()
+    events = await asyncio.wait_for(turn, 5)
+    await asyncio.wait_for(rendering, 5)
+    # One claim for both, and ComfyUI gets the GPU only after the whole turn.
+    assert _data(events, "agentic")[-1]["runs"][0]["status"] == "found"
+    assert swaps == ["unload after 0", "claim", "claimed", "unload after 4"]
+
+    # Cut while it claims the GPU: the claim is finished all the same, and the next call goes on from it.
+    async def one_call() -> None:
+        async with gpu_swap.llm_lease("http://agent.test", "agent-model"):
+            pass
+
+    cut = asyncio.ensure_future(one_call())
+    while swaps.count("claim") < 2:
+        await asyncio.sleep(0.001)
+    cut.cancel()
+    wait_cap = 0.001
+    with pytest.raises(gpu_swap.GpuSwapError, match="waiting for the LLM to load"):
+        await one_call()
+    wait_cap = 5.0
+    await asyncio.wait_for(one_call(), 5)
+    assert swaps[4:] == ["claim", "claimed"] and gpu_swap._arbiter.llm_inflight == gpu_swap._arbiter.holds == 0
 
 
 _CLAUDE = """#!{python}
