@@ -638,6 +638,7 @@ async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict
                 "dropped": report.get("dropped") or [],
             },
             "decision_evaluations": evaluations,
+            "agentic": log.get("agentic_report") or {},
         }
     return out
 

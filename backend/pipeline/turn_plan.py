@@ -199,6 +199,18 @@ def exchange_decision_input(
     return before, "\n\n".join(part for part in (request, steering) if part), anchor
 
 
+def lookup_input(
+    history: Sequence[Mapping[str, Any]], user_message: str, parent_message_id: int | None, *, exchange_id: str | None = None
+) -> tuple[Sequence[Mapping[str, Any]], str, int | None]:
+    """Return the history, message, and anchor the turn's agentic runs are about.
+
+    They are the same for a reply, its regenerates, and every speaker of its exchange. A steered regenerate passes the branch
+    before the reply it replaces and no message of its own, so the original one is read off that branch.
+    """
+    before, request, anchor = exchange_decision_input(history, user_message, parent_message_id, exchange_id=exchange_id)
+    return exchange_decision_input(before, request, anchor, exchange_id=None)
+
+
 # ===============================================================================
 # Group exchange
 # ===============================================================================

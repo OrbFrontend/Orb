@@ -166,6 +166,8 @@ class ChatScope:
     # The chat the run is for.
     home: str
     ends: Mapping[str, int]
+    # How many chats with these characters are left out because they record only other personas.
+    left_out: int = 0
 
     async def path(self, cid: str) -> list[MessageWithAttachments]:
         """What may be read of chat *cid*, from its first message on; empty outside the scope."""

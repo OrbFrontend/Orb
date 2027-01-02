@@ -36,6 +36,7 @@ from .failures import (
     staged,
     step_failure_warning,
 )
+from .lookups import TurnLookups
 from .passes.director import DirectorJudge, apply_state_step_result, cooldown, director_stage, state_event_payload
 from .passes.editor import editor_stage, feedback_stage, turn_conditions
 from .passes.judge import JudgeConfig, JudgeResult
@@ -108,6 +109,7 @@ async def run_director_stage(
     macros: Macros,
     speaker_keys: str = "",
     director_judge: DirectorJudge | None = None,
+    lookups: TurnLookups | None = None,
 ) -> AsyncIterator[CoreTurnEvent]:
     """Announce the state changes *state* was seeded with, then direct the turn.
 
@@ -134,6 +136,7 @@ async def run_director_stage(
             macros=macros,
             speaker_keys=speaker_keys,
             judge=director_judge,
+            lookups=lookups,
         ):
             yield ev
     except Exception as exc:
@@ -173,6 +176,7 @@ async def run_pipeline(
     director_seed: TurnState | None = None,
     judge: JudgeResult | None = None,
     director_judge: DirectorJudge | None = None,
+    lookups: TurnLookups | None = None,
     run_exchange_final: bool = True,
     state_contract: StateContract | None = None,
     judge_config: JudgeConfig | None = None,
@@ -246,6 +250,7 @@ async def run_pipeline(
             lorebook=lorebook,
             macros=macros,
             director_judge=director_judge,
+            lookups=lookups,
         ):
             yield ev
 

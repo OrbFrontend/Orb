@@ -31,6 +31,7 @@ INTERNAL_SENTENCE_LIMIT = 300
 _STAGE_ATTR = "_orb_stage"
 
 STAGE_JUDGE = "judge pass"
+STAGE_LOOKUP = "lookup"
 STAGE_DIRECTOR = "director pass"
 STAGE_WRITER = "writer pass"
 STAGE_EDITOR = "editor pass"
@@ -225,6 +226,7 @@ def describe_failure(exc: BaseException) -> FailureData:
 # (frontend/generation_status.js).
 _STEP_HEADLINES = {
     "director": "The Director didn't finish.",
+    "agentic": "“{label}” didn't finish looking things up.",
     "lorebook": "The lorebook selection didn't finish.",
     "state": "The state update didn't finish.",
     "output_auditor": "The draft audit didn't finish.",
@@ -253,11 +255,20 @@ def step_failure_warning(error: BaseException, step: str, *, stage: str, label: 
     return {"event": "warning", "data": payload}
 
 
+def step_unfinished_warning(step: str, sentence: str, *, stage: str, label: str = "") -> WarningEvent:
+    """The ``warning`` for a step that gave up on its own, with *sentence* for the reason; no call failed."""
+    headline = _STEP_HEADLINES[step].format(label=label or "fragment")
+    return {"event": "warning", "data": {"headline": headline, "sentence": sentence, "kind": "step", "stage": stage}}
+
+
 def _warning_cause(data: Mapping[str, Any]) -> tuple:
     """What a warning reports as having gone wrong. A provider or transport failure is its host and status -- their bodies can
     carry per-request ids -- and anything else is its sentence."""
     if data.get("host"):
         return (data.get("kind"), data["host"], data.get("status"))
+    if data.get("kind") == "step":
+        # It gave up by itself, so another step that did has its own reason.
+        return ("step", data.get("headline"))
     return (data.get("kind"), data.get("sentence"))
 
 

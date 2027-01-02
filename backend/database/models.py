@@ -84,6 +84,24 @@ class MessageSubjectsRow(TypedDict):
     probs: dict[str, list[float]]
 
 
+class AgenticRunRow(TypedDict):
+    """An ``agentic_runs`` row, its JSON decoded. ``answer`` is the text alone; ``sources`` says where it comes from."""
+
+    id: str
+    conversation_id: str
+    fragment_key: str
+    anchor_message_id: int
+    input_digest: str
+    # "found", "nothing", "limit", "late", "skipped", "stopped" or "failed".
+    status: str
+    answer: str | None
+    sources: list[dict[str, Any]]
+    # The fragment's label, each tool run, the calls, tokens and time, and how many chats were in reach. Blanked with old logs.
+    trace: dict[str, Any]
+    created_at: str
+    finished_at: str | None
+
+
 class ReplyPromptRow(TypedDict):
     """A ``reply_prompts`` row: the raw prompt and generated head behind a chat's latest reply."""
 
@@ -752,6 +770,8 @@ class ConversationLogRow(TypedDict):
     # JSON-decoded ``{"rejected": [...], "dropped": [...]}`` for the turn's state
     # operations; ``{}`` for rows that predate it or had nothing to report.
     state_report: dict
+    # The turn's agentic runs by id, and the agentic fragments it skipped and why; ``{}`` when it had none.
+    agentic_report: dict
     # Decision records joined from the reply message; empty when the turn had none.
     decision_evaluations: dict
 

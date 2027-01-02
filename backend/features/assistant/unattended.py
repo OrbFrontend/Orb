@@ -57,6 +57,9 @@ class RunRecord:
     steps: list[dict[str, Any]] = field(default_factory=list)
     # Why a run without findings ended, when there is more to say than its status.
     reason: str = ""
+    # The chats the run could read, its own included, and those left out because they record only other personas.
+    chats: int = 0
+    chats_left_out: int = 0
     model_calls: int = 0
     prompt_tokens: int = 0
     cached_tokens: int = 0
@@ -88,13 +91,15 @@ async def chat_scope(
     if fragment.toolset == "web":
         return None
     ends: dict[str, int] = {}
+    found = 0
     if fragment.toolset == "character_chats" and card_ids:
         ends = await get_branch_ends(card_ids)
         ends.pop(conversation_id, None)
+        found = len(ends)
         if not fragment.other_personas:
             recorded = await get_branch_personas(ends)
             ends = {cid: end for cid, end in ends.items() if cid not in recorded or _wrote_as(recorded[cid], persona)}
-    return ChatScope(conversation_id, {conversation_id: anchor_id, **ends})
+    return ChatScope(conversation_id, {conversation_id: anchor_id, **ends}, left_out=found - len(ends))
 
 
 async def _search_first(scope: ChatScope, message: str, known: str, sources: Sources, record: RunRecord) -> str:
@@ -133,6 +138,8 @@ async def run_unattended(
     decides what reaches the prompts. A provider's failure is raised as the client raises it.
     """
     record = record or RunRecord()
+    if scope is not None:
+        record.chats, record.chats_left_out = len(scope.ends), scope.left_out
     sources: Sources = {}
     started = time.perf_counter()
 

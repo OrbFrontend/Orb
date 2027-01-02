@@ -5,8 +5,8 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from typing import Any
 
-from ....core import CastMember, DecisionDefinition, Macros, outside_literals, resolve_inline
-from ....prompting import format_message_with_attachments, group_speaker_label, member_place
+from ....core import CastMember, DecisionDefinition, Macros, StateFragment, StateView, outside_literals, resolve_inline
+from ....prompting import format_message_with_attachments, group_speaker_label, member_place, render_state_body
 
 DECISION_RENDERER_VERSION = "1"
 _RECENT_HISTORY_DEPTH = 6
@@ -72,6 +72,8 @@ class DecisionSnapshot:
     scope: str = "solo"
     anchor_message_id: int | None = None
     seed: str = ""
+    # An agentic fragment's only: what the branch gained since its last run.
+    new_messages: str | None = None
 
     def recent_history(self, depth: int = _RECENT_HISTORY_DEPTH) -> str:
         return "\n\n".join(self.history[-depth:])
@@ -162,6 +164,12 @@ def build_snapshot(
         seed=macros.seed,
         state=state,
     )
+
+
+def state_text(fragments: Sequence[StateFragment], macros: Macros, view: StateView, prior: StateView | None = None) -> str:
+    """``{{state}}`` for a Situation: every enabled state fragment, whatever it injects, resolved at the Writer's state place."""
+    body = render_state_body(fragments, view, prior=prior)
+    return macros.at("state").resolve_message(body) if body else ""
 
 
 def card_snapshots(snapshot: DecisionSnapshot, members: Iterable[CastMember]) -> dict[str, DecisionSnapshot]:

@@ -1,0 +1,327 @@
+"""Agentic fragments in a turn: when their runs happen, what reaches the prompts and the log, and how Stop and Skip end them."""
+
+import asyncio
+import json
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+import pytest
+
+import backend.database as dbmod
+from backend.api import deps
+from backend.features.backups import engine as backups
+from backend.inference import AbortToken, LLMClient
+from backend.pipeline import handle_regenerate, handle_speak, handle_super_regenerate, handle_turn, lookups
+from tests.integration.test_agentic_fragments import MEMORY, URL, _digest
+from tests.integration.test_agentic_runs import _reply
+from tests.integration.test_group_chats import _card, _chain, _direct_scene, _group
+
+FACT = "The brass key lies under the {{user}} stone."
+SHOWN = "The brass key lies under the { {user} } stone."
+
+
+class _Model:
+    """The model the lookups ask, apart from the turn's own: each call waits for ``release``, then reports *fact* from its first
+    source, or nothing. ``active`` counts the calls under way."""
+
+    def __init__(self, monkeypatch, *, held: bool = False, fact: str = FACT, error: Exception | None = None) -> None:
+        self.requests: list[str] = []
+        self.reached, self.release = asyncio.Event(), asyncio.Event()
+        self.active = self.most = 0
+        if not held:
+            self.release.set()
+        model = self
+
+        class Client(LLMClient):
+            async def complete(self, **kwargs):
+                request = kwargs["messages"][1]["content"]
+                model.requests.append(request)
+                model.active += 1
+                model.most = max(model.most, model.active)
+                model.reached.set()
+                try:
+                    # Like the real client, a call ends with the step open on its token when it began.
+                    signal = self.abort_token.cut_signal()
+                    waits = [asyncio.ensure_future(event.wait()) for event in (model.release, signal)]
+                    await asyncio.wait(waits, return_when=asyncio.FIRST_COMPLETED)
+                    for wait in waits:
+                        wait.cancel()
+                    if signal.is_set():
+                        return
+                    if error is not None:
+                        raise error
+                    rows = json.loads(request.rsplit("\n", 1)[-1]) if fact and "already searched" in request else []
+                    found = {"found": True, "text": fact, "sources": [rows[0]["id"]]} if rows else {"found": False}
+                    yield {"type": "done", "message": _reply(("finish", found)), "usage": None}
+                finally:
+                    model.active -= 1
+
+        monkeypatch.setattr(
+            lookups,
+            "client_from_settings",
+            lambda settings, abort_token: Client("http://127.0.0.1:9/v1", abort_token=abort_token),
+        )
+
+
+async def _allowed(client, **changes) -> str:
+    row = await client.post_json(URL, json={**MEMORY, **changes})
+    assert await dbmod.grant_agentic_fragment(row["id"], await _digest(row["id"]))
+    return row["id"]
+
+
+async def _home(client, *, agent: bool = True) -> tuple[str, str]:
+    """A chat with Mira whose first message shares words with another of her chats."""
+    await client.put_checked("/api/settings", json={"enable_agent": agent, "enabled_tools": {"direct_scene": True}})
+    card = await _card(client, "Mira")
+    other = await client.create("/api/conversations", json={"character_card_id": card, "title": "The quarry"})
+    await _chain(other, [("user", "I bury the brass key.", None), ("assistant", "Mira marks the stone.", None)])
+    return await client.create("/api/conversations", json={"character_card_id": card}), other
+
+
+async def _run(events) -> list[dict]:
+    return [event async for event in events]
+
+
+def _data(events, name: str) -> list[dict]:
+    return [event["data"] for event in events if event["event"] == name]
+
+
+def _requests(llm_mock, name: str, start: int = 0) -> list[str]:
+    return [json.dumps(call["messages"], ensure_ascii=False) for call in llm_mock.captured[start:] if call["pass"] == name]
+
+
+async def _last_reply(cid: str) -> dict:
+    return [message for message in await dbmod.get_messages(cid) if message["role"] == "assistant"][-1]
+
+
+async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_kept_out_of_exports(
+    client, llm_mock, db_path, monkeypatch
+):
+    model = _Model(monkeypatch, held=True)
+    await _allowed(client, cooldown_turns=1)
+    cid, other = await _home(client)
+    token = llm_mock.abort_token = AbortToken()
+    director = llm_mock.gate("director")
+    llm_mock.enqueue_writer("She digs.")
+
+    turn = asyncio.ensure_future(_run(handle_turn(cid, "Where is the brass key?", abort_token=token)))
+    await asyncio.wait_for(asyncio.gather(director.reached.wait(), model.reached.wait()), 5)
+    # Skipping the Director leaves the lookup beside it alone; the turn then waits for it, and that wait is a step of its own.
+    assert token.skip(token.skip_targets()[0]["id"])
+    director.release.set()
+    while not (targets := token.skip_targets()) or targets[0]["step"] != "agentic":
+        await asyncio.sleep(0.001)
+    assert model.active == 1 and not _requests(llm_mock, "writer")
+    model.release.set()
+    events = await asyncio.wait_for(turn, 5)
+    assert not _data(events, "error") and not _data(events, "warning")
+
+    # The Answer is named for what it is, stands in the Writer's trailing request only, and no macro in it is resolved.
+    [writer] = [call for call in llm_mock.captured if call["pass"] == "writer"]
+    *cached, trailing = [json.dumps(message, ensure_ascii=False) for message in writer["messages"]]
+    answer = f"From another chat, which may not have happened in this one (“The quarry” with Mira).\n{SHOWN}"
+    assert json.dumps(f"From earlier chats: {answer}", ensure_ascii=False)[1:-1] in trailing
+    assert "brass key lies" not in "".join(cached)
+    assert not [request for request in _requests(llm_mock, "director") if "brass key lies" in request]
+    [run] = _data(events, "agentic")[-1]["runs"]
+    assert (run["status"], run["reused"], run["chats"], run["chats_left_out"]) == ("found", False, 2, 0)
+    reply = await _last_reply(cid)
+    assert reply["fragment_cooldowns"]["memory"] == 1
+
+    # The same message again, steered or not: the same Answer with no model call.
+    for handler in (handle_regenerate, handle_super_regenerate):
+        start = len(llm_mock.captured)
+        llm_mock.enqueue_writer("She digs again.")
+        events = await _run(handler(cid, reply["id"]))
+        assert _data(events, "agentic")[-1]["runs"] == [{**run, "reused": True}]
+        [request] = _requests(llm_mock, "writer", start)
+        assert json.dumps(answer, ensure_ascii=False)[1:-1] in request
+    copy = (await client.post_json(f"/api/conversations/{cid}/checkpoint", json={}))["id"]
+    llm_mock.enqueue_writer("She digs in the copy.")
+    events = await _run(handle_regenerate(copy, (await _last_reply(copy))["id"]))
+    assert _data(events, "agentic")[-1]["runs"] == [{**run, "reused": True}] and len(model.requests) == 1
+    # It rests on the next turn, as it found something on this one.
+    llm_mock.enqueue_writer("Later.")
+    events = await _run(handle_turn(cid, "And the brass key now?"))
+    assert [skip["reason"] for skip in _data(events, "agentic")[-1]["skipped"]] == ["resting"]
+
+    # The log names the run; the Inspector reads its text from this machine's runs, and an export has neither.
+    for chat in (cid, copy):
+        first = [message for message in await dbmod.get_messages(chat) if message["role"] == "assistant"][0]
+        log = await client.get_json(f"/api/conversations/{chat}/messages/{first['id']}/director-log")
+        assert answer in log["injection_block"] and log["agentic"]["runs"][0]["run_id"] == run["run_id"]
+    await dbmod.delete_conversation(other)
+    export = {"domains": list(backups.ALL_DOMAINS), "profiles": {}, "strip_keys": False}
+    name = (await client.post_json("/api/backups/export", json=export))["name"]
+    exported = Path(backups.library_path(name)).read_bytes()
+    assert b"brass key now" in exported and b"brass key lies" not in exported
+    # Clearing old logs takes a run's steps, never its Answer.
+    assert await dbmod.wipe_logs_older_than(None)
+    with closing(sqlite3.connect(db_path)) as conn:
+        assert set(conn.execute("SELECT answer, trace FROM agentic_runs")) == {(FACT, "{}")}
+
+
+async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers_its_answers(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    llm_mock.slots = 1
+    await _allowed(client, state_inject="both", agentic={"toolset": "character_chats", "situation": "{{new_messages}}"})
+    conv, members = await _group(client, "Aria", "Kael")
+    await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
+    cid = conv["id"]
+    other = await client.create("/api/conversations", json={"character_card_id": members[1]["character_card_id"]})
+    await _chain(other, [("user", "Kael and I bury the brass key.", None)])
+    await _chain(cid, [("user", "We made camp.", None), ("assistant", "So we did.", members[0]["id"])])
+
+    async def exchange(message: str) -> list[dict]:
+        llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Dig", "kael — Watch"]))
+        llm_mock.enqueue_writer("Aria digs.")
+        llm_mock.enqueue_writer("Kael watches.")
+        return await _run(handle_turn(cid, message))
+
+    events = await exchange("Where is the brass key?")
+    assert not _data(events, "error") and len(model.requests) == 1
+    for name, count in (("director", 1), ("writer", 2)):
+        requests = _requests(llm_mock, name)
+        assert len(requests) == count and all("brass key lies under" in request for request in requests), name
+    # A later speaker, alone, was written from the exchange's own Answer.
+    start = len(llm_mock.captured)
+    llm_mock.enqueue_writer("Kael looks away.")
+    await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
+    assert len(model.requests) == 1 and "brass key lies under" in _requests(llm_mock, "writer", start)[0]
+
+    # The next run is told what is new since, and what it said then.
+    await exchange("Is the brass key safe?")
+    request = model.requests[1]
+    assert "For message #3: The brass key lies" in request and "Kael looks away." in request
+    assert "So we did." not in request.split("already searched")[0]
+
+    # With no message of the user's own a run is about the last reply, and a regenerate still matches it.
+    llm_mock.enqueue_writer("Kael shrugs.")
+    await _run(handle_speak(cid, members[1]["id"]))
+    asked = len(model.requests)
+    llm_mock.enqueue_writer("Kael nods.")
+    await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
+    assert asked == 3 and len(model.requests) == 3
+
+
+@pytest.mark.parametrize(
+    ("case", "status", "warned"),
+    [
+        ("ungranted", "not_allowed", False),
+        ("condition", "condition", False),
+        ("all shown", "nothing_to_look_up", False),
+        ("nothing", "nothing", False),
+        ("late", "late", True),
+        ("failed", "failed", True),
+        ("skipped", "skipped", False),
+    ],
+)
+async def test_a_lookup_without_an_answer_leaves_the_turn_as_it_would_be_without_it(
+    client, llm_mock, db_path, monkeypatch, case, status, warned
+):
+    error = RuntimeError("no such model") if case == "failed" else None
+    model = _Model(monkeypatch, held=case in ("late", "skipped"), fact="", error=error)
+
+    async def turn(cid: str, token: AbortToken) -> tuple[list[dict], list]:
+        start = len(llm_mock.captured)
+        llm_mock.abort_token = token
+        llm_mock.enqueue_director(_direct_scene(moods=[]))
+        llm_mock.enqueue_writer("A reply.")
+        task = asyncio.ensure_future(_run(handle_turn(cid, "Where is the brass key?", abort_token=token)))
+        if case == "skipped" and start:
+            while not (targets := token.skip_targets()) or targets[0]["step"] != "agentic":
+                await asyncio.sleep(0.001)
+            await asyncio.wait_for(model.reached.wait(), 5)
+            assert token.skip(targets[0]["id"])
+        events = await asyncio.wait_for(task, 5)
+        calls = llm_mock.captured[start:]
+        return events, [(call["pass"], call["messages"], call["tools"]) for call in calls]
+
+    cid, _ = await _home(client)
+    card = (await dbmod.get_conversation(cid))["character_card_id"]
+    twin = await client.create("/api/conversations", json={"character_card_id": card})
+    _, plain = await turn(cid, AbortToken())
+
+    toolset = {"toolset": "this_chat" if case == "all shown" else "character_chats"}
+    changes = {
+        "cooldown_turns": 2,
+        "agentic": toolset,
+        **({"gate_script": "user(0).words > 90"} if case == "condition" else {}),
+    }
+    if case == "ungranted":
+        await client.post_json(URL, json={**MEMORY, **changes})
+    else:
+        await _allowed(client, **changes)
+    if case == "late":
+        monkeypatch.setattr("backend.core.agentic.WAIT_SECONDS_RANGE", (0, 60))
+        with closing(sqlite3.connect(db_path)) as conn:
+            conn.execute(
+                "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.wait_seconds', 0) WHERE id = 'memory'"
+            )
+            conn.commit()
+    events, calls = await turn(twin, AbortToken())
+    assert calls == plain
+    report = _data(events, "agentic")[-1]
+    assert [row.get("status") or row["reason"] for row in (*report["runs"], *report["skipped"])] == [status]
+    assert [warning["headline"] for warning in _data(events, "warning")] == (
+        ["“Long Memory” didn't finish looking things up."] if warned else []
+    )
+    assert model.active == 0 and (case == "late" or len(model.requests) == len(report["runs"]))
+    # Only a run that searched to its end starts the cooldown.
+    assert (await _last_reply(twin))["fragment_cooldowns"].get("memory", 0) == (2 if case == "nothing" else 0)
+
+
+async def test_lookups_keep_a_slot_free_for_the_chat_and_go_first_when_it_is_the_only_one(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch, held=True)
+    for fid in ("one", "two", "three"):
+        await _allowed(client, id=fid, label=fid)
+    cid, _ = await _home(client)
+
+    async def turn(slots: int | None, *, beside: bool) -> int:
+        llm_mock.slots, model.most, start = slots, 0, len(llm_mock.captured)
+        model.release.clear()
+        model.reached.clear()
+        director = llm_mock.gate("director")
+        llm_mock.enqueue_writer("A reply.")
+        task = asyncio.ensure_future(_run(handle_turn(cid, f"The brass key, {slots}?")))
+        await asyncio.wait_for(model.reached.wait(), 5)
+        if beside:
+            await asyncio.wait_for(director.reached.wait(), 5)
+        await asyncio.sleep(0.05)
+        if not beside:
+            assert not llm_mock.captured[start:]
+        model.release.set()
+        director.release.set()
+        assert not _data(await asyncio.wait_for(task, 5), "error")
+        return model.most
+
+    assert await turn(1, beside=False) == 1
+    assert await turn(3, beside=True) == 2
+    assert await turn(None, beside=True) == 3
+
+
+async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm_mock, monkeypatch, db):
+    model = _Model(monkeypatch, held=True)
+    await _allowed(client)
+    cid, _ = await _home(client)
+    director = llm_mock.gate("director")
+    # The shared fake takes no token of its own, so the route's turn is given the fake's.
+    monkeypatch.setattr(deps, "AbortToken", lambda: llm_mock.abort_token)
+    send = asyncio.ensure_future(client.post(f"/api/conversations/{cid}/send", json={"content": "Where is the brass key?"}))
+    await asyncio.wait_for(asyncio.gather(director.reached.wait(), model.reached.wait()), 5)
+    stop = asyncio.ensure_future(client.post_json(f"/api/conversations/{cid}/stop"))
+    await asyncio.sleep(0.05)
+    assert model.active == 0, "the lookup's connection closes at once"
+    director.release.set()
+    assert (await asyncio.wait_for(stop, 5))["settled"]
+    assert "event: error" not in (await asyncio.wait_for(send, 5)).text
+    assert not _requests(llm_mock, "writer")
+    assert [tuple(row) for row in await db.all("SELECT status, answer FROM agentic_runs")] == [("stopped", None)]
+
+    # The chat takes the next message, whose lookup starts anew.
+    llm_mock.abort_token = AbortToken()
+    model.release.set()
+    llm_mock.enqueue_writer("Under the stone.")
+    await client.post_checked(f"/api/conversations/{cid}/send", json={"content": "Well, where is the brass key?"})
+    assert (await _last_reply(cid))["content"] == "Under the stone." and "brass key lies" in _requests(llm_mock, "writer")[0]

@@ -140,6 +140,13 @@ class DecisionsData(TypedDict):
     inherited: NotRequired[Literal[1]]
 
 
+class AgenticData(TypedDict):
+    # Each run the turn used, started or reused, by id; never the text it found.
+    runs: list[dict[str, Any]]
+    # Each agentic fragment that did not run, and why.
+    skipped: list[dict[str, Any]]
+
+
 class ReplySavedData(TypedDict):
     message_id: int
 
@@ -275,6 +282,11 @@ class DecisionsEvent(TypedDict):
     data: DecisionsData
 
 
+class AgenticEvent(TypedDict):
+    event: Literal["agentic"]
+    data: AgenticData
+
+
 class ReplySavedEvent(TypedDict):
     event: Literal["reply_saved"]
     data: ReplySavedData
@@ -335,6 +347,7 @@ CoreTurnEvent = (
     | FeedbackEvent
     | StateEvent
     | DecisionsEvent
+    | AgenticEvent
     | ReplySavedEvent
     | WorldChangeEvent
     | AttachmentsRejectedEvent

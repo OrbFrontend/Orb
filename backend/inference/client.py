@@ -20,6 +20,7 @@ from .abort import AbortToken, until_aborted
 from .chat_stream import ChatStream, consume_openai
 from .errors import EndpointConfigError, LLMCallError, PromptShapeError, classify, llm_call_error
 from .gemma_tool_format import gemma_call_json, parse_gemma_tool_calls
+from .ledger import LEDGER
 from .metrics import GenerationRole, observe_generation
 from .retry import RetryPolicy
 from .schema import strictify_schema
@@ -229,6 +230,10 @@ async def _read_error_body(resp: httpx.Response, url: str) -> str:
 
 # Trailing whitespace on a cut-off structured reply that marks it as padding rather than an honest truncation.
 _PADDING_RUNAWAY_CHARS = 256
+
+
+# How long the server's slot count may keep a turn waiting.
+_SLOTS_TIMEOUT = 3.0
 
 
 class LLMClient:
@@ -864,6 +869,32 @@ class LLMClient:
                 return resp.json()
             except ValueError:
                 return None
+
+    async def slot_count(self, model: str) -> int | None:
+        """How many requests the server runs at once, or ``None`` where it does not say.
+
+        Read from llama.cpp's ``/props`` every time, as a restart may change it; an endpoint that answers without it is not asked
+        again.
+        """
+        facts = LEDGER.facts(self.base_url, "")
+        if facts.slots_unknown or not self.base_url.lower().startswith(("http://", "https://")):
+            return None
+        try:
+            async with (
+                asyncio.timeout(_SLOTS_TIMEOUT),
+                gpu_swap.llm_lease(self.server_root(), model, stop=self.abort_token.wait_cut) as admitted,
+            ):
+                data = await self._fetch_props(self.server_root(), model=model) if admitted else {"total_slots": None}
+        except httpx.HTTPStatusError:
+            facts.slots_unknown = True
+            return None
+        except (httpx.HTTPError, TimeoutError, gpu_swap.GpuSwapError):
+            return None
+        slots = data.get("total_slots") if isinstance(data, dict) else None
+        if type(slots) is int and slots > 0:
+            return slots
+        facts.slots_unknown = not isinstance(data, dict) or "total_slots" not in data
+        return None
 
     async def _fetch_chat_template(self, server_root: str, *, model: str) -> str:
         """Fetch validated metadata; a failed lookup never means non-thinking."""
