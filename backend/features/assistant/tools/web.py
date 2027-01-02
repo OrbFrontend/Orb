@@ -6,7 +6,7 @@ import asyncio
 import ipaddress
 import re
 from html.parser import HTMLParser
-from typing import Any
+from typing import Any, NamedTuple
 from urllib.parse import urlsplit
 
 import httpx
@@ -67,6 +67,17 @@ class _PageArgs(ToolArguments):
         default="", max_length=_FIND_CHARS, description="Start at the first place this text appears, at or after offset."
     )
     offset: int = Field(default=0, ge=0, description="The character position to start from: the last page's next_offset.")
+
+
+class _ResultPageArgs(_PageArgs):
+    url: str = Field(min_length=1, max_length=_URL_CHARS, description="The page's address, exactly as search_web gave it.")
+
+
+class FoundPage(NamedTuple):
+    """A page a run's own search returned."""
+
+    title: str
+    url: str
 
 
 class _TextOf(HTMLParser):
@@ -211,8 +222,12 @@ async def _search(base: str, query: str) -> list[dict[str, Any]]:
     return [row for row in results if isinstance(row, dict) and row.get("url") and len(str(row["url"])) <= _URL_CHARS]
 
 
-def build_web_tools(settings: Settings) -> list[AssistantTool]:
-    """The web tools, bound to the request's settings. They are offered without a SearXNG URL too, and say where to set it."""
+def build_web_tools(settings: Settings, *, returned: dict[str, FoundPage] | None = None) -> list[AssistantTool]:
+    """The web tools, bound to the request's settings. They are offered without a SearXNG URL too, and say where to set it.
+
+    *returned* limits an unattended run to the pages its own searches returned, and collects them: any other address is refused
+    before anything is fetched, one that another run has read included.
+    """
     tools = ToolSet()
 
     @tools.add(
@@ -235,16 +250,20 @@ def build_web_tools(settings: Settings) -> list[AssistantTool]:
         ]
         while rows and len(encode_result(rows)) > _ROWS_BUDGET:
             rows.pop()
+        if returned is not None:
+            returned.update({row["url"]: FoundPage(row["title"], row["url"]) for row in rows})
         return ToolOutput({"results": rows}, f"Searched the web for {quoted(args.query)}: {len(rows)} results.")
 
     @tools.add(
         "read",
-        _PageArgs,
+        _PageArgs if returned is None else _ResultPageArgs,
         "Read a web page's text, a page at a time; find starts at a word or heading instead of the top. Some sites refuse: "
         f"read another result then. {_UNTRUSTED}",
     )
     async def read_web_page(args: _PageArgs) -> ToolOutput:
         url = args.url.strip()
+        if returned is not None and url not in returned:
+            raise ToolFailure("No search in this run returned that address, so it cannot be read. Read one search_web gave.")
         title, text = await _fetch(url)
         offset = args.offset
         if args.find:

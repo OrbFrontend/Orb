@@ -50,6 +50,7 @@ from .fragments import (
 )
 from .host import AssistantHost, HostRefusal
 from .images import listed_images
+from .search import build_search_tool
 from .targets import (
     CHARACTER_FIELDS,
     ID_CHARS,
@@ -553,6 +554,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         ids = {"conversation_id": conv["id"], "message_ids": [message["id"]]}
         label = message_label(path, message["id"])
         return ToolOutput(data, f"Read {label} from character {args.text_offset}.", ids)
+
+    tools.append(build_search_tool())
 
     @tools.add(
         "read",

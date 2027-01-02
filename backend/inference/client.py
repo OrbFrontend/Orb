@@ -529,7 +529,7 @@ class LLMClient:
         cache_prefix_len = params.pop("cache_prefix_len", None)
         cache_short_prefix = params.pop("cache_short_prefix", False)
         cache_replay_len = params.pop("cache_replay_len", 0)
-        single_tool_call = bool(params.pop("single_tool_call", False))
+        parallel_tool_calls: bool | None = params.pop("parallel_tool_calls", None)
         affinity = prompt_cache.affinity_headers(model, messages)
 
         def _plan() -> tuple[dict, str | None, bool]:
@@ -563,10 +563,11 @@ class LLMClient:
             body = {"model": model, "messages": messages, "stream": True, **extra}
             if call_tools:
                 body["tools"] = call_tools
-                # OpenAI's field, valid only beside ``tools``. The Messages translation is an allowlist and drops it, and an
-                # OpenAI-compatible server that refuses it by name is walked past it by ``recover_refused_field``.
-                if single_tool_call:
-                    body["parallel_tool_calls"] = False
+                # OpenAI's field, valid only beside ``tools``; some servers allow several calls only when asked. The Messages
+                # translation is an allowlist and drops it, and an OpenAI-compatible server that refuses it by name is walked
+                # past it by ``recover_refused_field``.
+                if parallel_tool_calls is not None:
+                    body["parallel_tool_calls"] = parallel_tool_calls
             if call_choice:
                 body["tool_choice"] = call_choice
             # Requests usage in the terminal SSE chunk; servers that don't support it silently ignore this field.

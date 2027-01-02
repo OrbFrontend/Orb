@@ -338,6 +338,19 @@ class ImageAttachmentRef(TypedDict):
     active_sibling_id: int | None
 
 
+class KeptMessageRow(TypedDict):
+    """One message of a kept branch as a search across chats reads it; *depth* counts back from the last message read."""
+
+    id: int
+    conversation_id: str
+    depth: int
+    role: str
+    content: str
+    created_at: str
+    persona_name: str | None
+    speaker_member_id: str | None
+
+
 class MessageWithAttachments(MessageRow, total=False):
     """A ``MessageRow`` after the query layer glues on its attachment rows in place. The extra keys are not columns;
     _attach_attachments() populates them, hence ``total=False``.
