@@ -59,7 +59,7 @@ Each interactive fragment has:
 | **Recast** | An editing instruction applied to the completed reply. See [Recast Fragments](recast-fragments.md). |
 | **Rewrite** | An instruction the Editor follows to rewrite the whole completed reply. See [Rewrite Fragments](rewrite-fragments.md). |
 | **Decision** | A question the Judge answers at its place in the list: above the Director fragments it settles something the Director plans around, between them it rules on the plan so far, below them it judges the finished plan for the Writer. See [Decision Fragments](decision-fragments.md). |
-| **Agentic** | The Agent follows your instructions and can use read-only tools to prepare context for the Director, the Writer, or both. See [Agentic Fragments](agentic-fragments.md). |
+| **Agentic** | The Agent follows your instructions and can use tools to prepare context for the Director, the Writer, or both, before the reply or after it for the next one. See [Agentic Fragments](agentic-fragments.md). |
 
 ## Macros and order
 
@@ -70,8 +70,9 @@ A `pick` there stays fixed for that field. Put a macro in single backticks
 when you want the Director to see it as literal text.
 
 The Director and Judge process the **Judge & Director** list from top to bottom.
-Agentic fragments start at the beginning of the turn. Their answers appear in
-the Writer's Scene Guidance in list order when **Inject** is **Writer** or
+Agentic fragments in this list start at the beginning of the turn. Drag one to
+**Editor** to [run it after the reply](agentic-fragments.md#before-or-after-the-reply)
+instead. Their answers appear in the Writer's Scene Guidance in list order when **Inject** is **Writer** or
 **Both**. Each Director request sees
 the Questions of eligible decisions below the fields it fills, and the guidance
 from **Director** or **Both** decisions above them, in order. The Director also

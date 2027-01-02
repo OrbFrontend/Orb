@@ -29,7 +29,7 @@ turns where it is empty:
 | Constant lore | `{{constant_lore}}` | Constant entries without **@ Depth** |
 | Selected lore | `{{selected_lore}}` | Entries chosen this turn by keyword or by the Director |
 | Depth lore | `{{depth_lore}}` | Constant entries with **@ Depth** |
-| Scene guidance | `{{scene_guidance}}` | Scene direction, decision guidance, and [agentic fragment](agentic-fragments.md) answers for the Writer, in **Judge & Director** order |
+| Scene guidance | `{{scene_guidance}}` | Scene direction, decision guidance, and [agentic fragment](agentic-fragments.md) answers for the Writer, in fragment list order |
 | User message | `{{user_message}}` | Your message |
 
 The card and chat placeholders above mean the same thing in every block's text,

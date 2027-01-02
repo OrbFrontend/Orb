@@ -167,6 +167,8 @@ class TurnState:
     staged_attachments: list[dict] = field(default_factory=list)
     staged_message_state: dict = field(default_factory=dict)
 
+    # The saved reply's row, for the steps that run on it; None until it is saved.
+    reply_id: int | None = None
     # Validated proposals, staged once the after-reply steps finish.
     world_proposals: list[dict] = field(default_factory=list)
 

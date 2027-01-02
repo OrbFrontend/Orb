@@ -405,7 +405,7 @@ const REFRESHERS = {
  * opens anything: lists refresh in place, and a chat repaints only while it is the one in view, each loader checking the
  * view token again once its fetch returns.
  */
-async function refreshResources(changed) {
+export async function refreshResources(changed) {
   const jobs = new Map();
   const keys = new Set();
   for (const item of changed) {

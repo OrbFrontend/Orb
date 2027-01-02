@@ -591,7 +591,8 @@ function listEntryHtml(entry) {
 // A preview's texts never change once received, and diffing them is the costly part of drawing a card.
 const diffCache = new WeakMap();
 
-function entryDiffHtml(entry) {
+/** What changes between *entry*'s `before` and `after`, two texts or, with `list`, two lists. */
+export function entryDiffHtml(entry) {
   if (entry.before === undefined) return "";
   const hit = diffCache.get(entry);
   if (hit && hit.before === entry.before && hit.after === entry.after) return hit.html;

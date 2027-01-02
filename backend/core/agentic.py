@@ -11,8 +11,7 @@ from urllib.parse import urlsplit
 
 AGENTIC_FIELD_TYPE = "agentic"
 
-# What a fragment may be given: groups of the assistant's tools, in the order a run offers them. Each tool only reads: a run has
-# nobody to review a change yet.
+# What a fragment may be given: groups of the assistant's tools, in the order a run offers them. Each of these only reads.
 AGENTIC_TOOLS: Mapping[str, tuple[str, ...]] = {
     "chats": ("search_messages", "read_messages", "read_chat_state"),
     "characters": ("read_character", "list_personas"),
@@ -20,6 +19,14 @@ AGENTIC_TOOLS: Mapping[str, tuple[str, ...]] = {
     "web": ("search_web", "read_web_page"),
     "library": ("query_library", "read_document"),
 }
+# What a fragment that may propose changes gets besides, by the group it goes with. Each only proposes: the user applies it.
+AGENTIC_CHANGE_TOOLS: Mapping[str, tuple[str, ...]] = {
+    "characters": ("edit_character", "edit_persona"),
+    "lore": ("edit_lore_entry", "delete_lore_entry"),
+}
+# When a fragment runs. Before the Writer its Answer is for the reply being written, and after the reply for the next one.
+AGENTIC_AFTER_REPLY = "after_reply"
+AGENTIC_RUNS = ("before_writer", AGENTIC_AFTER_REPLY)
 # The most tool calls of one run.
 AGENTIC_TOOL_LIMIT = 6
 # Which passes receive the Answer. One nobody reads is a wasted run, so there is no "off".
@@ -27,11 +34,13 @@ AGENTIC_INJECTS = ("director", "writer", "both")
 WAIT_SECONDS_RANGE = (2, 60)
 
 # No clock here: a Situation that changes by the minute would never match the run a regenerate could reuse.
-DEFAULT_SITUATION = "Recent messages:\n{{recent_history}}\n\nThe user's new message, not answered yet:\n{{last_message}}"
+DEFAULT_SITUATION = "Recent messages:\n{{recent_history}}\n\nThe user's new message:\n{{last_message}}"
 # What the ``agentic`` column holds, each setting at its default.
 AGENTIC_DEFAULTS: Mapping[str, Any] = {
+    "run": "before_writer",
     "inject": "writer",
     "tools": ["chats"],
+    "changes": False,
     "situation": DEFAULT_SITUATION,
     "wait_seconds": 10,
     "think": False,
@@ -53,12 +62,32 @@ class AgenticFragment:
     wait_seconds: int
     think: bool
     inject: str
+    run: str = "before_writer"
+    # Whether it may propose changes, where it runs after the reply; before it, the events a change would rest on are not over.
+    changes: bool = False
     condition: str = ""
     cooldown_turns: int = 0
+
+    @property
+    def after_reply(self) -> bool:
+        return self.run == AGENTIC_AFTER_REPLY
+
+    @property
+    def change_tools(self) -> tuple[str, ...]:
+        """The tools it proposes changes with; none where it may not."""
+        if not (self.changes and self.after_reply):
+            return ()
+        return tuple(name for group in self.tools for name in AGENTIC_CHANGE_TOOLS.get(group, ()))
 
 
 def is_agentic_row(row: Mapping[str, Any]) -> bool:
     return row.get("field_type") == AGENTIC_FIELD_TYPE
+
+
+def runs_after_reply(row: Mapping[str, Any]) -> bool:
+    """Whether *row* is an agentic fragment that runs once the reply is saved."""
+    settings = row.get("agentic")
+    return is_agentic_row(row) and isinstance(settings, Mapping) and settings.get("run") == AGENTIC_AFTER_REPLY
 
 
 def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
@@ -80,8 +109,11 @@ def _parse(row: Mapping[str, Any]) -> tuple[AgenticFragment | None, list[str]]:
         errors.append("Select at least one tool. For a task without tools, use a single or list fragment")
     if unknown := [name for name in tools if name not in AGENTIC_TOOLS]:
         errors.append(f"Unsupported tool groups ({', '.join(unknown)}). Choose from {', '.join(AGENTIC_TOOLS)}")
-    if not isinstance(settings["think"], bool):
-        errors.append("Think must be true or false")
+    for key, name in (("think", "Think"), ("changes", "Allow changes")):
+        if not isinstance(settings[key], bool):
+            errors.append(f"{name} must be true or false")
+    if settings["run"] not in AGENTIC_RUNS:
+        errors.append("Set Run to Before the Writer or After the reply")
     if not isinstance(settings["situation"], str) or not settings["situation"].strip():
         errors.append("Situation is required")
     instructions = row.get("description")

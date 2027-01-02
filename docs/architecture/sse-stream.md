@@ -86,7 +86,7 @@ pass being skipped.
 | `user_message_created` | `{id, content}` | Replaces the optimistic user row with its saved id and text. `/send` only. |
 | `director_start` | — | Starts the directing phase. |
 | `decisions` | `{evaluations, skipped, cooldowns, inherited?}` | Publishes the resolved decision fragments, once per turn and once per group exchange, before the directing phase. Sent only when the turn had a decision to run or to report. `inherited: 1` marks a later speaker's regeneration that reused its exchange's committed result without asking. |
-| `agentic` | `{runs, skipped}` | The turn's [agentic fragments](#agentic-fragments) so far; each payload replaces the previous one. A run has its id, fragment, status, time, `reused`, what it handed over (`answer`, `sources`) and its `trace` of steps and tokens. `skipped` says why a fragment did not run. |
+| `agentic` | `{runs, skipped}` | The turn's [agentic fragments](#agentic-fragments) so far; each payload replaces the previous one. A run has its id, fragment, status, time, `reused`, what it handed over (`answer`, `sources`), its `trace` of steps and tokens, and the changes it proposed (`proposals`). `for_next: true` marks a run made after the reply, for the next turn. `skipped` says why a fragment did not run. |
 | `step_start` | `{step, fragment?, index?, total?, fragments?, retry?}` | Names the step that is starting: `rolling_compression` (one per batch), `agentic`, `judge`, `director`, `lorebook`, `state`, `writer`, `output_auditor`, `subject_fixation`, `recast`, `rewrite`, `feedback`, `world_changes`, or `sheet_updates`. Director, state, recast and rewrite calls each announce themselves again: a call for one fragment names it (`fragment`, by label) with its place among the step's calls when there are several (`index` of `total`, counted per kind for recast and rewrite); a combined call gives only how many fragments it carries (`fragments`). `retry` counts a strict fragment's further edits. |
 | `skippable` | `{scopes: [{id, step, label}]}` | The steps [Skip](#skip) may target now, outermost first: a stage, then the call running inside it. Sent after any event that changed them; `[]` means nothing may be skipped. `step` uses the `step_start` names plus `editor`; `label` names the fragment or call, or is empty. |
 | `reasoning` | `{pass, delta}` | Adds thinking text to a pass's reasoning buffer. |
@@ -158,6 +158,15 @@ rest.
 - Where the Agent's server says it has one slot, they go first and the Judge
   and Director wait; see [Agentic fragments have a lane of their
   own](kv-cache.md#agentic-fragments-have-a-lane-of-their-own).
+
+Those with `run: "after_reply"` start once the reply is saved, as the last of the
+[after-reply](../features/agentic-fragments.md#before-or-after-the-reply) stages, and
+the turn waits for them in the same way: each up to its own limit, skippable, and
+shown as the `agentic` step. They are about the saved reply, so their run is anchored
+on it with a digest of the fragment and the reply's text. The next turn looks that run
+up as it opens, and its Answer then stands where any other would. A reply that was
+edited or swiped away no longer matches. In a group exchange they run once, after the
+last speaker. Those that may propose changes run one after another.
 
 Each run is stored with a digest of what it was asked: its tools and Think,
 the rendered instructions and Situation, its memory, the user's message, and what

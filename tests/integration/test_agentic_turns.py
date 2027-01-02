@@ -12,7 +12,7 @@ import pytest
 
 import backend.database as dbmod
 from backend.api import deps
-from backend.core import answer_text, text_hash
+from backend.core import answer_text, parse_agentic_fragment, text_hash
 from backend.features.assistant.tools import web
 from backend.features.backups import engine as backups
 from backend.inference import AbortToken, LLMClient, gpu_swap
@@ -28,14 +28,15 @@ SHOWN = "The brass key lies under the { {user} } stone."
 
 
 class _Model:
-    """The model the lookups ask, apart from the turn's own: each call waits for ``release``, then reports *fact* from its first
-    source, or nothing. ``active`` counts the calls under way."""
+    """The model the lookups ask, apart from the turn's own: each call waits for ``release``, then gives the next of ``script``, or
+    reports *fact* from its first source, or nothing. ``active`` counts the calls under way."""
 
     def __init__(self, monkeypatch, *, held: bool = False, fact: str = FACT, error: Exception | None = None) -> None:
         self.requests: list[str] = []
         self.reached, self.release = asyncio.Event(), asyncio.Event()
         self.active = self.most = 0
         self.fact = fact
+        self.script: list[dict] = []
         if not held:
             self.release.set()
         model = self
@@ -58,6 +59,9 @@ class _Model:
                         return
                     if error is not None:
                         raise error
+                    if model.script:
+                        yield {"type": "done", "message": model.script.pop(0), "usage": None}
+                        return
                     rows = json.loads(request.rsplit("\n", 1)[-1]) if model.fact and "already searched" in request else []
                     found = (
                         {"hand_over": True, "text": model.fact, "messages": [rows[0]["id"]]} if rows else {"hand_over": False}
@@ -778,3 +782,164 @@ async def test_a_lookup_runs_through_the_claude_code_cli(client, monkeypatch, tm
     # No schemas go to it, so a run there picks each tool and then fills it.
     assert [name for name, _ in calls if name in ("assistant_step", "finish")] == ["assistant_step", "finish"]
     assert calls[-1][0] is None and "The brass key lies there." in calls[-1][1]
+
+
+async def test_a_fragment_moved_to_the_editor_runs_on_the_saved_reply_and_answers_the_next_one(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    fid = await _added(client, cooldown_turns=1, gate_script="user(0).words > 0")
+    cid, _ = await _home(client)
+    note = await client.create(URL, json={**MEMORY, "id": "note", "field_type": "feedback", "agentic": None})
+    # Dropped into the Editor's section; no other type leaves its own, and nothing moves without being told where.
+    await client.put_checked(f"{URL}/reorder", json={"ids": [fid, note], "stage": "editor"})
+    for body in ({"ids": [note], "stage": "director"}, {"ids": [fid], "stage": "state"}):
+        assert (await client.put(f"{URL}/reorder", json=body)).status_code == 422
+    await client.put_checked(f"{URL}/{note}", json={"enabled": False})
+    # It has a reply to read, which a fragment ahead of the Writer does not.
+    await client.put_checked(f"{URL}/{fid}", json={"gate_script": 'ai(0).count("digs") > 0'})
+    refused = await client.put(f"{URL}/{fid}", json={"agentic": {"run": "before_writer"}})
+    assert refused.status_code == 422 and "Condition" in refused.text
+
+    llm_mock.enqueue_writer("She digs.")
+    events = await _run(handle_turn(cid, "Where is the brass key?"))
+    assert not _data(events, "error") and not _data(events, "warning")
+    names = [event["event"] for event in events]
+    assert names.index("reply_saved") < names.index("agentic") and "brass key lies" not in _requests(llm_mock, "writer")[0]
+    [asked] = model.requests
+    assert asked.index("Where is the brass key?") < asked.index("just written:\nAssistant: She digs.")
+    [run] = _data(events, "agentic")[-1]["runs"]
+    first = await _last_reply(cid)
+    assert (run["status"], run["for_next"], first["fragment_cooldowns"][fid]) == ("found", True, 1)
+
+    # The next reply is written with it at no wait, and so is a regenerate of that one; the fragment itself rests.
+    for handler in (lambda: handle_turn(cid, "And then?"), None):
+        start = len(llm_mock.captured)
+        llm_mock.enqueue_writer("She digs on.")
+        events = await _run(handler() if handler else handle_regenerate(cid, (await _last_reply(cid))["id"]))
+        assert "brass key lies" in _requests(llm_mock, "writer", start)[0] and len(model.requests) == 1
+        report = _data(events, "agentic")[-1]
+        assert [(r["run_id"], r["reused"], "for_next" in r) for r in report["runs"]] == [(run["run_id"], True, False)]
+        assert [skip["reason"] for skip in report["skipped"]] == ["resting"]
+
+    # An edited reply is no longer the one it read.
+    assert await dbmod.save_message_edit(first, "She sleeps.")
+    start = len(llm_mock.captured)
+    llm_mock.enqueue_writer("She wakes.")
+    await _run(handle_regenerate(cid, (await _last_reply(cid))["id"]))
+    assert "brass key lies" not in _requests(llm_mock, "writer", start)[0]
+
+
+async def test_a_group_exchange_runs_an_after_reply_fragment_once_on_all_its_replies(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch)
+    await _added(client, agentic={**MEMORY["agentic"], "run": "after_reply"})
+    conv, members = await _group(client, "Aria", "Kael")
+    await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
+    other = await client.create("/api/conversations", json={"character_card_id": members[1]["character_card_id"]})
+    await _chain(other, [("user", "Kael and I bury the brass key.", None)])
+    llm_mock.enqueue_director(_direct_scene(moods=[], speaking_plan=["aria — Dig", "kael — Watch"]))
+    for line in ("Aria digs.", "Kael watches."):
+        llm_mock.enqueue_writer(line)
+    events = await _run(handle_turn(conv["id"], "Where is the brass key?"))
+    assert not _data(events, "error")
+    [asked] = model.requests
+    assert "just written:\nAria: Aria digs.\n\nKael: Kael watches." in asked
+
+    # It needs no Director, and neither does its Answer.
+    await client.put_checked("/api/settings", json={"enabled_tools": {"direct_scene": False}})
+    start = len(llm_mock.captured)
+    llm_mock.enqueue_writer("Aria nods.")
+    events = await _run(handle_turn(conv["id"], "Show me."))
+    assert not _data(events, "error") and "brass key lies" in _requests(llm_mock, "writer", start)[0]
+    assert len(model.requests) == 2
+
+
+@pytest.mark.kv_divergence_expected  # It edits the character the chat is with.
+async def test_a_fragment_proposes_changes_that_only_the_users_apply_makes(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch, fact="")
+    settings = {"run": "after_reply", "changes": True, "tools": ["characters", "lore"]}
+    fid = await _added(client, agentic=settings)
+    cid, _ = await _home(client)
+    conv = await dbmod.get_conversation(cid)
+    assert conv is not None
+    card = conv["character_card_id"]
+    await client.put_checked(f"/api/characters/{card}", json={"description": "Mira has a dog."})
+    world = await client.create("/api/worlds", json={"name": "Ashfall"})
+    entry = (await client.post_json(f"/api/worlds/{world}/entries", json={"name": "Mill", "content": "It stands."}))["id"]
+    done = ("finish", {"hand_over": False})
+
+    def edit(find: str, text: str) -> tuple[str, dict]:
+        return "edit_character", {"character_id": card, "field": "description", "find": find, "text": text}
+
+    async def turn(*calls: tuple[str, dict]) -> dict:
+        """One turn whose run makes *calls*; its reply as the browser gets it."""
+        model.script = [_reply(call) for call in calls]
+        llm_mock.enqueue_writer("The dog ran off and the mill burned.")
+        events = await _run(handle_turn(cid, "What now?"))
+        assert not _data(events, "error") and not _data(events, "warning") and not model.script
+        shown = (await client.get_json(f"/api/conversations/{cid}/messages"))[-1]
+        live = _data(events, "agentic")[-1]["runs"][0]["proposals"]
+        assert [card["id"] for card in live if card["status"] == "pending"] == [
+            c["id"] for c in shown.get("agentic_proposals", [])
+        ]
+        return shown
+
+    async def decide(proposal: dict, decision: str) -> dict:
+        return await client.post_json(f"/api/agentic-proposals/{proposal['id']}/{decision}")
+
+    async def description() -> str:
+        return (await client.get_json(f"/api/characters/{card}"))["description"]
+
+    # A proposal does not end the run, two edits of one field are one, and nothing is written.
+    burned = ("delete_lore_entry", {"world_id": world, "entry_id": entry})
+    reply = await turn(edit("a dog", "no dog"), edit("Mira", "She"), burned, done)
+    edited, deleted = reply["agentic_proposals"]
+    assert (edited["before"], edited["after"], edited["editable"]) == ("Mira has a dog.", "She has no dog.", True)
+    assert (deleted["action"], deleted["editable"]) == ("delete", False)
+    assert await description() == "Mira has a dog." and await dbmod.get_lorebook_entry(entry)
+
+    # The next run goes on from what waits: its edit takes the earlier one's place, on the newer reply.
+    assert "Proposed in earlier requests" not in model.requests[0]
+    newer = await turn(edit("no dog", "a lost dog"), done)
+    assert "She has no dog." in model.requests[-1]
+    [pending] = newer["agentic_proposals"]
+    assert pending["after"] == "She has a lost dog."
+    assert (await decide(edited, "apply"))["verdict"] == "refused"
+
+    # The user's own wording is what Apply writes, once, and Undo takes back.
+    revised = await client.put_json(f"/api/agentic-proposals/{pending['id']}", json={"text": "She misses her dog."})
+    assert (revised["verdict"], revised["proposal"]["after"]) == ("revised", "She misses her dog.")
+    first, again = await asyncio.gather(decide(pending, "apply"), decide(pending, "apply"))
+    assert {first["verdict"], again["verdict"]} == {"applied", "refused"} and await description() == "She misses her dog."
+    assert (await decide(pending, "undo"))["proposal"]["status"] == "pending" and await description() == "Mira has a dog."
+    await client.put_checked(f"/api/characters/{card}", json={"description": "Mira has a cat."})
+    assert (await decide(pending, "apply"))["verdict"] == "stale" and await description() == "Mira has a cat."
+    assert (await decide(deleted, "apply"))["verdict"] == "applied" and not await dbmod.get_lorebook_entry(entry)
+
+    # What the user rejected is named to the next run, and dropped when it comes back word for word.
+    assert (await decide(pending, "reject"))["verdict"] == "rejected"
+    assert "agentic_proposals" not in await turn(edit("Mira has a cat.", "She misses her dog."), done)
+    assert "The user rejected these changes" in model.requests[-1]
+    log = await client.get_json(f"/api/conversations/{cid}/messages/{newer['id']}/director-log")
+    assert [proposal["status"] for proposal in log["agentic"]["runs"][0]["proposals"]] == ["rejected"]
+
+    # Ahead of the Writer it has no such tools, whatever the setting says.
+    await client.put_checked(f"{URL}/reorder", json={"ids": [fid], "stage": "director"})
+    await turn(done)
+    row = await dbmod.get_interactive_fragment(fid)
+    assert row is not None
+    fragment = parse_agentic_fragment(row)
+    assert fragment is not None and fragment.changes and not fragment.change_tools
+
+
+async def test_a_run_that_is_cut_leaves_no_proposal(client, llm_mock, monkeypatch):
+    model = _Model(monkeypatch, fact="")
+    await _added(client, agentic={"run": "after_reply", "changes": True, "tools": ["characters"]})
+    cid, _ = await _home(client)
+    conv = await dbmod.get_conversation(cid)
+    assert conv is not None
+    edit = {"character_id": conv["character_card_id"], "field": "description", "text": "Mira has a dog."}
+    model.script = [_reply(("edit_character", edit)), _reply(("edit_character", edit)), _reply(("edit_character", edit))]
+    llm_mock.enqueue_writer("She digs.")
+    events = await _run(handle_turn(cid, "What now?"))
+    [run] = _data(events, "agentic")[-1]["runs"]
+    assert (run["status"], run["proposals"]) == ("limit", []) and run["trace"]["steps"][0]["ok"]
+    assert "agentic_proposals" not in (await client.get_json(f"/api/conversations/{cid}/messages"))[-1]

@@ -747,8 +747,8 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
         if "…[+" in json.dumps(listed["rows"], ensure_ascii=False):
             listed["note"] = "Text ending with …[+N chars] was shortened; read_fragment reads it whole."
         current = await get_settings()
-        shown = {_note_type(row) for row in listed["rows"]}
-        notes = [await effect_note(name, current, host) for name in sorted(shown)]
+        shown = {(_note_type(row), row.get("stage") == "editor") for row in listed["rows"]}
+        notes = [await effect_note(name, current, host, after_reply=after) for name, after in sorted(shown)]
         if any(notes):
             listed["note_switches"] = " ".join(dict.fromkeys(note for note in notes if note))
         return _listed(listed, "fragments")
@@ -784,7 +784,7 @@ def build_read_tools(settings: Settings, view: ViewContext, host: AssistantHost)
             return ToolOutput(data, f"Read the {args.field.replace('_', ' ')} of {label}.", ids)
         if args.outcome:
             raise ToolFailure("outcome goes with field outcome_meaning or outcome_guidance.")
-        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(fragment["field_type"]))
+        stage = ordered_stage(await get_interactive_fragments(), fragment_stage(fragment))
         position = next((index + 1 for index, row in enumerate(stage) if row["id"] == fragment["id"]), 0)
         data = _fitted(lambda cap: interactive_projection(fragment, position, cap, host))
         return ToolOutput(data, f"Read {label}.", ids)

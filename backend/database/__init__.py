@@ -15,10 +15,15 @@ from .connection import (
 from .queries.access import clear_access_password, get_access_password, set_access_password
 from .queries.active_profile import get_active_profile_id
 from .queries.agentic import (
+    decide_agentic_proposal,
     find_agentic_run,
     get_agentic_answers,
+    get_agentic_proposal,
+    get_agentic_proposals,
     get_agentic_runs,
     get_answer_texts,
+    get_run_proposals,
+    revise_agentic_proposal,
     save_agentic_run,
 )
 from .queries.assistant_chats import delete_assistant_chat, get_assistant_chat, put_assistant_chat

@@ -892,7 +892,8 @@ async def run_assistant(
                     ending = ""
                     yield done("finish")
                     return
-                if tool.behavior == "confirm" and output.proposal is not None:
+                # An unattended run goes on: its proposals wait for the user after it.
+                if tool.behavior == "confirm" and output.proposal is not None and not finish:
                     # Review is a checkpoint: no more model calls until the user decides in a new request.
                     yield {"type": "confirm", "call_id": call_id, "tool": name, "proposal": dict(output.proposal)}
                     ending = "Paused for the user's decision on the proposal. Nothing has been applied."

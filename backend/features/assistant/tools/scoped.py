@@ -20,8 +20,11 @@ from ..contracts import (
     ViewContext,
     encode_result,
 )
+from .deletes import build_delete_tools
+from .edits import build_edit_tools
 from .host import AssistantHost
 from .reads import MAX_MESSAGES, build_read_tools, text_page
+from .saved import RunProposals
 from .search import DESCRIPTION, FoundIn, SearchArgs, found_in, found_summary, hit_rows, search_branches
 from .sources import MAX_SOURCES, Sources
 from .targets import ChatScope, SearchedChats, clip
@@ -73,12 +76,12 @@ async def search_scope(
 ) -> list[dict[str, Any]]:
     """The best matches for *query* in those of *scope* that *chats* names, as the model reads them, added to *sources*.
 
-    Messages the request already shows (their text is in *known*) are left out, and so is the message the run is about.
+    Messages the request already shows (their text is in *known*) are left out, and so are those the run is about.
     """
     hits = await search_branches(
         scope.covered(chats),
         query,
-        leave_out=lambda row: row["id"] == scope.asked or (row["content"] or "").strip() in known,
+        leave_out=lambda row: row["id"] in scope.asked or (row["content"] or "").strip() in known,
         home=scope.home,
     )
     rows = await hit_rows(hits, home=scope.home)
@@ -233,11 +236,14 @@ def build_own_tools(
     scope: ChatScope,
     known: str,
     sources: Sources,
+    proposals: RunProposals | None = None,
 ) -> list[AssistantTool]:
     """The tools *fragment* was given, over the chats in *scope* and bound to *view*.
 
-    *known* is what its request already shows, and *sources* collects what the tools return.
+    *known* is what its request already shows, *sources* collects what the tools return, and *proposals* the changes they make.
     """
+    names = [name for group in fragment.tools for name in AGENTIC_TOOLS[group]]
+    proposals = proposals or RunProposals()
     own = {
         tool.name: tool
         for tool in (
@@ -245,6 +251,8 @@ def build_own_tools(
             *build_web_tools(settings, sources=sources),
             # Last, in place of the assistant's own of the same names.
             *build_chat_tools(scope, known, sources),
+            *build_edit_tools(view, host, proposals.held, proposals.store),
+            *build_delete_tools(view, host, proposals.held, proposals.store),
         )
     }
-    return [own[name] for group in fragment.tools for name in AGENTIC_TOOLS[group]]
+    return [own[name] for name in (*names, *fragment.change_tools)]

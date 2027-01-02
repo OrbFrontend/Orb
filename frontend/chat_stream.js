@@ -648,7 +648,7 @@ async function afterStream(op, { settled = true } = {}) {
   // Install the buffer before any saved-message repaint can reveal its text.
   if (buffered && synced && settled) playHeldReplies(op, turn, state.messages);
 
-  const finalized = !wasGroupExchange && !turn.worldProposalArrived && !!saved && finalizeStreamingDiv(saved, turn);
+  const finalized = !wasGroupExchange && !turn.proposalArrived && !!saved && finalizeStreamingDiv(saved, turn);
 
   if (finalized) {
     if (pendingUserMsg) patchPendingUserMessage(pendingUserMsg);
@@ -932,7 +932,9 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
     }
     case "agentic": {
       try {
-        setLookups(state, JSON.parse(data));
+        const report = JSON.parse(data);
+        setLookups(state, report);
+        if (report.runs.some((run) => run.proposals?.length)) state.turn.proposalArrived = true;
         if (isViewing(state)) renderInspector();
       } catch (_) {}
       break;
@@ -1038,7 +1040,7 @@ function handleSSEEvent(event, data, msgDiv, onToken, onRewrite, state = S) {
       break;
     }
     case "world_change_proposed": {
-      state.turn.worldProposalArrived = true;
+      state.turn.proposalArrived = true;
       break;
     }
     case "workflow_attachments_rejected": {

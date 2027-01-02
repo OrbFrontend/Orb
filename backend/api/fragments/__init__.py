@@ -130,7 +130,8 @@ def _checked_gate_write(payload: dict, existing: Mapping[str, Any] | None) -> di
             payload.pop("gate_script", None)
     elif isinstance(payload.get("gate_script"), str):
         payload["gate_script"] = payload["gate_script"].strip()
-        if problem := validate_condition(payload["gate_script"], before_reply=field_type == AGENTIC_FIELD_TYPE):
+        # An agentic fragment's was checked with the rest of its definition, which says whether it has a reply to read.
+        if field_type != AGENTIC_FIELD_TYPE and (problem := validate_condition(payload["gate_script"])):
             raise DecisionProblems([f"Condition: {problem}"])
     return payload
 

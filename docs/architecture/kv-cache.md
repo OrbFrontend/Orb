@@ -298,6 +298,8 @@ on or edited leaves the tool blob alone. Answers ride the trailing requests: the
 Writer's in `scene_guidance`, the Director's beside the lore. The history never
 holds one, so the next turn's prefix is the same with and without them.
 
+A run after the reply uses the same lane, when the chat's slot is idle.
+
 Running beside the Director takes a second slot. Orb reads the count from
 llama.cpp's `/props` (`total_slots`):
 

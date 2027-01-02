@@ -196,3 +196,4 @@
 .lookup-sources a { color: var(--accent); }
 .lookup-step-failed { color: var(--dec-warn); }
 .lookup-sources-head + .lookup-sources { margin-top: 0; }
+.lookup-proposals .btn { margin-left: 6px; }

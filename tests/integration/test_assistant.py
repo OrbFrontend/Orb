@@ -744,7 +744,7 @@ async def test_an_edit_after_the_preview_is_a_409_and_concurrent_applies_commit_
     await asyncio.wait_for(writing.wait(), 5)
     second = asyncio.create_task(_apply(client, preview["proposal_id"]))
     await asyncio.sleep(0.05)
-    assert not second.done() and proposals.get_proposal(preview["proposal_id"]).lock.locked()
+    assert not second.done() and proposals.PANEL_PROPOSALS.get(preview["proposal_id"]).lock.locked()
     release.set()
     [first], [second] = await asyncio.wait_for(asyncio.gather(first, second), 5)
     assert first["verdict"] == second["verdict"] == "applied" and len(writes) == 1

@@ -11,12 +11,15 @@ from typing import Any, Literal
 from ...core import AGENTIC_TOOL_LIMIT, AgenticFragment
 from ...core.settings import Settings
 from ...database import get_branch_ends, get_branch_personas
+from ...database.models import AgenticProposalRow
 from ...inference import LLMClient
 from ...inference.kv_tracker import extract_cache_stats
 from .contracts import AssistantUnavailable, ToolFailure, ViewContext
 from .loop import run_assistant
 from .prompt import RunStyle
 from .tools.host import current_host
+from .tools.proposals import Proposal
+from .tools.saved import RunProposals
 from .tools.scoped import SEARCHED, build_finish_tool, build_own_tools, search_scope
 from .tools.search import SEARCH_TOOL
 from .tools.sources import Sources, addresses
@@ -28,10 +31,11 @@ READERS = {
     "both": "the models that plan and write the next reply",
 }
 _OPENING = (
-    "You do one job inside an ongoing roleplay, just before the next reply is written. Each request gives you the user's "
+    "You do one job inside an ongoing roleplay, {when}. Each request gives you the user's "
     "instructions for that job and the chat as it stands. Nobody reads your steps and nobody can answer a question: decide for "
     "yourself."
 )
+_BEFORE, _AFTER = "just before the next reply is written", "just after a reply was written and before the user answers it"
 _RULES = (
     "Rules:\n"
     "- Follow the instructions, for the moment the request shows. What you hand over goes as it is to {reader}, for that one reply, "
@@ -67,6 +71,8 @@ class RunRecord:
     sources: list[dict[str, Any]] = field(default_factory=list)
     # Each tool run: its tool, outcome in a line, and milliseconds. The search made before the model is one.
     steps: list[dict[str, Any]] = field(default_factory=list)
+    # The changes it proposed, for the caller to save.
+    proposals: list[Proposal] = field(default_factory=list)
     # Why a run that handed nothing over ended, when there is more to say than its status.
     reason: str = ""
     model_calls: int = 0
@@ -87,10 +93,15 @@ def _wrote_as(personas: Sequence[tuple[int | None, str]], persona: Mapping[str, 
 
 
 async def chat_scope(
-    conversation_id: str, last_id: int, card_ids: Sequence[str], persona: Mapping[str, Any] | None
+    conversation_id: str,
+    last_id: int,
+    card_ids: Sequence[str],
+    persona: Mapping[str, Any] | None,
+    *,
+    asked: Sequence[int] = (),
 ) -> ChatScope:
-    """What a run for the message *last_id* of *conversation_id* may read of the chats: that chat's branch up to the message, which
-    no search returns, and the kept branch of every other.
+    """What a run for the message *last_id* of *conversation_id* may read of the chats: that chat's branch up to the message, and
+    the kept branch of every other. No search returns that message or those in *asked*.
 
     The chats with its cast are those with *card_ids* that the user wrote as *persona* at some point or that record no persona.
     """
@@ -100,7 +111,7 @@ async def chat_scope(
         conversation_id,
         {**await get_branch_ends(), conversation_id: last_id},
         cast=frozenset(cid for cid in near if cid not in recorded or _wrote_as(recorded[cid], persona)),
-        asked=last_id,
+        asked=frozenset((last_id, *asked)),
     )
 
 
@@ -132,13 +143,15 @@ async def run_unattended(
     scope: ChatScope,
     memory: str = "",
     message: str = "",
+    proposed: Sequence[AgenticProposalRow] = (),
     record: RunRecord | None = None,
 ) -> RunRecord:
     """Follow *instructions*, with their macros resolved, for the rendered *situation* of the chat *view* names, and return what was
     done and handed over.
 
     *scope* is what :func:`chat_scope` gave. *memory* is what the fragment itself left before. *message* is the user's own new
-    message, whose words are searched for first in the chats when the fragment has the tool for it, never on the web. The caller
+    message, whose words are searched for first in the chats when the fragment has the tool for it, never on the web. *proposed* are
+    the changes runs for this chat proposed before, pending or rejected, for a fragment that may propose some. The caller
     stores the record and decides what reaches the prompts. A provider's failure is raised as the client raises it.
     """
     record = record or RunRecord()
@@ -151,17 +164,20 @@ async def run_unattended(
         if text and any(step["tool"] == "query_library" and step.get("ok") for step in record.steps):
             record.sources = [*named, {"kind": "library", "cited": False}]
 
-    parts = [f"Your instructions:\n{instructions}", memory, situation]
+    proposals = RunProposals(proposed)
+    parts = [f"Your instructions:\n{instructions}", memory, situation, proposals.note()]
     if "chats" in fragment.tools and message.strip():
         parts.append(await _search_first(scope, message, situation, sources, record))
-    own = build_own_tools(fragment, settings, view, current_host(), scope=scope, known=situation, sources=sources)
+    own = build_own_tools(
+        fragment, settings, view, current_host(), scope=scope, known=situation, sources=sources, proposals=proposals
+    )
     running: dict[str, tuple[float, dict[str, Any]]] = {}
     style = RunStyle(
         label=f"agentic:{fragment.id}",
         rules=_RULES.format(limit=AGENTIC_TOOL_LIMIT, reader=READERS[fragment.inject]),
         tool_limit=AGENTIC_TOOL_LIMIT,
         model_calls=2 * AGENTIC_TOOL_LIMIT + _MODEL_CALLS_SPARE,
-        opening=_OPENING,
+        opening=_OPENING.format(when=_AFTER if fragment.after_reply else _BEFORE),
     )
     try:
         async for event in run_assistant(
@@ -185,6 +201,8 @@ async def run_unattended(
             elif event["type"] == "done" and event["reason"] != "finish":
                 record.status = "stopped" if event["reason"] == "stopped" else "limit"
                 record.reason = event["message"]
+            elif event["type"] == "done":
+                record.proposals = proposals.made()
     except AssistantUnavailable as exc:
         record.reason = str(exc)
     finally:

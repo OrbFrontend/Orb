@@ -102,6 +102,30 @@ class AgenticRunRow(TypedDict):
     finished_at: str | None
 
 
+class AgenticProposalRow(TypedDict):
+    """An ``agentic_proposals`` row, its JSON decoded: one change a run about the reply ``message_id`` proposed."""
+
+    id: str
+    conversation_id: str
+    message_id: int
+    run_id: str
+    # The fragment's label when it ran.
+    fragment_label: str
+    # What changes, as the assistant's proposals name it: its kind and ids, "edit" or "delete", its name for the user, the field.
+    kind: str
+    action: str
+    target: dict[str, Any]
+    label: str
+    field: str
+    before: str | list[str]
+    after: str | list[str]
+    options: dict[str, Any]
+    # "pending", "applied", "rejected" or "superseded".
+    status: str
+    created_at: str
+    decided_at: str | None
+
+
 class ReplyPromptRow(TypedDict):
     """A ``reply_prompts`` row: the raw prompt and generated head behind a chat's latest reply."""
 

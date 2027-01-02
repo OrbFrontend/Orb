@@ -1,17 +1,19 @@
-"""What the runs of agentic fragments found. A run is a chat's and belongs to the message it was about."""
+"""What the runs of agentic fragments found, and the changes they proposed. A run is a chat's and belongs to the message it was
+about, and so do its proposals."""
 
 from __future__ import annotations
 
 import json
 import sqlite3
 from collections.abc import Collection, Mapping, Sequence
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import aiosqlite
 
 from ...core import AGENTIC_FINISHED, answer_text, text_hash
 from ..connection import get_db, select_rows
-from ..models import AgenticRunRow
+from ..models import AgenticProposalRow, AgenticRunRow
 from .kept_branches import get_kept_message_ids
 
 _RUN_COLUMNS = (
@@ -27,6 +29,25 @@ _RUN_COLUMNS = (
     "created_at",
     "finished_at",
 )
+_PROPOSAL_COLUMNS = (
+    "id",
+    "conversation_id",
+    "message_id",
+    "run_id",
+    "fragment_label",
+    "kind",
+    "action",
+    "target",
+    "label",
+    "field",
+    "before",
+    "after",
+    "options",
+    "status",
+    "created_at",
+    "decided_at",
+)
+_PROPOSAL_JSON = ("target", "before", "after", "options")
 
 
 def _decoded_run(row: sqlite3.Row) -> AgenticRunRow:
@@ -44,9 +65,80 @@ async def _insert_run(db: aiosqlite.Connection, run: AgenticRunRow) -> None:
     )
 
 
-async def save_agentic_run(run: AgenticRunRow) -> None:
+async def save_agentic_run(
+    run: AgenticRunRow, proposals: Sequence[AgenticProposalRow] = (), superseded: Collection[str] = ()
+) -> None:
+    """Save *run* with the *proposals* it made, which take the place of the pending ones in *superseded*."""
     async with get_db() as db:
         await _insert_run(db, run)
+        await db.executemany(
+            f"INSERT INTO agentic_proposals ({', '.join(_PROPOSAL_COLUMNS)}) "  # nosec B608 -- module literal
+            f"VALUES ({', '.join('?' * len(_PROPOSAL_COLUMNS))})",
+            [
+                [json.dumps(row[key], ensure_ascii=False) if key in _PROPOSAL_JSON else row[key] for key in _PROPOSAL_COLUMNS]
+                for row in proposals
+            ],
+        )
+        await db.execute(
+            "UPDATE agentic_proposals SET status = 'superseded', decided_at = ? "
+            "WHERE status = 'pending' AND id IN (SELECT value FROM json_each(?))",
+            (run["finished_at"], json.dumps(sorted(superseded))),
+        )
+        await db.commit()
+
+
+async def _proposals(where: str, *values: object) -> list[AgenticProposalRow]:
+    rows = await select_rows(
+        f"SELECT * FROM agentic_proposals WHERE {where} ORDER BY rowid",  # nosec B608 -- callers pass literals
+        values,
+    )
+    return [
+        cast(
+            AgenticProposalRow,
+            {**{key: row[key] for key in _PROPOSAL_COLUMNS}, **{k: json.loads(row[k]) for k in _PROPOSAL_JSON}},
+        )
+        for row in rows
+    ]
+
+
+async def get_agentic_proposal(proposal_id: str) -> AgenticProposalRow | None:
+    return next(iter(await _proposals("id = ?", proposal_id)), None)
+
+
+async def get_agentic_proposals(message_ids: Collection[int], statuses: Collection[str]) -> list[AgenticProposalRow]:
+    """The proposals about the replies *message_ids* that stand at one of *statuses*, oldest first."""
+    if not message_ids:
+        return []
+    return await _proposals(
+        "message_id IN (SELECT value FROM json_each(?)) AND status IN (SELECT value FROM json_each(?))",
+        json.dumps(sorted(message_ids)),
+        json.dumps(sorted(statuses)),
+    )
+
+
+async def get_run_proposals(cid: str, run_ids: Collection[str]) -> dict[str, list[AgenticProposalRow]]:
+    """Everything the chat's runs *run_ids* proposed, by run id."""
+    found: dict[str, list[AgenticProposalRow]] = {}
+    if run_ids:
+        wanted = "conversation_id = ? AND run_id IN (SELECT value FROM json_each(?))"
+        for row in await _proposals(wanted, cid, json.dumps(sorted(run_ids))):
+            found.setdefault(row["run_id"], []).append(row)
+    return found
+
+
+async def decide_agentic_proposal(proposal_id: str, status: str) -> None:
+    """Record what the user decided; back at ``pending``, an applied change was undone."""
+    decided = None if status == "pending" else datetime.now(UTC).isoformat()
+    async with get_db() as db:
+        await db.execute("UPDATE agentic_proposals SET status = ?, decided_at = ? WHERE id = ?", (status, decided, proposal_id))
+        await db.commit()
+
+
+async def revise_agentic_proposal(proposal_id: str, after: str | list[str]) -> None:
+    async with get_db() as db:
+        await db.execute(
+            "UPDATE agentic_proposals SET after = ? WHERE id = ?", (json.dumps(after, ensure_ascii=False), proposal_id)
+        )
         await db.commit()
 
 

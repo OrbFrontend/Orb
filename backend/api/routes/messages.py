@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from ...core.macros import Macros, card_description, card_personality, resolve_inline
 from ...database import (
+    get_agentic_proposals,
     get_changesets_for_messages,
     get_character_card,
     get_group_members,
@@ -30,6 +31,7 @@ from ...database import (
 )
 from ...database.models import ConversationRow
 from ...features import autocomplete
+from ...features.assistant.tools import proposal_card
 from ...inference import AbortToken, local_ml, until_aborted
 from ...pipeline import (
     handle_continue_reply,
@@ -81,20 +83,21 @@ def _row_for_client(message: Mapping[str, Any]) -> dict:
 async def _message_rows_for_client(messages: Sequence[Mapping[str, Any]]) -> list[dict]:
     """Shape the active message path for the API."""
     ids = [int(m["id"]) for m in messages if m.get("id") is not None and m.get("role") == "assistant"]
-    rows = await get_changesets_for_messages(ids)
-    if not rows:
-        return [_row_for_client(m) for m in messages]
-    world_names = {w["id"]: w.get("name", "") for w in await get_worlds()}
-    by_message: dict[int, list[dict]] = {}
-    for row in rows:
-        changeset = {**row, "world_name": world_names.get(row["world_id"], "")}
-        by_message.setdefault(int(row["source_assistant_message_id"] or 0), []).append(changeset)
+    changesets: dict[int, list[dict]] = {}
+    if rows := await get_changesets_for_messages(ids):
+        world_names = {w["id"]: w.get("name", "") for w in await get_worlds()}
+        for row in rows:
+            changeset = {**row, "world_name": world_names.get(row["world_id"], "")}
+            changesets.setdefault(int(row["source_assistant_message_id"] or 0), []).append(changeset)
+    proposals: dict[int, list[dict]] = {}
+    for proposal in await get_agentic_proposals(ids, ("pending",)):
+        proposals.setdefault(proposal["message_id"], []).append(proposal_card(proposal))
     out: list[dict] = []
     for m in messages:
-        found = by_message.get(int(m["id"])) if m.get("id") is not None else None
         row = _row_for_client(m)
-        if found:
-            row["world_changesets"] = found
+        for key, found in (("world_changesets", changesets), ("agentic_proposals", proposals)):
+            if m.get("id") in found:
+                row[key] = found[int(m["id"])]
         out.append(row)
     return out
 

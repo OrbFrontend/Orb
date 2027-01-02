@@ -328,8 +328,10 @@ class _StateFields(BaseModel):
 # An agentic fragment's settings. Each may be left out: a new fragment takes its default, an update keeps what is stored.
 class AgenticSettings(BaseModel):
     # Checked against the values there are with the rest of the definition, as the groups of tools are.
+    run: str | None = Field(None, max_length=64)
     inject: str | None = Field(None, max_length=64)
     tools: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(None, max_length=64)
+    changes: bool | None = None
     situation: str | None = None
     wait_seconds: int | None = Field(None, ge=WAIT_SECONDS_RANGE[0], le=WAIT_SECONDS_RANGE[1])
     think: bool | None = None
@@ -379,6 +381,8 @@ class FragmentConditionCheck(BaseModel):
 
 class InteractiveFragmentReorder(BaseModel):
     ids: list[str] = Field(min_length=1)
+    # The stage they end up in; an agentic fragment named from the other one moves there.
+    stage: Literal["director", "state", "editor"] | None = None
 
     @model_validator(mode="after")
     def _unique_ids(self):
@@ -1187,6 +1191,14 @@ class AssistantApplyRequest(BaseModel):
 
     # As many as the server holds at once.
     proposal_ids: list[Annotated[str, Field(min_length=1, max_length=64)]] = Field(min_length=1, max_length=32)
+
+
+class AgenticProposalRevise(BaseModel):
+    """The user's own text for one pending change, which Apply then writes in place of the proposed one."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=200_000)
 
 
 class AssistantReviseRequest(BaseModel):

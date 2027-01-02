@@ -36,6 +36,7 @@ from ...database import (
     get_messages,
     get_messages_decisions,
     get_rolling_compression,
+    get_run_proposals,
     get_settings,
     get_sheet_proposals,
     get_state_events_for_messages,
@@ -55,7 +56,8 @@ from ...database import (
     touch_conversation,
     update_conversation,
 )
-from ...database.models import AgenticRunRow, ConversationRow
+from ...database.models import AgenticProposalRow, AgenticRunRow, ConversationRow
+from ...features.assistant.tools import proposal_card
 from ...features.cards import draft_scene_profile
 from ...features.chat_titles import name_chat, title_request
 from ...features.summarization import stream_summary, summary_request
@@ -609,7 +611,9 @@ async def api_get_logs(cid: str, _conv: ConversationRow = Depends(require_conver
     return await get_conversation_logs(cid)
 
 
-def _with_findings(report: Mapping[str, Any], runs: Mapping[str, AgenticRunRow]) -> dict[str, Any]:
+def _with_findings(
+    report: Mapping[str, Any], runs: Mapping[str, AgenticRunRow], proposals: Mapping[str, Sequence[AgenticProposalRow]]
+) -> dict[str, Any]:
     """A turn's lookups with what each found and did, from this machine's own record of its runs, as the turn's event had them."""
     if not report:
         return {}
@@ -617,7 +621,7 @@ def _with_findings(report: Mapping[str, Any], runs: Mapping[str, AgenticRunRow])
     for run in report.get("runs") or []:
         kept = runs.get(run["run_id"])
         found = {"answer": kept["answer"] or "", "sources": kept["sources"], "trace": kept["trace"]} if kept else {}
-        shown.append({**run, **found})
+        shown.append({**run, **found, "proposals": [proposal_card(row) for row in proposals.get(run["run_id"], [])]})
     return {**report, "runs": shown}
 
 
@@ -628,7 +632,7 @@ async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict
     events = await get_state_events_for_messages(list(decisions))
     reports = {mid: log.get("agentic_report") or {} for mid, log in logs.items()}
     used = {run["run_id"] for report in reports.values() for run in report.get("runs") or []}
-    runs = await get_agentic_runs(cid, used)
+    runs, proposals = await get_agentic_runs(cid, used), await get_run_proposals(cid, used)
     out: dict[int, dict[str, Any]] = {}
     for mid, evaluations in decisions.items():
         log: Mapping[str, Any] = logs.get(mid) or {}
@@ -654,7 +658,7 @@ async def _director_log_payloads(cid: str, ids: Sequence[int]) -> dict[int, dict
                 "dropped": report.get("dropped") or [],
             },
             "decision_evaluations": evaluations,
-            "agentic": _with_findings(reports.get(mid) or {}, runs),
+            "agentic": _with_findings(reports.get(mid) or {}, runs, proposals),
         }
     return out
 

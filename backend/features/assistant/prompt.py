@@ -107,6 +107,10 @@ _PROPOSALS = (
     "was not applied, say why and do not assume it was made. When the user asks for a revision, build on the pending "
     "proposal."
 )
+_PROPOSALS_UNATTENDED = (
+    "\n- A tool marked [proposes] changes nothing: the user decides on each proposal after you have ended. Propose only a change "
+    "your instructions ask for, each once, then go on. Never speak of a proposed change as made."
+)
 _HANDOFFS = (
     "\n- A tool marked [hands off] ends this request, and the chat then does the work in its own stream. Run it last, after "
     "every other step."
@@ -166,12 +170,12 @@ def system_prompt(
     opening = f"{instructions.strip() or DEFAULT_INSTRUCTIONS}\n\n"
     behaviors = {tool.behavior for tool in tools}
     finish = finishing_tool(tools)
-    if behaviors - {"read", "finish"}:
+    if behaviors - {"read", "finish"} and not finish:
         rules += _MARKED
     if "write" in behaviors:
         rules += _WRITES
     if "confirm" in behaviors:
-        rules += _PROPOSALS
+        rules += _PROPOSALS_UNATTENDED if finish else _PROPOSALS
     if "handoff" in behaviors:
         rules += _HANDOFFS
     if withheld:

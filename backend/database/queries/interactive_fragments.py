@@ -9,9 +9,12 @@ from typing import Any, cast
 import aiosqlite
 
 from ...core import (
+    AGENTIC_AFTER_REPLY,
+    AGENTIC_FIELD_TYPE,
     BESIDE_DIRECTOR_FIELD_TYPES,
     DECISION_COLUMNS,
     STATE_COLUMNS,
+    FragmentStage,
     fragment_stage,
     is_director_fragment,
 )
@@ -123,7 +126,8 @@ async def create_interactive_fragment(data: dict, profile_id: str | None = None)
             f"VALUES ({', '.join(_LAST_SLOT if column == 'sort_order' else '?' for column in columns)})",
             values,
         )
-        if payload.get("sort_order") is None and payload.get("field_type") in BESIDE_DIRECTOR_FIELD_TYPES:
+        beside_director = payload.get("field_type") in BESIDE_DIRECTOR_FIELD_TYPES and fragment_stage(data) == "director"
+        if payload.get("sort_order") is None and beside_director:
             await _put_ahead_of_director(db, profile_id, str(payload["id"]))
     return await get_interactive_fragment(payload["id"], profile_id)
 
@@ -131,9 +135,9 @@ async def create_interactive_fragment(data: dict, profile_id: str | None = None)
 async def _put_ahead_of_director(db: aiosqlite.Connection, profile_id: str, fid: str) -> None:
     """Move *fid* just ahead of the first Director fragment: a decision there asks the Judge before the Director runs."""
     rows = await db.execute_fetchall(
-        "SELECT id, field_type FROM interactive_fragments WHERE profile_id = ? ORDER BY sort_order, id", (profile_id,)
+        "SELECT id, field_type, agentic FROM interactive_fragments WHERE profile_id = ? ORDER BY sort_order, id", (profile_id,)
     )
-    others = [row for row in rows if fragment_stage(row["field_type"]) == "director" and row["id"] != fid]
+    others = [row for row in map(decoded_fragment, rows) if fragment_stage(row) == "director" and row["id"] != fid]
     first = next((i for i, row in enumerate(others) if is_director_fragment(row["field_type"])), None)
     if first is None:
         return
@@ -169,29 +173,40 @@ async def update_interactive_fragment(
         return await get_interactive_fragment(fid, profile_id)
 
 
-async def reorder_interactive_fragments(ids: Sequence[str], profile_id: str | None = None) -> dict[str, int] | None:
+async def reorder_interactive_fragments(
+    ids: Sequence[str], profile_id: str | None = None, *, stage: FragmentStage | None = None
+) -> dict[str, int] | None:
     """Put one stage's fragments in the order of *ids*; every fragment's slot by id, or ``None`` when an id is gone.
 
     The named fragments trade the places they hold in the full list, so no other fragment moves, and tied slots are spread
-    apart in the order they ran. Read and written under one write lock; a refused batch changes nothing.
+    apart in the order they ran. With *stage*, an agentic fragment named from another stage moves into it; no other type can.
+    Read and written under one write lock; a refused batch changes nothing.
     """
     profile_id = profile_id or await get_active_profile_id()
     async with immediate_tx() as db:
-        return await _reorder(db, profile_id, ids)
+        return await _reorder(db, profile_id, ids, stage)
 
 
-async def _reorder(db: aiosqlite.Connection, profile_id: str, ids: Sequence[str]) -> dict[str, int] | None:
-    rows = list(
-        await db.execute_fetchall(
-            "SELECT id, field_type, sort_order FROM interactive_fragments WHERE profile_id = ? ORDER BY sort_order, id",
-            (profile_id,),
-        )
+async def _reorder(
+    db: aiosqlite.Connection, profile_id: str, ids: Sequence[str], stage: FragmentStage | None = None
+) -> dict[str, int] | None:
+    found = await db.execute_fetchall(
+        "SELECT id, field_type, agentic, sort_order FROM interactive_fragments WHERE profile_id = ? ORDER BY sort_order, id",
+        (profile_id,),
     )
-    stage_by_id = {str(row["id"]): fragment_stage(row["field_type"]) for row in rows}
-    if any(fid not in stage_by_id for fid in ids):
+    rows = [decoded_fragment(row) for row in found]
+    by_id = {row["id"]: row for row in rows}
+    if any(fid not in by_id for fid in ids):
         return None
-    if len({stage_by_id[fid] for fid in ids}) > 1:
+    target = stage or fragment_stage(by_id[ids[0]])
+    moved = [by_id[fid] for fid in ids if fragment_stage(by_id[fid]) != target]
+    if moved and (stage in (None, "state") or any(row["field_type"] != AGENTIC_FIELD_TYPE for row in moved)):
         raise InteractiveFragmentReorderLaneMismatch("Fragments must belong to the same stage")
+    run = AGENTIC_AFTER_REPLY if target == "editor" else "before_writer"
+    await db.executemany(
+        "UPDATE interactive_fragments SET agentic = ? WHERE profile_id = ? AND id = ?",
+        [(json.dumps({**(row["agentic"] or {}), "run": run}, ensure_ascii=False), profile_id, row["id"]) for row in moved],
+    )
     named, asked = set(ids), iter(ids)
     order = [next(asked) if row["id"] in named else str(row["id"]) for row in rows]
     slots = [int(row["sort_order"]) for row in rows]

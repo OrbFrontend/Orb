@@ -5,6 +5,7 @@ import { initDragReorder } from "./drag_reorder.js";
 import { GRIP_ICON } from "./icons.js";
 import {
   agenticAdvancedHtml,
+  agenticRunsAfterReply,
   agenticSettingsHtml,
   openAgenticAdvanced,
   readAgenticSettings,
@@ -179,7 +180,7 @@ const INTERACTIVE_LANES = [
   {
     id: "director",
     label: "Judge & Director",
-    hint: "The Judge and Director process fragments from top to bottom. Agentic fragments start when the turn begins.",
+    hint: "The Judge and Director process fragments from top to bottom. Agentic fragments here start when the turn begins.",
   },
   {
     id: "state",
@@ -189,7 +190,7 @@ const INTERACTIVE_LANES = [
   {
     id: "editor",
     label: "Editor",
-    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes.",
+    hint: "The Editor applies recast, rewrite, and feedback fragments after the Writer finishes. Agentic fragments here run on the finished reply, for the next one.",
   },
 ];
 
@@ -198,9 +199,11 @@ const BESIDE_DIRECTOR_TYPES = new Set(["decision", "agentic"]);
 const _isDirectorFragment = (f) => _interactiveLane(f) === "director" && !BESIDE_DIRECTOR_TYPES.has(f.field_type);
 const CARD_AGENTIC_SKIP = "Orb skips agentic fragments from character cards.";
 
+const _runsAfterReply = (f) => f.field_type === "agentic" && f.agentic?.run === "after_reply";
+
 function _interactiveLane(f) {
   if (f.field_type === "state") return "state";
-  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) ? "editor" : "director";
+  return EDITOR_LANE_FIELD_TYPES.has(f.field_type) || _runsAfterReply(f) ? "editor" : "director";
 }
 
 export async function loadInteractiveFragments() {
@@ -246,11 +249,13 @@ export function renderInteractiveFragments() {
   }
 
   const sorted = _bySortOrder(S.interactiveFragments || []);
+  // An agentic fragment may move to a lane with nothing in it, which shows while one is dragged.
+  const movable = sorted.some((f) => f.field_type === "agentic");
 
   const lanes = INTERACTIVE_LANES.map((lane) => ({
     ...lane,
     items: sorted.filter((f) => _interactiveLane(f) === lane.id),
-  })).filter((lane) => lane.items.length);
+  })).filter((lane) => lane.items.length || (movable && lane.id !== "state"));
   // Only one lane in play needs no grouping at all: the section header already
   // accounts for it, and tinting every row would be decoration without a point.
   const grouped = lanes.length > 1;
@@ -262,7 +267,7 @@ export function renderInteractiveFragments() {
       if (!grouped) return rows;
       // One band behind the whole lane, rather than a tint per row: the rows
       // keep the same shape and spacing they have under Mood Fragments.
-      return `<div class="frag-lane frag-lane-${lane.id}">
+      return `<div class="frag-lane frag-lane-${lane.id}" data-lane="${lane.id}">
       <div class="frag-lane-heading" title="${escAttr(lane.hint)}">${esc(lane.label)}</div>${rows}
     </div>`;
     })
@@ -341,28 +346,48 @@ function setupDragAndDrop(container) {
   initDragReorder(container, {
     itemSelector: ".fragment-item",
     handleSelector: ".frag-drag-handle",
-    itemContainer: (item, root) => item.closest(".frag-lane") || root,
+    // Only an agentic fragment runs on either side of the Writer.
+    itemContainer: (item, root) =>
+      S.interactiveFragments.find((f) => f.id === item.dataset.id)?.field_type === "agentic"
+        ? [...root.querySelectorAll('.frag-lane:not([data-lane="state"])')]
+        : item.closest(".frag-lane") || root,
     onReorder: updateFragmentOrder,
   });
 }
 
-function updateFragmentOrder(container) {
+// One save at a time, in the order they were made: a later one may move a row that an earlier one still names.
+let _reordering = Promise.resolve();
+
+function updateFragmentOrder(container, row, left) {
   const ids = Array.from(container.querySelectorAll(".fragment-item"), (item) => item.dataset.id);
-  api
-    .put("/interactive-fragments/reorder", { ids })
-    .then(({ sort_orders }) => {
+  const stage = container.dataset.lane;
+  _reordering = _reordering.then(async () => {
+    try {
+      const { sort_orders } = await api.put("/interactive-fragments/reorder", stage ? { ids, stage } : { ids });
+      if (left) {
+        // Its settings changed with its place, and so may what keeps it from running.
+        const held = row.contains(document.activeElement);
+        await loadInteractiveFragments();
+        if (held) _dragHandle(row.dataset.id)?.focus();
+        const lane = INTERACTIVE_LANES.find(({ id }) => id === stage);
+        toast(`Moved to ${lane.label}`);
+        return;
+      }
       for (const frag of S.interactiveFragments) {
         if (frag.id in sort_orders) frag.sort_order = sort_orders[frag.id];
       }
       _repaintSkipMarks(container);
       toast("Interactive fragments reordered");
-    })
-    .catch((e) => {
+    } catch (e) {
       console.error("Reorder failed", e);
       toast("Failed to save order", true);
       renderInteractiveFragments();
-    });
+    }
+  });
 }
+
+const _dragHandle = (id) =>
+  document.querySelector(`#interactive-frag-list .fragment-item[data-id="${CSS.escape(id)}"] .frag-drag-handle`);
 
 const INTERACTIVE_FRAGMENT_EXAMPLES = {
   string: {
@@ -492,7 +517,7 @@ function _repaintGateSummary() {
   }
   const fieldType = value("interactive-frag-type");
   el.textContent = _gateSummary({
-    every: fieldType === "agentic" ? "turn" : "reply",
+    every: _formRunsBeforeReply() ? "turn" : "reply",
     gated: GATED_FIELD_TYPES.has(fieldType),
     condition,
     meaning: _conditionMeaning,
@@ -537,8 +562,10 @@ function _syncStrict(boxId, inputId) {
   if (box) box.disabled = !document.getElementById(inputId)?.value.trim();
 }
 
-// An agentic fragment runs before the reply, so its condition reads the user's message.
-const _conditionExample = (fieldType) => (fieldType === "agentic" ? "user(0).words > 5" : "ai(0).words > 240");
+// What runs before the reply has a condition that reads the user's message.
+const _conditionExample = (beforeReply) => (beforeReply ? "user(0).words > 5" : "ai(0).words > 240");
+const _formRunsBeforeReply = () =>
+  document.getElementById("interactive-frag-type")?.value === "agentic" && !agenticRunsAfterReply();
 
 function _conditionRowHtml(d) {
   const malformed = Object.hasOwn(d, "gate_script") && typeof d.gate_script !== "string";
@@ -548,7 +575,7 @@ function _conditionRowHtml(d) {
         <label for="interactive-frag-condition">Condition gate <a href="${CONDITION_GUIDE}" target="_blank" rel="noopener noreferrer" class="ifrag-gate-link">syntax guide</a></label>
         ${_strictToggleHtml("interactive-frag-condition-strict", d.gate_script_strict, "condition", GATED_FIELD_TYPES.has(d.field_type), !!script.trim())}
       </div>
-      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="${_conditionExample(d.field_type)}" value="${escAttr(script)}">
+      <div class="cb-root"><input id="interactive-frag-condition" data-condition-script ${malformed ? "data-malformed-condition" : ""} type="text" spellcheck="false" autocomplete="off" placeholder="${_conditionExample(d.field_type === "agentic" && !_runsAfterReply(d))}" value="${escAttr(script)}">
         <div class="cb-dropdown" id="interactive-frag-condition-suggest" hidden><div class="cb-list"></div></div></div>
       <div class="field-warning" id="interactive-frag-condition-error" style="display:none"></div>
     </div>`;
@@ -570,8 +597,7 @@ let _conditionCheckSeq = 0;
 async function _conditionCheck(input, script) {
   if (input.hasAttribute("data-malformed-condition")) return { problem: CONDITION_TYPE_PROBLEM, meaning: "" };
   if (!script) return { problem: "", meaning: "" };
-  // An agentic fragment runs before there is a reply to read.
-  const before_reply = document.getElementById("interactive-frag-type")?.value === "agentic";
+  const before_reply = _formRunsBeforeReply();
   const { problem, meaning } = await api.post("/interactive-fragments/condition-check", { script, before_reply });
   return { problem: problem || "", meaning: meaning || "" };
 }
@@ -812,7 +838,6 @@ function updateInteractiveFragmentExample(fieldType) {
   set("interactive-frag-label", ex.label);
   set("interactive-frag-inj-label", ex.injection_label);
   set("interactive-frag-desc", ex.description || "");
-  set("interactive-frag-condition", _conditionExample(fieldType));
   const setHint = (elId, text) => {
     const el = document.getElementById(elId);
     if (el) el.textContent = `(${text})`;
@@ -836,9 +861,7 @@ function updateInteractiveFragmentExample(fieldType) {
   _repaintGateNote();
   _syncStateControls();
   syncAgenticControls();
-  // The same condition may read a reply that another type runs before.
-  const condition = document.getElementById("interactive-frag-condition");
-  if (condition?.value.trim() && _hasCondition(fieldType)) _checkConditionSoon(condition);
+  _syncConditionPlace();
   const decisionSection = document.getElementById("decision-section");
   if (decisionSection) decisionSection.style.display = isDecision ? "" : "none";
   if (isDecision) fitDecisionTextareas();
@@ -849,6 +872,20 @@ function updateInteractiveFragmentExample(fieldType) {
     leaving.style.display = clears ? "" : "none";
   }
 }
+
+/** Check the condition again where its fragment now runs: it may read a reply that is not written yet there. */
+function _syncConditionPlace() {
+  const condition = document.getElementById("interactive-frag-condition");
+  if (!condition) return;
+  condition.placeholder = _conditionExample(_formRunsBeforeReply());
+  const fieldType = document.getElementById("interactive-frag-type")?.value;
+  if (condition.value.trim() && _hasCondition(fieldType)) _checkConditionSoon(condition);
+  else _repaintGateSummary();
+}
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "agentic-run") _syncConditionPlace();
+});
 
 // The state settings; new fragments start from the backend defaults.
 const STATE_SETTING_KEYS = ["state_mode", "state_update", "state_inject", "state_max_entries"];
@@ -1149,7 +1186,7 @@ function _stateUpdatesOffReason(f) {
 /** The Workflows-panel switch a non-state fragment runs under, or "" when it has none. */
 function _stageSwitchOff(f) {
   if (f.field_type === "state") return "";
-  if (EDITOR_LANE_FIELD_TYPES.has(f.field_type)) return S.editorReplyEditsEnabled ? "" : "Post-Writer Fragments is off";
+  if (_interactiveLane(f) === "editor") return S.editorReplyEditsEnabled ? "" : "Post-Writer Fragments is off";
   return S.enabledTools.direct_scene ? "" : "Pre-Writer Fragments is off";
 }
 

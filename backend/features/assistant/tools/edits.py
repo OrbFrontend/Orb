@@ -19,7 +19,7 @@ from ..contracts import MAX_ITEM_CHARS, AssistantTool, ToolArguments, ToolFailur
 from .fragments import MOOD_TEXT_FIELDS, TEXT_CAPS, check_field_applies, fragment_text, fragment_text_problem
 from .host import AssistantHost
 from .layout import block_field, block_label, block_of, block_text_problem, check_block_field, profile_name
-from .proposals import DOCUMENT_TITLE_CHARS, Proposal, change_label, is_open, preview, revise, store
+from .proposals import DOCUMENT_TITLE_CHARS, PANEL_PROPOSALS, Proposal, ProposalStore, change_label, preview, revise
 from .skills import skill_pointer
 from .targets import (
     CHARACTER_LIST_FIELDS,
@@ -303,8 +303,11 @@ def proposal_key(target: Mapping[str, Any], name: str) -> str:
     return json.dumps([dict(target), name], sort_keys=True)
 
 
-def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Proposal] = ()) -> list[AssistantTool]:
-    """The edit tools, bound to the request's view and to *held*, the pending edits earlier requests proposed.
+def build_edit_tools(
+    view: ViewContext, host: AssistantHost, held: Sequence[Proposal] = (), proposals: ProposalStore = PANEL_PROPOSALS
+) -> list[AssistantTool]:
+    """The edit tools, bound to the request's view and to *held*, the pending edits earlier requests proposed. What they propose is
+    put in *proposals*, which has those too.
 
     The run holds one proposal per target and field: a later edit to a field it already proposed an edit to is made on that
     proposal's pending text and updates the same proposal, so its preview always compares the stored text with the result of
@@ -336,7 +339,7 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         kind = target["kind"]
         key = proposal_key(target, name)
         held = pending.get(key)
-        if held is not None and not is_open(held):
+        if held is not None and not proposals.is_open(held):
             # Applied, expired or forgotten meanwhile: this edit starts a new proposal from the stored text.
             held = None
         inherited = held is not None and held.id in earlier
@@ -366,7 +369,7 @@ def build_edit_tools(view: ViewContext, host: AssistantHost, held: Sequence[Prop
         if held is not None and after == stored:
             raise ToolFailure(_UNDONE)
         if held is None or inherited:
-            pending[key] = store(kind, target, label, name, stored, after, replaces=held)
+            pending[key] = proposals.add(kind, target, label, name, stored, after, replaces=held)
             return _preview(pending[key], note)
         revise(held, after)
         return _preview(held, note)

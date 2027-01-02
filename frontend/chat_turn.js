@@ -41,7 +41,7 @@ export function idleTurn() {
     repliesSaved: false, // every reply is saved; the steps still to come only read them
     repliesFrom: null, // where this turn's replies start in the message list, once the list shows them
     liveId: null, // the last of those replies, whose Inspector blocks still follow the turn
-    worldProposalArrived: false,
+    proposalArrived: false,
     skippable: [], // the open steps Skip may target, outermost first (the latest `skippable` event)
     skipPending: null, // the step a Skip was sent for, until the server answers or announces the steps again
   };

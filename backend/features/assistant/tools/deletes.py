@@ -22,7 +22,7 @@ from ..contracts import AssistantTool, ToolArguments, ToolFailure, ToolOutput, T
 from .edits import proposal_key
 from .host import ChatGuards
 from .layout import block_field, block_label, block_of, is_marker, profile_name
-from .proposals import Proposal, ProposalKind, is_open, preview, store
+from .proposals import PANEL_PROPOSALS, Proposal, ProposalKind, ProposalStore, preview
 from .targets import (
     character_field,
     character_of,
@@ -76,8 +76,11 @@ def _count(n: int, noun: str) -> str:
     return f"{n:,} {noun}{'' if n == 1 else 's'}"
 
 
-def build_delete_tools(view: ViewContext, guards: ChatGuards, held: Sequence[Proposal] = ()) -> list[AssistantTool]:
-    """The delete tools, bound to the request's view and to *held*, the pending proposals earlier requests made."""
+def build_delete_tools(
+    view: ViewContext, guards: ChatGuards, held: Sequence[Proposal] = (), proposals: ProposalStore = PANEL_PROPOSALS
+) -> list[AssistantTool]:
+    """The delete tools, bound to the request's view and to *held*, the pending proposals earlier requests made, which *proposals*
+    has and gets theirs."""
     tools = ToolSet()
     proposed: dict[str, Proposal] = {proposal_key(item.target, item.name): item for item in held if item.action == "delete"}
 
@@ -87,9 +90,9 @@ def build_delete_tools(view: ViewContext, guards: ChatGuards, held: Sequence[Pro
         """Hold a delete of *target*; *detail* is what the card tells the user goes with it."""
         key = proposal_key(target, "delete")
         earlier = proposed.get(key)
-        if earlier is not None and is_open(earlier) and dict(earlier.options) == dict(options or {}):
+        if earlier is not None and proposals.is_open(earlier) and dict(earlier.options) == dict(options or {}):
             raise ToolFailure(f"Deleting {label} is already proposed and waits for the user's Apply. Do not propose it again.")
-        proposal = store(kind, target, label, "delete", detail, "", action="delete", options=options, replaces=earlier)
+        proposal = proposals.add(kind, target, label, "delete", detail, "", action="delete", options=options, replaces=earlier)
         proposed[key] = proposal
         data = {"proposed": f"deleting {label}", "detail": detail}
         ids = {"proposal_id": proposal.id, **{name: value for name, value in target.items() if name != "kind"}}
@@ -171,7 +174,9 @@ def build_delete_tools(view: ViewContext, guards: ChatGuards, held: Sequence[Pro
         history = " The world keeps a record of it in its History." if world["dynamic_enabled"] else ""
         target = {"kind": "lorebook_entry", "world_id": world["id"], "entry_id": entry["id"]}
         label = f"lore entry {quoted(entry['name'])} in {quoted(world['name'])}"
-        return propose("lorebook_entry", target, label, f"Its name, keywords and content go.{history}")
+        detail = f"Its name, keywords and content go.{history}"
+        # For a card read long after: what the entry said when its removal was proposed.
+        return propose("lorebook_entry", target, label, detail, {"content": entry["content"]})
 
     @tools.add("confirm", _PhraseDelete, "Propose removing one phrase group from the phrase bank.")
     async def delete_banned_phrase(args: _PhraseDelete) -> ToolOutput:

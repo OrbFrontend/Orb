@@ -42,8 +42,8 @@ Select **Snapshot current**, choose the domains, then what to save of each
 | Phrase bank | Phrase-bank entries and dismissed suggestions |
 | Global lorebooks | Which Worlds are global |
 
-Exported backups omit [agentic fragment](agentic-fragments.md) answers because
-they can quote other chats.
+Exported backups omit [agentic fragment](agentic-fragments.md) answers and proposed
+changes because they can quote other chats.
 
 Selecting **Chats** also includes **Characters**, because a conversation needs its
 character. Selecting **Global lorebooks** also includes **Lorebooks**, because a

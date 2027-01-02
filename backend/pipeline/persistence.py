@@ -359,7 +359,7 @@ async def consume_pipeline(
                 except Exception as exc:
                     mark_stage(exc, STAGE_SAVE)
                     raise
-                persisted = True
+                persisted, res.reply_id = True, asst_id
                 if rejected and asst_id is not None:
                     # originating_attachment_id is None (first-write rejection, no DB row).
                     yield {

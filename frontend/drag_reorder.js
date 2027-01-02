@@ -21,8 +21,9 @@ function dropTargetIndex(rects, y) {
 
 /**
  * Reorder by handle drag or focused ArrowUp/ArrowDown; touch and pen require a hold.
- * `onReorder(container)` fires once per commit. `itemContainer(row, root)` may
- * restrict movement to a nested list. Returns a teardown function.
+ * `onReorder(container, row, left)` fires once per commit with the list the row ended in and, if it changed lists, the one it
+ * left. `itemContainer(row, root)` may restrict movement to a nested list, or return several, top to bottom, which the row may
+ * move between; one of those may be empty. Returns a teardown function.
  */
 export function initDragReorder(
   container,
@@ -30,7 +31,8 @@ export function initDragReorder(
 ) {
   let item = null;
   let handleEl = null;
-  let reorderContainer = null;
+  let scopes = []; // the lists the row may move in
+  let startContainer = null;
   let pointerId = null;
   let startIndex = -1;
   let startX = 0;
@@ -43,14 +45,24 @@ export function initDragReorder(
   let scroller = null;
   let rafId = 0;
   let keyCommitTimer = 0;
-  let keyReorderContainer = null;
+  let keyMove = null; // the uncommitted arrow-key move: { row, scope, left }
 
-  function containerFor(row) {
-    const scoped = itemContainer?.(row, container);
-    return scoped && container.contains(scoped) && scoped.contains(row) ? scoped : container;
+  function scopesFor(row) {
+    const scoped = [itemContainer?.(row, container) ?? []].flat().filter((el) => container.contains(el));
+    return scoped.some((el) => el.contains(row)) ? scoped : [container];
   }
 
-  const items = () => [...(reorderContainer || container).querySelectorAll(itemSelector)];
+  const scopeOf = (row, among) => among.find((el) => el.contains(row)) || container;
+  const itemsIn = (scope) => [...scope.querySelectorAll(itemSelector)];
+
+  // The list at `y`, or the nearest one: what lies between two lists takes no row.
+  function scopeAt(y) {
+    const away = (el) => {
+      const { top, bottom, height } = el.getBoundingClientRect();
+      return height ? Math.max(top - y, y - bottom, 0) : Number.POSITIVE_INFINITY;
+    };
+    return scopes.reduce((best, el) => (away(el) < away(best) ? el : best), scopeOf(item, scopes));
+  }
 
   function scrollportFor(el) {
     for (let node = el.parentElement; node; node = node.parentElement) {
@@ -61,8 +73,13 @@ export function initDragReorder(
   }
 
   function placeAt(y) {
-    const others = items().filter((el) => el !== item);
-    if (!others.length) return;
+    const scope = scopes.length > 1 ? scopeAt(y) : scopes[0];
+    const others = itemsIn(scope).filter((el) => el !== item);
+    if (!others.length) {
+      // Only a list beside another can be empty, and it has nothing after its rows.
+      if (!scope.contains(item)) scope.append(item);
+      return;
+    }
     const at = dropTargetIndex(
       others.map((el) => el.getBoundingClientRect()),
       y,
@@ -106,6 +123,12 @@ export function initDragReorder(
     if (armed && e.cancelable) e.preventDefault();
   }
 
+  function startMoving() {
+    dragged = true;
+    // Shows the empty lists the row may go to.
+    container.classList.toggle("moving-between", scopes.length > 1);
+  }
+
   function armDrag() {
     if (!item || armed) return;
     clearTimeout(holdTimer);
@@ -120,7 +143,7 @@ export function initDragReorder(
     if (heldPickup) {
       // Holding long enough to pick a row up is already a commitment: the
       // press must not also read as a tap on whatever the row drops onto.
-      dragged = true;
+      startMoving();
       document.addEventListener("touchmove", blockScroll, { passive: false });
       navigator.vibrate?.(8); // a fingertip covers the handle it just picked up
     }
@@ -133,10 +156,13 @@ export function initDragReorder(
     holdTimer = 0;
     if (rafId) cancelAnimationFrame(rafId);
     rafId = 0;
-    const committedContainer = reorderContainer || container;
-    const moved = armed && items().indexOf(item) !== startIndex;
+    const row = item;
+    const scope = scopeOf(row, scopes);
+    const left = scope === startContainer ? null : startContainer;
+    const moved = armed && (!!left || itemsIn(scope).indexOf(row) !== startIndex);
     const wasDragged = dragged;
-    item.classList.remove("dragging");
+    row.classList.remove("dragging");
+    container.classList.remove("moving-between");
     try {
       handleEl.releasePointerCapture(pointerId);
     } catch {
@@ -148,14 +174,15 @@ export function initDragReorder(
     document.removeEventListener("touchmove", blockScroll);
     item = null;
     handleEl = null;
-    reorderContainer = null;
+    scopes = [];
+    startContainer = null;
     pointerId = null;
     scroller = null;
     armed = false;
     heldPickup = false;
     dragged = false;
     if (wasDragged) swallowNextClick();
-    if (moved) onReorder?.(committedContainer);
+    if (moved) onReorder?.(scope, row, left);
   }
 
   function onPointerMove(e) {
@@ -167,7 +194,7 @@ export function initDragReorder(
       if (Math.hypot(e.clientX - startX, e.clientY - startY) > HOLD_SLOP_PX) endPress();
       return;
     }
-    if (!dragged && Math.abs(pointerY - startY) > DRAG_SLOP_PX) dragged = true;
+    if (!dragged && Math.abs(pointerY - startY) > DRAG_SLOP_PX) startMoving();
     placeAt(pointerY);
   }
 
@@ -184,9 +211,10 @@ export function initDragReorder(
     if (!row) return;
     item = row;
     handleEl = handle;
-    reorderContainer = containerFor(row);
+    scopes = scopesFor(row);
+    startContainer = scopeOf(row, scopes);
     pointerId = e.pointerId;
-    startIndex = items().indexOf(row);
+    startIndex = itemsIn(startContainer).indexOf(row);
     startX = e.clientX;
     startY = e.clientY;
     pointerY = e.clientY;
@@ -213,16 +241,25 @@ export function initDragReorder(
     if (!handle || !container.contains(handle)) return;
     const row = handle.closest(itemSelector);
     if (!row) return;
-    const scope = containerFor(row);
-    const rows = [...scope.querySelectorAll(itemSelector)];
-    const to = rows.indexOf(row) + (e.key === "ArrowUp" ? -1 : 1);
-    if (to < 0 || to >= rows.length) return;
+    const among = scopesFor(row);
+    const scope = scopeOf(row, among);
+    const rows = itemsIn(scope);
+    const up = e.key === "ArrowUp";
+    const to = rows.indexOf(row) + (up ? -1 : 1);
+    // Past the end of its list, a row goes into the next one that it may move to.
+    const next = rows[to] ? scope : among[among.indexOf(scope) + (up ? -1 : 1)];
+    if (!next) return;
     e.preventDefault();
-    if (e.key === "ArrowUp") rows[to].before(row);
-    else rows[to].after(row);
+    if (keyMove && keyMove.row !== row) commitKeyMoves();
+    if (rows[to]) rows[to][up ? "before" : "after"](row);
+    else {
+      const there = itemsIn(next);
+      if (up || !there.length) next.append(row);
+      else there[0].before(row);
+    }
     handle.focus();
-    if (keyCommitTimer && keyReorderContainer !== scope) commitKeyMoves();
-    keyReorderContainer = scope;
+    const origin = keyMove?.left ?? scope;
+    keyMove = { row, scope: next, left: origin === next ? null : origin };
     clearTimeout(keyCommitTimer);
     keyCommitTimer = setTimeout(commitKeyMoves, KEY_COMMIT_MS);
   }
@@ -231,9 +268,9 @@ export function initDragReorder(
     if (!keyCommitTimer) return;
     clearTimeout(keyCommitTimer);
     keyCommitTimer = 0;
-    const scope = keyReorderContainer || container;
-    keyReorderContainer = null;
-    onReorder?.(scope);
+    const { row, scope, left } = keyMove;
+    keyMove = null;
+    onReorder?.(scope, row, left);
   }
 
   container.addEventListener("pointerdown", onPointerDown);

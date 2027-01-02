@@ -1,5 +1,6 @@
 // The Inspector's Agentic fragments section, in the panel and under each reply: what the turn's agentic fragments handed over,
 // and why others did not run.
+import { runProposalsHtml } from "./agentic_proposals.js";
 import { CHEVRON_RIGHT_ICON } from "./icons.js";
 import { sectionHtml } from "./inspector_section.js";
 import { S } from "./state.js";
@@ -72,14 +73,15 @@ function _stepsHtml(steps) {
 }
 
 function _runHtml(run) {
-  const [status, modifier] = STATUSES[run.status] || [run.status, ""];
+  const [said, modifier] = STATUSES[run.status] || [run.status, ""];
+  const status = run.for_next && run.status === "found" ? "for the next reply" : said;
   const reason = run.trace?.reason;
   const answer = run.answer
     ? `<div class="decision-guidance">${esc(run.answer)}</div>`
     : run.status === "found"
       ? `<div class="decision-guidance decision-guidance-empty">The answer is unavailable in this log.</div>`
       : "";
-  return `<details class="decision-eval"${run.status === "found" ? " open" : ""}>
+  return `<details class="decision-eval"${run.status === "found" || run.proposals?.length ? " open" : ""}>
     <summary>
       <span class="reasoning-summary-arrow">${CHEVRON_RIGHT_ICON}</span>
       <span class="decision-eval-name">${esc(run.label || run.fragment_id)}</span>
@@ -90,6 +92,7 @@ function _runHtml(run) {
       ${reason ? `<div class="decision-reason">${esc(reason)}</div>` : ""}
       ${answer}
       ${_sourcesHtml(run.sources)}
+      ${runProposalsHtml(run.proposals)}
       ${_stepsHtml(run.trace?.steps)}
     </div>
   </details>`;

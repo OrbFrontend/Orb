@@ -9,7 +9,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any, NamedTuple
 
 from ..analysis import validate_condition
-from ..core import AgenticFragment, agentic_definition_errors
+from ..core import AgenticFragment, agentic_definition_errors, condition_precedes_reply, text_hash
 from .passes.judge import (
     AGENTIC_LATER_MACROS,
     AGENTIC_MACROS,
@@ -24,6 +24,8 @@ _MEMORY = (
     "still matters now, hand it over again."
 )
 
+_WRITTEN = "The reply to it, just written:"
+
 
 def agentic_problems(row: Mapping[str, Any]) -> list[str]:
     """Why agentic *row* would not run, every problem found: its settings, its macros and its condition."""
@@ -36,9 +38,16 @@ def agentic_problems(row: Mapping[str, Any]) -> list[str]:
     ):
         if isinstance(text, str):
             problems.extend(macro_errors(text, allowed=allowed, field=field, later=AGENTIC_LATER_MACROS))
-    if problem := validate_condition(row.get("gate_script") or "", before_reply=True):
+    if problem := validate_condition(row.get("gate_script") or "", before_reply=condition_precedes_reply(row)):
         problems.append(f"Condition: {problem}")
     return problems
+
+
+def prepared_digest(fragment: AgenticFragment, reply: str) -> str:
+    """What names a run made after *reply* for the turn after it. An edit of the reply, or of what the fragment asks for, makes the
+    Answer it left behind nobody's."""
+    asked = [fragment.tools, fragment.think, fragment.instructions, fragment.situation, text_hash(reply)]
+    return hashlib.sha256(json.dumps(asked, ensure_ascii=False).encode()).hexdigest()
 
 
 class LookupRequest(NamedTuple):
@@ -68,12 +77,16 @@ def build_request(
     *,
     answers: Sequence[Mapping[str, Any]],
     reach: Mapping[str, Any],
+    replies: Sequence[str] = (),
 ) -> LookupRequest:
     """Render *fragment* over *snapshot*, the branch as it was at the message the run is about.
 
     *answers* come from the fragment's runs about earlier messages only: one about this message would change the request a
     regenerate has to match. *reach* is what decides which chats its searches cover. Random macros are seeded by that
     message, as a decision's are.
+
+    *replies* are what was written to it since, for a run after the reply. It gets them below its Situation, whose macros stand for
+    the same there as before the reply.
     """
 
     def filled(template: str, allowed: frozenset[str], field: str) -> str:
@@ -82,6 +95,8 @@ def build_request(
 
     instructions = filled(fragment.instructions, TEXT_MACROS, "instructions")
     situation = filled(fragment.situation, AGENTIC_MACROS, "situation")
+    if replies:
+        situation = f"{situation}\n\n{_WRITTEN}\n" + "\n\n".join(replies)
     memory = _memory(history, answers)
     # *message* may be searched for first, whatever the Situation shows of it.
     asked = [fragment.tools, fragment.think, instructions, situation, memory, message, reach]

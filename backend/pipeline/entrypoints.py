@@ -399,8 +399,8 @@ async def _open_turn(
     pre_writer_on = agent_enabled(ctx.settings) and any(
         setup.merged_enabled_tools.get(name, False) for name in DIRECTOR_LOOP_TOOL_NAMES
     )
+    await ctx.lookups.start(ctx, *lookup, pre_writer_on=pre_writer_on)
     if pre_writer_on:
-        await ctx.lookups.start(ctx, *lookup)
         async for ev in ctx.lookups.before_judge(ctx.client.abort_token):
             yield ev
         if ctx.client.is_aborted:
@@ -712,6 +712,7 @@ async def _generate_group_exchange(
             run_exchange_final=turn.is_final,
             state_contract=ctx.state_contract,
             judge_config=ctx.judge_config,
+            lookups=ctx.lookups,
             layout=ctx.layout,
             sections=ctx.sections,
         )

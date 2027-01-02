@@ -121,6 +121,8 @@ LAYERS = {
     "chat_inspector.js": 5,
     "chat_decisions.js": 5,
     "chat_lookups.js": 5,
+    # The changes agentic fragments propose, under a reply and in the Inspector.
+    "agentic_proposals.js": 5,
     "message_inspector.js": 5,  # repaints the message list via a hook chat_core.js registers
     "message_info.js": 5,
     "chat_workflow.js": 5,

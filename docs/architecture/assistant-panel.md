@@ -496,10 +496,30 @@ run does not use `assistant_instructions`, the conversation the server keeps, or
 The fragment names groups of read tools, those of `core.AGENTIC_TOOLS`.
 `build_own_tools` takes the tools from the assistant's builders, bound to a view of the
 chat the run is for, in the order of that list whatever order they were ticked in. Only `search_messages`, `read_messages` and the web tools have a version of their
-own. A run has nobody to review a change, so a tool added to that list may not write.
+own. Nobody reviews a change while a run works, so a tool added to that list may not
+write. `core.AGENTIC_CHANGE_TOOLS` names the tools a group gains with **Allow
+changes**, which counts only after the reply, and those may only propose.
+
+Such a run keeps its proposals in a store of its own (`tools/saved.py`), not the
+panel's, and goes on after making one. They are saved with the run, in
+`agentic_proposals`, when it finished; those of a run that was cut or failed are
+dropped. Each belongs to the reply the run was about, so the message list carries the
+pending ones of the branch it shows. A later run on that branch is told what is
+pending and what was rejected, builds on the pending text of a field, and marks the
+proposal it replaces as superseded.
+
+```
+POST /api/agentic-proposals/{id}/apply | undo | reject
+PUT  /api/agentic-proposals/{id}   {text}
+→ 200 {verdict, summary?, message?, resources?, proposal}
+```
+
+These use the checks and writers of the panel's Apply, Undo and Revise, so a field
+that changed since is refused. They do not expire.
 
 A fragment may read every chat on its kept branch, and the run's own only up to the
-message the run is about (`ChatScope`). The two message tools resolve every id against
+message the run is about (`ChatScope`). After the reply, the messages its request
+already shows are left out of its searches. The two message tools resolve every id against
 it, and `ViewContext.ends` holds the others to the same branches: what is off them is
 answered as not found. The own chat's state is the one at that message. The `chats`
 argument of `search_messages` chooses what one search covers: this chat, the chats with

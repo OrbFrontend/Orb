@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from .agentic import (
+    AGENTIC_AFTER_REPLY,
     AGENTIC_DEFAULTS,
     AGENTIC_FIELD_TYPE,
     AGENTIC_FINISHED,
@@ -17,6 +18,7 @@ from .agentic import (
     is_agentic_row,
     marked_answers,
     parse_agentic_fragment,
+    runs_after_reply,
     text_hash,
     web_host,
 )
@@ -51,6 +53,7 @@ from .fragment_stages import (
     REPLY_EDIT_FIELD_TYPES,
     STRICT_MAX_RETRIES,
     FragmentStage,
+    condition_precedes_reply,
     fragment_stage,
     is_director_fragment,
 )

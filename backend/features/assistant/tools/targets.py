@@ -170,8 +170,8 @@ class ChatScope:
     # The chat it works in.
     home: str
     ends: Mapping[str, int]
-    # The message the run is about, which its request shows.
-    asked: int
+    # The messages the run is about, which its request shows.
+    asked: frozenset[int]
     # The chats with the characters of its own, without those that record only other personas.
     cast: frozenset[str] = frozenset()
 
