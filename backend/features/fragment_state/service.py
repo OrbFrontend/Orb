@@ -61,12 +61,15 @@ def _entry_projection(entry: StateEntry, turns: Mapping[int, int]) -> dict[str, 
     }
 
 
-async def state_panel(cid: str) -> dict[str, Any]:
-    """Return configured state and saved state for deleted fragments."""
+async def state_panel(cid: str, up_to: int | None = None) -> dict[str, Any]:
+    """Return configured state and saved state for deleted fragments: on the kept branch, or on the one that ends at *up_to*."""
     conv = await db.get_conversation(cid)
     if conv is None:
         raise StateWriteError("Conversation not found", status=404)
-    turns = await db.get_active_path_turns(cid)
+    if up_to is None:
+        turns = await db.get_active_path_turns(cid)
+    else:
+        turns = {row["id"]: row["turn_index"] for row in await db.get_path_to_leaf(cid, up_to)}
     events = await db.get_state_events_for_path(cid, list(turns))
     view = fold_events(events)
     configured = await configured_state_fragments(conv)

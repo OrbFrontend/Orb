@@ -285,26 +285,26 @@ slot's context; the second slot cost 1.3 GB of VRAM here. A larger `--cache-ram`
 alone also keeps both lanes, for that copy on each switch and 3 GB or more of
 host memory per parked chat.
 
-### Lookups have a lane of their own
+### Agentic fragments have a lane of their own
 
 An [agentic fragment's](../features/agentic-fragments.md) run uses the Agent's
-model with a prompt of its own: a system prompt and the tools of its preset, then
-one request with the task first and the scene last. The start is the same from turn
+model with a prompt of its own: a system prompt and the tools the user picked, then
+one request with the instructions first and the scene last. The start is the same from turn
 to turn, and it shares nothing with the chat's prefix. Within a run each call
 extends the last.
 
 The run's tools never join the turn's list, so a fragment that is added, switched
 on or edited leaves the tool blob alone. Answers ride the trailing requests: the
 Writer's in `scene_guidance`, the Director's beside the lore. The history never
-holds one, so the next turn's prefix is the same with and without lookups.
+holds one, so the next turn's prefix is the same with and without them.
 
 Running beside the Director takes a second slot. Orb reads the count from
 llama.cpp's `/props` (`total_slots`):
 
 | Slots | What happens |
 |---|---|
-| 1 | The lookups run first, one at a time; the Judge and the Director start after them. Alternating would evict the chat on every call. |
-| More | Up to four lookups at once, but one slot fewer than there are, so the chat keeps its own. |
+| 1 | The runs go first, one at a time; the Judge and the Director start after them. Alternating would evict the chat on every call. |
+| More | Up to four runs at once, but one slot fewer than there are, so the chat keeps its own. |
 | Not reported | Up to four at once. Hosted endpoints are in this row. |
 
 With one slot each turn still loses the lane once in each direction, as with the
@@ -314,7 +314,7 @@ assistant; `-np 2` keeps both, as measured above.
 
 For a user message such as `I draw my sword`:
 
-1. Build the base from the system prompt and prior history, and start any lookups.
+1. Build the base from the system prompt and prior history, and start any agentic fragments.
 2. Ask the Director for scene direction.
 3. Ask the Writer for prose, adding direction and selected lore to the tail.
 4. If needed, extend that request with the draft and let the Editor apply audit

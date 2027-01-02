@@ -225,4 +225,4 @@ async def test_skills_name_their_whole_language_and_are_offered_while_any_of_the
     await client.put_checked("/api/settings", json={"assistant_tool_groups": switches})
     tools = await _tools(mode="library")
     assert "read_skill" not in tools and not withheld_labels(switches)
-    assert "read_skill is switched off" in system_prompt(list(tools.values()), withheld=withheld_labels(switches))
+    assert "read_skill is not available" in system_prompt(list(tools.values()), withheld=withheld_labels(switches))

@@ -1,6 +1,6 @@
-"""A turn's agentic fragments: runs that look things up beside the Judge and the Director, and the Answers the prompts get.
+"""A turn's agentic fragments: runs that work beside the Judge and the Director, and the Answers the prompts get.
 
-A lookup never holds up or fails a turn beyond its own limits: what goes wrong leaves the turn as it would be without the fragment,
+A run never holds up or fails a turn beyond its own limits: what goes wrong leaves the turn as it would be without the fragment,
 with a warning. The turn handler closes its :class:`TurnLookups` however the turn ends, which stops and awaits every run.
 """
 
@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any, Literal
 from .. import database as db
 from ..core import (
     AGENTIC_FINISHED,
+    AGENTIC_TOOLS,
     AgenticFragment,
     answer_mark,
     answer_text,
@@ -27,9 +28,9 @@ from ..core import (
     parse_agentic_fragment,
 )
 from ..database.models import AgenticRunRow, GenerationTimingRow
-from ..features.assistant import RunRecord, chat_scope, run_unattended
+from ..features.assistant import RunRecord, ViewContext, chat_scope, run_unattended
 from ..inference import AbortToken, agent_lane_from_settings, client_from_settings
-from .agentic import LookupRequest, agentic_problems, build_request, shows_everything
+from .agentic import LookupRequest, agentic_problems, build_request
 from .events import AgenticData, CoreTurnEvent, step_data
 from .failures import STAGE_LOOKUP, describe_failure, step_failure_warning, step_unfinished_warning
 from .passes.director import cooldown
@@ -43,16 +44,14 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-# How many lookups of one turn run at once.
+# How many runs of one turn work at once.
 MAX_TOGETHER = 4
 # How many of its last Answers a run is reminded of.
 _REMEMBERED = 2
-_DIRECTOR_HEADING = "**Looked up for this turn**"
+_DIRECTOR_HEADING = "**Prepared for this turn**"
 
 # Why a fragment did not run, as the turn's report names it.
-SkipReason = Literal[
-    "invalid", "not_allowed", "resting", "condition", "no_message", "no_search_server", "nothing_to_look_up", "failed"
-]
+SkipReason = Literal["invalid", "not_allowed", "resting", "condition", "no_message", "no_search_server", "failed"]
 
 
 @dataclass(slots=True)
@@ -88,7 +87,7 @@ class _Lookup:
         record = self.record
         return {
             "label": self.fragment.label,
-            "toolset": self.fragment.toolset,
+            "tools": list(self.fragment.tools),
             "reason": record.reason,
             "steps": [{key: value for key, value in step.items() if key != "call_id"} for step in record.steps],
             "chats": record.chats,
@@ -197,7 +196,7 @@ class TurnLookups:
         pending = [lookup for lookup in lookups if lookup.task is not None and not lookup.task.done()]
         if pending:
             labels = [lookup.fragment.label for lookup in pending]
-            name = labels[0] if len(labels) == 1 else f"{len(labels)} lookups"
+            name = labels[0] if len(labels) == 1 else f"{len(labels)} agentic fragments"
             # Only this wait counts in the turn's time; a run's own time is in its record.
             with token.skippable("agentic", name) as scope:
                 yield {"event": "step_start", "data": step_data("agentic", labels)}
@@ -303,7 +302,7 @@ async def _prepare(
     resting: frozenset[str],
     afresh: bool,
 ) -> _Lookup | dict[str, Any]:
-    """The lookup *row* makes this turn, with an earlier run of the same request in its place, or why it makes none."""
+    """The run *row* makes this turn, with an earlier run of the same request in its place, or why it makes none."""
     fragment = None if (problems := agentic_problems(row)) else parse_agentic_fragment(row)
     if fragment is None:
         return _skip(row, "invalid", "; ".join(problems))
@@ -316,24 +315,59 @@ async def _prepare(
     gate = condition_gate(row, turn_conditions(history, message), macros=ctx.macros, subject="reply")
     if gate is not None and not gate[0].passed:
         return _skip(row, "condition", gate[0].error)
-    if fragment.toolset == "web" and not ctx.settings.get("searxng_url"):
+    if not ctx.settings.get("searxng_url") and "search_web" in fragment.tools and {*AGENTIC_TOOLS["web"]} >= {*fragment.tools}:
         return _skip(row, "no_search_server")
 
+    request = await _request(ctx, fragment, snapshot, history, message, anchor_id)
+    if not afresh and (earlier := await db.find_agentic_run(ctx.conv["id"], fragment.id, anchor_id, request.digest)):
+        return _reused(fragment, request, earlier)
+    return _Lookup(fragment, request)
+
+
+async def _request(
+    ctx: PipelineContext,
+    fragment: AgenticFragment,
+    snapshot: DecisionSnapshot,
+    history: Sequence[Mapping[str, Any]],
+    message: str,
+    anchor_id: int | None,
+) -> LookupRequest:
     # Without a message of the user's own, as in /speak, the runs are about the last reply, which *history* holds.
     cid, path = ctx.conv["id"], [row["id"] for row in history if row["id"] != anchor_id]
     last = await db.get_finished_agentic_runs(cid, fragment.id, path, limit=1)
     answers = await db.get_finished_agentic_runs(cid, fragment.id, path, statuses=("found",), limit=_REMEMBERED)
     reach: dict[str, Any] = {}
-    if fragment.toolset == "character_chats":
+    if fragment.chats == "character_chats":
         persona = ctx.active_persona
         reach = {"cards": sorted(set(_card_ids(ctx))), "persona": persona["id"] if persona else None}
     last_anchor = last[0]["anchor_message_id"] if last else None
-    request = build_request(fragment, snapshot, history, message, last_anchor=last_anchor, answers=answers, reach=reach)
-    if not afresh and (earlier := await db.find_agentic_run(cid, fragment.id, anchor_id, request.digest)):
-        return _reused(fragment, request, earlier)
-    if fragment.toolset == "this_chat" and shows_everything(request.situation, history, message):
-        return _skip(row, "nothing_to_look_up")
-    return _Lookup(fragment, request)
+    return build_request(fragment, snapshot, history, message, last_anchor=last_anchor, answers=answers, reach=reach)
+
+
+async def agentic_request(ctx: PipelineContext, row: Mapping[str, Any]) -> str:
+    """What *row*'s run for the latest message the user wrote in the chat of *ctx* is shown, for a user who works with the
+    fragment itself; empty when there is no such message."""
+    fragment, path = parse_agentic_fragment(row), await db.get_active_path(ctx.conv["id"])
+    at = next((index for index in reversed(range(len(path))) if path[index]["role"] == "user"), None)
+    if fragment is None or at is None:
+        return ""
+    history, message, anchor_id = path[:at], path[at]["content"] or "", path[at]["id"]
+    snapshot = await _snapshot(ctx, [row], history, message, anchor_id)
+    request = await _request(ctx, fragment, snapshot, history, message, anchor_id)
+    return "\n\n".join(filter(None, (request.memory, request.situation)))
+
+
+def _view(ctx: PipelineContext) -> ViewContext:
+    """The chat of *ctx* as the tools of a run name what is in view."""
+    conv, card = ctx.conv, None if ctx.cast.grouped else ctx.card
+    return ViewContext(
+        "chat",
+        conversation_id=conv["id"],
+        conversation_title=conv["title"],
+        group=ctx.cast.grouped,
+        character_id=conv.get("character_card_id") if card else None,
+        character_name=str(card.get("name") or "") if card else "",
+    )
 
 
 def _reused(fragment: AgenticFragment, request: LookupRequest, run: AgenticRunRow) -> _Lookup:
@@ -370,7 +404,8 @@ async def _run(
                 model,
                 settings=ctx.settings,
                 fragment=lookup.fragment,
-                task=lookup.request.task,
+                view=_view(ctx),
+                instructions=lookup.request.instructions,
                 situation=lookup.request.situation,
                 scope=await chat_scope(lookup.fragment, ctx.conv["id"], anchor_id, _card_ids(ctx), ctx.active_persona),
                 memory=lookup.request.memory,

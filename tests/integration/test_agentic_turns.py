@@ -59,7 +59,9 @@ class _Model:
                     if error is not None:
                         raise error
                     rows = json.loads(request.rsplit("\n", 1)[-1]) if model.fact and "already searched" in request else []
-                    found = {"found": True, "text": model.fact, "sources": [rows[0]["id"]]} if rows else {"found": False}
+                    found = (
+                        {"hand_over": True, "text": model.fact, "messages": [rows[0]["id"]]} if rows else {"hand_over": False}
+                    )
                     yield {"type": "done", "message": _reply(("finish", found)), "usage": None}
                 finally:
                     model.active -= 1
@@ -171,7 +173,7 @@ async def test_a_lookup_runs_beside_the_director_and_its_answer_is_reused_and_ke
 
 async def test_an_answer_is_reused_and_remembered_only_while_its_messages_stand(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={"toolset": "character_chats", "situation": "{{new_messages}}"})
+    await _allowed(client, agentic={**MEMORY["agentic"], "situation": "{{new_messages}}"})
     cid, other = await _home(client)
     [buried, _] = await dbmod.get_messages(other)
 
@@ -258,9 +260,9 @@ async def test_a_web_lookup_needs_a_search_server_and_never_sends_the_message_it
         monkeypatch,
         _reply(("search_web", {"query": "keep towers"})),
         _reply(("read_web_page", {"url": url})),
-        _reply(("finish", {"found": True, "text": "It has four towers.", "sources": [url]})),
+        _reply(("finish", {"hand_over": True, "text": "It has four towers.", "pages": [url]})),
     )
-    await _allowed(client, agentic={"toolset": "web"})
+    await _allowed(client, agentic={"tools": ["search_web", "read_web_page"], "search_first": False})
     cid, _ = await _home(client)
     llm_mock.enqueue_writer("A reply.")
     events = await _run(handle_turn(cid, "We ride to the keep."))
@@ -316,7 +318,7 @@ async def test_a_checkpoint_names_its_own_messages_as_an_answers_sources(client)
 async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers_its_answers(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
     llm_mock.slots = 1
-    await _allowed(client, state_inject="both", agentic={"toolset": "character_chats", "situation": "{{new_messages}}"})
+    await _allowed(client, state_inject="both", agentic={**MEMORY["agentic"], "situation": "{{new_messages}}"})
     conv, members = await _group(client, "Aria", "Kael")
     await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
     cid = conv["id"]
@@ -361,7 +363,6 @@ async def test_a_group_looks_up_once_an_exchange_for_every_speaker_and_remembers
     [
         ("ungranted", "not_allowed", False),
         ("condition", "condition", False),
-        ("all shown", "nothing_to_look_up", False),
         ("nothing", "nothing", False),
         ("late", "late", True),
         ("failed", "failed", True),
@@ -394,10 +395,8 @@ async def test_a_lookup_without_an_answer_leaves_the_turn_as_it_would_be_without
     twin = await client.create("/api/conversations", json={"character_card_id": card})
     _, plain = await turn(cid, AbortToken())
 
-    toolset = {"toolset": "this_chat" if case == "all shown" else "character_chats"}
     changes = {
         "cooldown_turns": 2,
-        "agentic": toolset,
         **({"gate_script": "user(0).words > 90"} if case == "condition" else {}),
     }
     if case == "ungranted":
@@ -415,11 +414,9 @@ async def test_a_lookup_without_an_answer_leaves_the_turn_as_it_would_be_without
     assert calls == plain
     report = _data(events, "agentic")[-1]
     assert [row.get("status") or row["reason"] for row in (*report["runs"], *report["skipped"])] == [status]
-    assert [warning["headline"] for warning in _data(events, "warning")] == (
-        ["“Long Memory” didn't finish looking things up."] if warned else []
-    )
+    assert [warning["headline"] for warning in _data(events, "warning")] == (["“Long Memory” didn't finish."] if warned else [])
     assert model.active == 0 and (case == "late" or len(model.requests) == len(report["runs"]))
-    # Only a run that searched to its end starts the cooldown.
+    # Only a run that worked to its end starts the cooldown.
     assert (await _last_reply(twin))["fragment_cooldowns"].get("memory", 0) == (2 if case == "nothing" else 0)
 
 
@@ -534,7 +531,7 @@ async def test_stop_ends_the_lookup_with_the_turn_and_frees_the_chat(client, llm
 
 async def test_a_situations_state_is_the_one_before_the_reply_so_a_regenerate_still_reuses(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={"toolset": "character_chats", "situation": "State:\n{{state}}"})
+    await _allowed(client, agentic={**MEMORY["agentic"], "situation": "State:\n{{state}}"})
     for fid, update in (("mood_log", "before_writer"), ("threads", "after_reply")):
         row = {"id": fid, "label": fid, "description": "Track it.", "field_type": "state", "injection_label": fid}
         await client.post_checked(URL, json={**row, "state_mode": "entries", "state_update": update, "state_inject": "both"})
@@ -561,7 +558,7 @@ async def test_a_situations_state_is_the_one_before_the_reply_so_a_regenerate_st
 
 async def test_a_lookup_reads_what_rolling_compression_took_out_of_the_prompt(client, llm_mock, monkeypatch):
     model = _Model(monkeypatch)
-    await _allowed(client, agentic={"toolset": "this_chat", "situation": "{{last_message}}"})
+    await _allowed(client, agentic={"chats": "this_chat", "search_first": True, "situation": "{{last_message}}"})
     await client.put_checked("/api/settings", json={"enable_agent": True, "enabled_tools": {"direct_scene": True}})
     cid = await client.create("/api/conversations", json={"character_card_id": await _card(client, "Mira")})
     lines = [
@@ -621,7 +618,7 @@ class _Wire:
         if "finish" not in str(json):
             return self._held(_openai_tool("direct_scene", {"moods": []}))
         rows = _rows(json["messages"][1]["content"][0]["text"])
-        return self._held(_openai_tool("finish", {"found": True, "text": FACT, "sources": [rows[0]["id"]]}))
+        return self._held(_openai_tool("finish", {"hand_over": True, "text": FACT, "messages": [rows[0]["id"]]}))
 
     def _held(self, lines: list[str]):
         wire = self
@@ -756,7 +753,7 @@ with open({log!r}, "a") as log:
 ids = re.findall(r'\\\\"id\\\\": ?(\\d+)', text)
 made = {{
     "assistant_step": {{"tool": "finish", "message": ""}},
-    "finish": {{"found": True, "text": "The brass key lies there.", "sources": [int(ids[0])] if ids else []}},
+    "finish": {{"hand_over": True, "text": "The brass key lies there.", "messages": [int(ids[0])] if ids else []}},
 }}
 if name == "direct_scene":
     fields = json.loads(sys.argv[sys.argv.index("--json-schema") + 1])["properties"][name]

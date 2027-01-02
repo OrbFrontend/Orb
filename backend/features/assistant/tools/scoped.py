@@ -1,26 +1,38 @@
-"""The read-only presets an unattended run works with. Each fixes the tools and what they can reach."""
+"""The tools an agentic fragment works with: the assistant's own, held to the chats and pages the fragment may reach."""
 
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import replace
 from typing import Any
 
-from pydantic import Field
+from pydantic import Field, create_model
 
-from ....core import text_hash
+from ....core import AGENTIC_TOOLS, AgenticFragment, text_hash
 from ....core.settings import Settings
-from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet, encode_result
-from .reads import MAX_MESSAGES, text_page
+from ..contracts import (
+    MAX_RESULT_CHARS,
+    AssistantTool,
+    ToolArguments,
+    ToolFailure,
+    ToolOutput,
+    ToolSet,
+    ViewContext,
+    encode_result,
+)
+from .host import AssistantHost
+from .layout import build_layout_tools
+from .reads import MAX_MESSAGES, build_read_tools, text_page
 from .search import DESCRIPTION, FoundIn, SearchArgs, found_in, found_summary, hit_rows, search_branches
+from .sources import MAX_SOURCES, Sources
 from .targets import ChatScope, clip
-from .web import FoundPage, build_web_tools
+from .web import build_web_tools
 
 _DEFAULT_MESSAGES = 8
 _MESSAGE_CHARS = 1200
 _TITLE_CHARS = 120
 _ROWS_BUDGET = MAX_RESULT_CHARS - 400
-# What a run's findings may rest on, by the message id or page address a tool gave: each as the Inspector and the prompts name it.
-Sources = dict[int | str, dict[str, Any]]
+_HANDOVER_CHARS = 4000
 
 
 class _ReadArgs(ToolArguments):
@@ -45,16 +57,18 @@ async def search_scope(scope: ChatScope, query: str, known: str, sources: Source
 
     Messages the request already shows (their text is in *known*) are left out, and so is the message the run is about.
     """
-    asked = scope.ends.get(scope.home)
     hits = await search_branches(
-        scope.ends, query, leave_out=lambda row: row["id"] == asked or (row["content"] or "").strip() in known, home=scope.home
+        scope.ends,
+        query,
+        leave_out=lambda row: row["id"] == scope.asked or (row["content"] or "").strip() in known,
+        home=scope.home,
     )
     rows = await hit_rows(hits, home=scope.home)
     shown = {row["id"]: row for row in rows}
     for hit in hits:
         if row := shown.get(hit.message["id"]):
             chat = FoundIn(row["chat"], {}, row.get("with", ""))
-            sources[row["id"]] = _source(hit.message, hit.number, chat, scope.home)
+            sources.add(row["id"], _source(hit.message, hit.number, chat, scope.home))
     return rows
 
 
@@ -62,7 +76,7 @@ def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[Ass
     """Search and read over *scope*. *known* is what the request already shows, and *sources* collects what the tools return."""
     tools = ToolSet()
     wide = len(scope.ends) > 1
-    where = "this chat and the other chats with its characters, each named under `with`" if wide else "this chat"
+    where = f"this chat and {scope.others}, each named under `with`" if wide else "this chat"
 
     @tools.add("read", SearchArgs, DESCRIPTION.format(where=where))
     async def search_messages(args: SearchArgs) -> ToolOutput:
@@ -111,7 +125,7 @@ def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[Ass
         def read(indexes: Sequence[int], data: Mapping[str, Any], summary: str) -> ToolOutput:
             for index in indexes:
                 at, row = shared.get(path[index]["content"], (index, path[index]))
-                sources[path[index]["id"]] = _source(row, at + 1, chat, scope.home)
+                sources.add(path[index]["id"], _source(row, at + 1, chat, scope.home), opened=True)
             return ToolOutput(data, summary, {"conversation_id": cid, "message_ids": [path[index]["id"] for index in indexes]})
 
         if named and args.count == 1:
@@ -143,59 +157,80 @@ def build_chat_tools(scope: ChatScope, known: str, sources: Sources) -> list[Ass
     return tools
 
 
-class _ChatFindings(ToolArguments):
-    found: bool = Field(description="Whether anything found bears on this moment. false ends with nothing to report.")
+class _Handover(ToolArguments):
+    hand_over: bool = Field(
+        description="Whether you have something to hand over. false ends with nothing, which is a good result."
+    )
     text: str = Field(
-        default="", max_length=2000, description="What was found, in a few plain sentences. Empty when found is false."
+        default="",
+        max_length=_HANDOVER_CHARS,
+        description="What its readers are given, complete in itself. Empty when hand_over is false.",
     )
-    sources: list[int] = Field(default_factory=list, max_length=12, description="The ids of the messages the text rests on.")
 
 
-class _WebFindings(_ChatFindings):
-    sources: list[str] = Field(  # type: ignore[assignment]
-        default_factory=list,
-        max_length=12,
-        description="The addresses of the pages the text rests on, as search_web gave them.",
-    )
+_SOURCES_HELP = "if it reports what they say"
+_MESSAGES = Field(
+    default_factory=list, max_length=MAX_SOURCES, description=f"Ids of the messages the text rests on, {_SOURCES_HELP}."
+)
+_PAGES = Field(
+    default_factory=list, max_length=MAX_SOURCES, description=f"Addresses of the web pages the text rests on, {_SOURCES_HELP}."
+)
 
 
 def build_finish_tool(
-    sources: Sources, pages: Mapping[str, FoundPage] | None, report: Callable[[str, list[dict[str, Any]]], None]
+    fragment: AgenticFragment, sources: Sources, report: Callable[[str, list[dict[str, Any]]], None]
 ) -> AssistantTool:
-    """The call that ends a run. It hands *report* the text and the sources it names, or no text when nothing was found, and
-    refuses findings that rest on nothing the run's tools returned."""
+    """The call that ends a run. It hands *report* the text with its sources: those it names, or else what the run read. Without a
+    text it reports nothing. Sources its tools never returned are refused."""
     tools = ToolSet()
+    fields: dict[str, Any] = {}
+    if not {"search_messages", "read_messages"}.isdisjoint(fragment.tools):
+        fields["messages"] = (list[int], _MESSAGES)
+    if not {*AGENTIC_TOOLS["web"]}.isdisjoint(fragment.tools):
+        fields["pages"] = (list[str], _PAGES)
 
-    @tools.add("finish", _ChatFindings if pages is None else _WebFindings, "End with what you found, or that nothing fits.")
+    @tools.add("finish", create_model("_Finish", __base__=_Handover, **fields), "End, with what you hand over or with nothing.")
     async def finish(args: Any) -> ToolOutput:
-        if not args.found:
+        if not args.hand_over:
             report("", [])
-            return ToolOutput({}, "Found nothing to report.")
+            return ToolOutput({}, "Ended with nothing to hand over.")
         if not args.text.strip():
-            raise ToolFailure("text is empty. Write what was found, or set found to false.")
-        if pages is not None:
-            sources.update({url: {"kind": "page", "url": url, "title": page.title} for url, page in pages.items()})
-        named = [sources[key] for key in dict.fromkeys(args.sources) if key in sources]
-        if not named:
-            raise ToolFailure(
-                f"sources names no {'page' if pages is not None else 'message'} these tools returned. Give at least one the text "
-                "rests on, or set found to false."
-            )
-        report(args.text.strip(), named)
-        return ToolOutput({}, "Reported what was found.")
+            raise ToolFailure("text is empty. Write what to hand over, or set hand_over to false.")
+        named = [str(key) for field in fields for key in getattr(args, field)]
+        found = sources.named(named)
+        if named and not found:
+            wanted = " and ".join(fields)
+            raise ToolFailure(f"{wanted} named nothing these tools returned. Name what the text rests on, or leave it empty.")
+        report(args.text.strip(), found or sources.read())
+        return ToolOutput({}, "Handed over its result.")
 
     return tools[0]
 
 
-def build_preset_tools(
+def build_own_tools(
+    fragment: AgenticFragment,
     settings: Settings,
+    view: ViewContext,
+    host: AssistantHost,
+    *,
     scope: ChatScope | None,
     known: str,
     sources: Sources,
-    report: Callable[[str, list[dict[str, Any]]], None],
 ) -> list[AssistantTool]:
-    """One run's tools: over the chats in *scope*, or over the web without one. Web text and other chats never meet in a run."""
-    if scope is not None:
-        return [build_finish_tool(sources, None, report), *build_chat_tools(scope, known, sources)]
-    pages: dict[str, FoundPage] = {}
-    return [build_finish_tool(sources, pages, report), *build_web_tools(settings, returned=pages)]
+    """The tools *fragment* was given, over the chats in *scope* and bound to *view*.
+
+    *known* is what its request already shows, and *sources* collects what the tools return. Without a *scope*, where no chat is in
+    view, the tools that read chats are left out.
+    """
+    ends = scope.ends if scope else {}
+    own = {
+        tool.name: tool
+        for tool in (
+            *build_read_tools(settings, replace(view, ends=ends), host),
+            *build_layout_tools(),
+            *build_web_tools(settings, sources=sources),
+            # Last, in place of the assistant's own of the same names.
+            *(build_chat_tools(scope, known, sources) if scope else ()),
+        )
+    }
+    return [own[name] for name in fragment.tools if scope or name not in AGENTIC_TOOLS["chats"]]

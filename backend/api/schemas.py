@@ -328,12 +328,15 @@ class _StateFields(BaseModel):
 # An agentic fragment's settings. Each may be left out: a new fragment takes its default, an update keeps what is stored.
 class AgenticSettings(BaseModel):
     trigger: Literal["before_director"] | None = None
-    toolset: Literal["this_chat", "character_chats", "web"] | None = None
+    # Checked against the tools a fragment may have, with the rest of the definition.
+    tools: list[Annotated[str, Field(min_length=1, max_length=64)]] | None = Field(None, max_length=64)
+    chats: Literal["this_chat", "character_chats", "every_chat"] | None = None
     output: Literal["answer"] | None = None
     situation: str | None = None
     tool_limit: int | None = Field(None, ge=TOOL_LIMIT_RANGE[0], le=TOOL_LIMIT_RANGE[1])
     wait_seconds: int | None = Field(None, ge=WAIT_SECONDS_RANGE[0], le=WAIT_SECONDS_RANGE[1])
     think: bool | None = None
+    search_first: bool | None = None
     other_personas: bool | None = None
 
 
@@ -888,7 +891,7 @@ class RegenerateMsg(BaseModel):
     # `/regenerate` and `/super_regenerate` ignore it: they replace an existing assistant row, whose speaker is already recorded
     # on it.
     speaker_member_id: str | None = None
-    # `/regenerate` only: run the turn's agentic fragments anew instead of reusing what they found.
+    # `/regenerate` only: run the turn's agentic fragments anew instead of reusing what they handed over.
     look_up_again: bool = False
 
 
@@ -1160,6 +1163,8 @@ class AssistantRunRequest(BaseModel):
     selection: AssistantSelection | None = None
     # The browser's own name for its conversation. The server holds that conversation's messages; the browser sends none.
     session: str = Field(min_length=1, max_length=64)
+    # The agentic fragment the user works with in this conversation, in place of the assistant.
+    fragment_id: str | None = Field(default=None, min_length=1, max_length=200)
     # The browser's name for this request. With ``edit`` it names a request already sent: the conversation goes back to
     # where that one began, and this text takes its place.
     request_id: str | None = Field(default=None, min_length=1, max_length=64)

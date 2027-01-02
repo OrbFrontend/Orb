@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from .agentic import (
+    AGENTIC_CHATS,
     AGENTIC_DEFAULTS,
     AGENTIC_FIELD_TYPE,
     AGENTIC_FINISHED,
+    AGENTIC_TOOL_NAMES,
+    AGENTIC_TOOLS,
     ANSWER_NOT_KEPT,
     DEFAULT_AGENTIC_INJECT,
     TOOL_LIMIT_RANGE,

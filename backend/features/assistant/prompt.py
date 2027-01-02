@@ -121,7 +121,7 @@ _WITHHELD = (
 # a refusal of a tool still offered may name read_skill; this says so only then.
 _SKILL_TOOL = "read_skill"
 _SKILLS_OFF = (
-    f"\n- {_SKILL_TOOL} is switched off in the assistant's options. Where a description or a result names it, work from the "
+    f"\n- {_SKILL_TOOL} is not available here. Where a description or a result names it, work from the "
     "tool descriptions instead."
 )
 

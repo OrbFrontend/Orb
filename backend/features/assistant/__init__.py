@@ -19,8 +19,9 @@ from .contracts import (
     Transcript,
     ViewContext,
 )
+from .fragment_session import FragmentSession, fragment_session
 from .loop import run_assistant, settled
-from .prompt import DEFAULT_INSTRUCTIONS
+from .prompt import DEFAULT_INSTRUCTIONS, PANEL
 from .session import (
     REWIND_NOTE,
     admitted,

@@ -86,7 +86,7 @@ pass being skipped.
 | `user_message_created` | `{id, content}` | Replaces the optimistic user row with its saved id and text. `/send` only. |
 | `director_start` | — | Starts the directing phase. |
 | `decisions` | `{evaluations, skipped, cooldowns, inherited?}` | Publishes the resolved decision fragments, once per turn and once per group exchange, before the directing phase. Sent only when the turn had a decision to run or to report. `inherited: 1` marks a later speaker's regeneration that reused its exchange's committed result without asking. |
-| `agentic` | `{runs, skipped}` | The turn's [lookups](#lookups) so far; each payload replaces the previous one. A run has its id, fragment, status, time, `reused`, what it found (`answer`, `sources`) and its `trace` of steps and tokens. `skipped` says why a fragment did not run. |
+| `agentic` | `{runs, skipped}` | The turn's [agentic fragments](#agentic-fragments) so far; each payload replaces the previous one. A run has its id, fragment, status, time, `reused`, what it handed over (`answer`, `sources`) and its `trace` of steps and tokens. `skipped` says why a fragment did not run. |
 | `step_start` | `{step, fragment?, index?, total?, fragments?, retry?}` | Names the step that is starting: `rolling_compression` (one per batch), `agentic`, `judge`, `director`, `lorebook`, `state`, `writer`, `output_auditor`, `subject_fixation`, `recast`, `rewrite`, `feedback`, `world_changes`, or `sheet_updates`. Director, state, recast and rewrite calls each announce themselves again: a call for one fragment names it (`fragment`, by label) with its place among the step's calls when there are several (`index` of `total`, counted per kind for recast and rewrite); a combined call gives only how many fragments it carries (`fragments`). `retry` counts a strict fragment's further edits. |
 | `skippable` | `{scopes: [{id, step, label}]}` | The steps [Skip](#skip) may target now, outermost first: a stage, then the call running inside it. Sent after any event that changed them; `[]` means nothing may be skipped. `step` uses the `step_start` names plus `editor`; `label` names the fragment or call, or is empty. |
 | `reasoning` | `{pass, delta}` | Adds thinking text to a pass's reasoning buffer. |
@@ -138,7 +138,7 @@ persisted text, so the frontend appends deltas verbatim.
 Workflow events such as `phase_status` and `tts_autoplay` use the same stream.
 See [Secondary Workflows](secondary-workflow.md).
 
-## Lookups
+## Agentic fragments
 
 [Agentic fragments](../features/agentic-fragments.md) start as the turn opens,
 beside the Judge and the Director, each as a task with an abort token and a
@@ -155,12 +155,12 @@ rest.
 - A run that is late or fails is a `warning`, and the reply is written without it.
 - Before the stream closes, the turn waits until every run has closed its
   connection and is saved.
-- Where the Agent's server says it has one slot, the lookups go first and the Judge
-  and Director wait; see [Lookups have a lane of their
-  own](kv-cache.md#lookups-have-a-lane-of-their-own).
+- Where the Agent's server says it has one slot, they go first and the Judge
+  and Director wait; see [Agentic fragments have a lane of their
+  own](kv-cache.md#agentic-fragments-have-a-lane-of-their-own).
 
 Each run is stored with a digest of what it was asked: the definition, the
-rendered task and Situation, its memory, the user's message, and what decides
+rendered instructions and Situation, its memory, the user's message, and what decides
 which chats it may read. A regenerate, a rewrite or a later speaker of the
 exchange that would ask the same uses the stored run, if its source messages
 still have the same text and, in another chat, are still on the branch that chat
@@ -374,7 +374,7 @@ scopes with `skippable`. A stage scope (the Director, the Editor, the
 before-Writer or after-reply state step) holds one scope per call inside it:
 a Director call, a state group, the Output Auditor loop, the subject fixation
 edit, one recast or rewrite call with its gates and strict retries. The Judge
-points, the wait for lookups, rolling compression batches, lorebook selection, the Writer, feedback,
+points, the wait for agentic fragments, rolling compression batches, lorebook selection, the Writer, feedback,
 World changes and sheet updates are single scopes. Workflow hooks and the
 on-demand continue are not skippable; Stop still ends them.
 

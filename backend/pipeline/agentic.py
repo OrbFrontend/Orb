@@ -23,8 +23,8 @@ from .passes.judge import (
 # {{new_messages}} on a fragment's first run.
 _FIRST_NEW_MESSAGES = 10
 _MEMORY = (
-    "What you reported for earlier messages of this chat. The writer no longer has it: if it still matters now, look it up again and "
-    "report it again."
+    "What you handed over for earlier messages of this chat. It was given for that one reply and is gone from the prompt: where it "
+    "still matters now, hand it over again."
 )
 
 
@@ -34,7 +34,7 @@ def agentic_problems(row: Mapping[str, Any]) -> list[str]:
     settings = row.get("agentic")
     situation = settings.get("situation") if isinstance(settings, Mapping) else None
     for text, field, allowed in (
-        (row.get("description"), "Task", TEXT_MACROS),
+        (row.get("description"), "Instructions", TEXT_MACROS),
         (situation, "Situation", AGENTIC_MACROS),
     ):
         if isinstance(text, str):
@@ -47,7 +47,7 @@ def agentic_problems(row: Mapping[str, Any]) -> list[str]:
 class LookupRequest(NamedTuple):
     """One run's request, rendered; *digest* is the same only when a run would be asked the same."""
 
-    task: str
+    instructions: str
     situation: str
     memory: str
     digest: str
@@ -93,16 +93,10 @@ def build_request(
         return render(template, snapshot, allowed=allowed, **seeds)
 
     snapshot = replace(snapshot, new_messages=_new_messages(snapshot, history, last_anchor))
-    task = filled(fragment.task, TEXT_MACROS, "task")
+    instructions = filled(fragment.instructions, TEXT_MACROS, "instructions")
     situation = filled(fragment.situation, AGENTIC_MACROS, "situation")
     memory = _memory(history, answers)
-    # *message* is searched for first, whatever the Situation shows of it.
-    asked = [definition_digest(fragment), task, situation, memory, message, reach]
+    # *message* may be searched for first, whatever the Situation shows of it.
+    asked = [definition_digest(fragment), instructions, situation, memory, message, reach]
     digest = hashlib.sha256(json.dumps(asked, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    return LookupRequest(task, situation, memory, digest)
-
-
-def shows_everything(situation: str, history: Sequence[Mapping[str, Any]], message: str) -> bool:
-    """Whether *situation* holds every message of the chat already, so a run that reads only this chat could find nothing more. A
-    message that macros or card scripts changed there does not count as shown."""
-    return all((text or "").strip() in situation for text in (*(row["content"] for row in history), message))
+    return LookupRequest(instructions, situation, memory, digest)

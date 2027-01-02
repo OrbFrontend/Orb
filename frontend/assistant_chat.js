@@ -40,11 +40,13 @@ import { offsetOfPosition, serializeEditor } from "./document_editor.js";
 import { reconcileChildren, topVisibleRow } from "./dom_reconcile.js";
 import { initDragReorder } from "./drag_reorder.js";
 import { sseError } from "./errors.js";
-import { loadInteractiveFragments, loadMoodFragments } from "./library_fragments.js";
+import { needsPermission } from "./library_agentic.js";
+import { loadInteractiveFragments, loadMoodFragments, saveInteractiveFragment } from "./library_fragments.js";
 import { loadCharacters } from "./library_sidebar.js";
 import { forgetWorld, loadWorlds, lorebookFocus, refreshChatWorlds, refreshWorld } from "./lorebooks.js";
 import { renderMessageHtml } from "./message_html.js";
 import { rangeInMessage } from "./message_selection.js";
+import { isModalOpen } from "./modal.js";
 import { begin, beginStream, finish, settle, streamEvents } from "./operations.js";
 import {
   closeUtilityPanel,
@@ -60,10 +62,11 @@ import { loadPersonas } from "./settings_personas.js";
 import { persistSettings, reloadSettingKeys } from "./settings_store.js";
 import { charactersView, S, subscribe } from "./state.js";
 import { requestSendPermission } from "./tabLock.js";
-import { $, toast } from "./utils.js";
+import { $, esc, escAttr, toast } from "./utils.js";
 
-// One key per chat, by the key of the character it is about.
+// One key per chat, by the key of the character it is about, or of the fragment it works with.
 const LS_CHAT = "orb-assistant-chat:";
+const FRAGMENT_KEY = "fragment:";
 // The reader's own suggestion lists, by view.
 const LS_SUGGESTIONS = "orb-assistant-suggestions";
 // As many chats as the server keeps conversations.
@@ -102,11 +105,15 @@ let run = null;
 let jumpPending = false;
 // A Tools panel repaint held back while the reader is typing in it.
 let toolsRepaintHeld = false;
-// The chats this page has read, by character key ("" for a view with none): `{ key, session, items }`. A run or an Apply
-// writes to the chat it started in, whichever is on screen by then.
+// The chats this page has read, by character key ("" for a view with none) or fragment key: `{ key, fragmentId, session,
+// items }`. A run or an Apply writes to the chat it started in, whichever is on screen by then.
 const chats = new Map();
 // The chat on screen, whose items S.assistant.items is.
 let shown = null;
+// The agentic fragment the panel works on in place of the character in view: `{ id, profile }`.
+let workingOn = null;
+// The fragment bar as last drawn: redrawn only when it changes, so a press on one of its buttons lands.
+let drawnBar = "";
 // The reader's own suggestion lists by view, read once.
 let customSuggestions = null;
 // The suggestions being edited: `{ view, rows }`. The rows are what the editor was last drawn with; typing and reordering
@@ -148,14 +155,16 @@ function chatFor(key) {
     saved = JSON.parse(stored(LS_CHAT + key) || "null");
   } catch {}
   const session = typeof saved?.session === "string" ? saved.session.slice(0, 64) : "";
-  chat = { key, session: session || newId(), items: parseTranscript(saved?.items) };
+  // A fragment's id follows its profile's: two profiles may each have one of the same id.
+  const fragmentId = key.startsWith(FRAGMENT_KEY) ? key.slice(key.indexOf(":", FRAGMENT_KEY.length) + 1) : null;
+  chat = { key, fragmentId, session: session || newId(), items: parseTranscript(saved?.items) };
   chats.set(key, chat);
   return chat;
 }
 
-/** Put the chat of the character in view on screen; true when that changed which chat is shown. */
+/** Put the chat of the fragment worked on, or of the character in view, on screen; true when that changed which is shown. */
 function showChat() {
-  const chat = chatFor(characterInView() || "");
+  const chat = chatFor(workingOn ? `${FRAGMENT_KEY}${workingOn.profile}:${workingOn.id}` : characterInView() || "");
   if (chat === shown) return false;
   shown = chat;
   S.assistant.items = chat.items;
@@ -301,6 +310,7 @@ function captureSelection(context) {
 
 /** The kind of view the empty log suggests requests for. */
 function shownView() {
+  if (workingOn) return "fragment";
   const context = captureContext();
   return context.entry_id ? "entry" : context.world_id ? "world" : context.character_id ? "character" : context.mode;
 }
@@ -328,6 +338,7 @@ function paintLog() {
   suggestedFor = S.assistant.items.length ? null : view;
   if (suggestionEdit && (S.assistant.items.length || suggestionEdit.view !== view)) suggestionEdit = null;
   const suggestions = {
+    view,
     list: suggestionEdit ? suggestionEdit.rows : suggestionsFor(view),
     editing: Boolean(suggestionEdit),
     custom: view in suggestionLists(),
@@ -537,11 +548,63 @@ function paintControls() {
   send.classList.toggle("ui-stop", stop);
   // Clearing mid-run would drop the entries the run is still writing to.
   $("assistant-clear").disabled = busy || !S.assistant.items.length;
+  paintFragmentBar();
   $("assistant-status").textContent = applying ? "Saving the change…" : busy ? run?.status || "Working…" : "";
   paintScope();
   // The suggestions follow the view, which can change without a notice. Only a changed view redraws them: pressing one
   // focuses it, and redrawing then would replace the button before its click lands.
   if (!S.assistant.items.length && shownView() !== suggestedFor) paintLog();
+}
+
+const fragmentWorkedOn = () =>
+  S.interactiveFragments.find((f) => f.id === workingOn?.id && f.field_type === "agentic") || null;
+
+/** What fragment *f* needs before it can answer, or use its own tools, as the bar says it; HTML, or "" for nothing. */
+function withheldHtml(f) {
+  if (f.agentic_grant?.state === "invalid")
+    return `<div class="asst-fragment-note">It cannot answer until this is fixed: ${esc(f.agentic_grant.problem)}</div>`;
+  if (!needsPermission(f)) return "";
+  return (
+    `<div class="asst-fragment-note"><span>Its tools wait for your permission.</span>` +
+    `<button type="button" class="btn btn-xs" data-wf-action="fragments:allow" data-frag-id="${escAttr(f.id)}">Allow…</button></div>`
+  );
+}
+
+/** The bar under the panel's head while it works on a fragment. */
+function paintFragmentBar() {
+  const f = fragmentWorkedOn();
+  const html = f
+    ? `<div class="asst-fragment-row"><span class="asst-fragment-name" title="${escAttr(f.label)}">Working on <b>${esc(f.label)}</b></span>` +
+      `<button type="button" class="btn btn-xs" data-wf-action="fragments:openInteractive" data-frag-id="${escAttr(f.id)}" title="Edit this fragment">Edit</button>` +
+      `<button type="button" class="btn btn-xs" data-wf-action="assistant:leaveFragment" title="Back to the assistant">Done</button></div>${withheldHtml(f)}`
+    : "";
+  if (html === drawnBar) return;
+  drawnBar = html;
+  const bar = $("assistant-fragment");
+  bar.innerHTML = html;
+  bar.classList.toggle("hidden", !html);
+  $("assistant-input").placeholder = f ? "Ask or change this fragment…" : "Ask about your library…";
+}
+
+/** Open the panel on agentic fragment *id*, in a chat of its own; what is typed there goes to the fragment itself. */
+function workOn(id) {
+  const fragment = S.interactiveFragments.find((f) => f.id === id && f.field_type === "agentic");
+  if (!fragment) {
+    toast("That fragment no longer exists in this profile", true);
+    return;
+  }
+  workingOn = { id, profile: fragment.profile_id };
+  paint();
+  openUtilityPanel(PANEL, revealPanel);
+  // A permission dialog the save just opened lies over the panel and keeps the focus.
+  if (!narrow() && !isModalOpen()) $("assistant-input").focus();
+}
+
+/** Back to the assistant's ordinary chat. The fragment's chat is kept for the next time. */
+function leaveFragment() {
+  if (!workingOn) return;
+  workingOn = null;
+  paint();
 }
 
 /** The label under the input: the view the next request is about, led by the text selected there, if any. */
@@ -592,7 +655,8 @@ function togglePanel() {
 
 /**
  * Stream one run over *body* and settle it. *context* is the view it is about and *request* the user's words, which a
- * card of proposed edits remembers for Ask again. *removed* is what an edit cut from the log, its old wording first.
+ * card of proposed edits remembers for Ask again. *removed* is what an edit cut from the log, its old wording first. Every
+ * request of a fragment's chat names that fragment, whatever the panel shows by then.
  */
 async function stream(chat, body, context, request, removed = []) {
   const items = chat.items;
@@ -606,7 +670,8 @@ async function stream(chat, body, context, request, removed = []) {
   try {
     // The options are read at Send, and a document's tools read its saved text: both are as the reader left them first.
     await Promise.all([optionsSaved, context.mode === "document" && saveOpenDocument()]);
-    for await (const { event, data } of streamEvents(record, "/assistant/run", body, "Assistant")) {
+    const sent = chat.fragmentId ? { ...body, fragment_id: chat.fragmentId } : body;
+    for await (const { event, data } of streamEvents(record, "/assistant/run", sent, "Assistant")) {
       started ||= event === "start";
       const failed = event === "error" ? sseError(data, "The assistant failed.").message : "";
       const committed = applyStreamEvent(current, event, data, failed);
@@ -653,6 +718,8 @@ async function stream(chat, body, context, request, removed = []) {
       current.failed
     )
       await refreshEverything();
+    // Its fragment is gone, or was left: the failure stands in a chat that is not on screen.
+    if (failure && chat.fragmentId && chat !== shown) toast(failure, true);
   }
 }
 
@@ -1196,6 +1263,12 @@ export function initAssistant() {
   registerActions("assistant", {
     toggle: () => togglePanel(),
     clear: () => clear(),
+    workOn: (el) => workOn(el.dataset.fragId),
+    saveFragment: async (el) => {
+      const saved = await saveInteractiveFragment(el.dataset.fragId);
+      if (saved) workOn(saved.id);
+    },
+    leaveFragment: () => leaveFragment(),
     send: () => {
       const operation = activeOperation();
       if (!operation) return send();
@@ -1264,6 +1337,9 @@ export function initAssistant() {
   subscribe("conversations", paintControls);
   subscribe("documents", paintControls);
   subscribe("lorebook", paintControls);
+  // The fragment worked on was renamed, allowed, changed or deleted, or is of a profile no longer active.
+  subscribe("interactive-fragments", () => (fragmentWorkedOn() ? paintFragmentBar() : leaveFragment()));
+  subscribe("profile", leaveFragment);
   // The options are the profile's: an open pane shows the one now active.
   subscribe("profile", () => !$("assistant-options").classList.contains("hidden") && paintOptions());
   // Opening Tools or the Inspector closes the panel, as do mobile Back and a tap beside it; each lands here.

@@ -32,7 +32,7 @@ out requests across the whole app.
 | [Feedback Fragments](feedback-fragments.md) | Receive out-of-character notes after a reply. |
 | [State Fragments](state-fragments.md) | Keep a value or a list of story facts up to date on the active conversation branch. |
 | [Decision Fragments](decision-fragments.md) | Have a classifier settle a story question before the Director plans, rule on its plan midway, or judge the plan it made. |
-| [Agentic Fragments](agentic-fragments.md) | Look things up before a reply, in this chat, the character's other chats, or the web. |
+| [Agentic Fragments](agentic-fragments.md) | Give a model a job to do before each reply, with the tools you pick. |
 
 ## Editing and quality
 

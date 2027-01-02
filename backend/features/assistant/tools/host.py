@@ -108,8 +108,14 @@ class AppReads(Protocol):
 
     async def context_size(self, conv: ConversationRow) -> Mapping[str, Any]: ...
 
-    async def chat_state(self, cid: str) -> Mapping[str, Any]:
-        """The Inspector's State tab for chat *cid*; :class:`HostRefusal` when it cannot be read."""
+    async def chat_state(self, cid: str, up_to: int | None = None) -> Mapping[str, Any]:
+        """The Inspector's State tab for chat *cid*, as it was at the message *up_to* when one is named; :class:`HostRefusal` when
+        it cannot be read."""
+        ...
+
+    async def fragment_request(self, row: Mapping[str, Any], cid: str) -> str:
+        """What agentic fragment *row* is shown when it runs for the user's latest message in chat *cid*: its earlier results there,
+        then its situation. Empty when the chat holds no message of the user's."""
         ...
 
     async def judge_configured(self, settings: Settings) -> bool: ...
@@ -241,3 +247,18 @@ class MediaJobs(Protocol):
 
 class AssistantHost(ChatGuards, Writes, Deletes, AppReads, WorkflowSwitches, MediaJobs, Protocol):
     """Everything the tools take from the app for one request."""
+
+
+_host: AssistantHost | None = None
+
+
+def set_host(host: AssistantHost) -> None:
+    """Install the app's host, for the runs a turn starts below the layer that implements it."""
+    global _host
+    _host = host
+
+
+def current_host() -> AssistantHost:
+    if _host is None:
+        raise RuntimeError("No assistant host is installed")
+    return _host
