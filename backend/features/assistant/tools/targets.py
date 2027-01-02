@@ -135,7 +135,7 @@ async def chat_in_view(
     *idle* also refuses a chat that is generating.
     """
     cid = chat_id(conversation_id, view)
-    conv = await get_conversation(cid)
+    conv = await get_conversation(cid) if view.ends is None or cid in view.ends else None
     if conv is None:
         raise ToolFailure(f"No chat has the id {cid}. query_library finds chats.")
     if changes and guards.chat_deleting(cid):
@@ -166,6 +166,10 @@ class ChatScope:
     # The chat the run is for.
     home: str
     ends: Mapping[str, int]
+    # The message the run is about, which its request shows; None when it is about none.
+    asked: int | None = None
+    # The chats beside its own, as a tool's description names them.
+    others: str = ""
     # How many chats with these characters are left out because they record only other personas.
     left_out: int = 0
 

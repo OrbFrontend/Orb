@@ -42,7 +42,7 @@ Select **Snapshot current**, choose the domains, then what to save of each
 | Phrase bank | Phrase-bank entries and dismissed suggestions |
 | Global lorebooks | Which Worlds are global |
 
-A chat's [lookups](agentic-fragments.md) travel without what they found, which can
+A chat's [agentic fragment runs](agentic-fragments.md) travel without what they handed over, which can
 quote another chat. Permissions to run them are never included.
 
 Selecting **Chats** also includes **Characters**, because a conversation needs its

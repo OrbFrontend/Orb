@@ -395,6 +395,7 @@ const TOPICS = new Set([
   "avatars",
   "context-size",
   "turns", // a chat turn began or ended, in any conversation
+  "interactive-fragments", // the list was read again, or one of its rows changed
   "profile", // another profile became active, and the settings, layout and library lists have reloaded
 ]);
 

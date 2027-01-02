@@ -25,9 +25,10 @@ from ...features.assistant.tools import (
     NamedWorkflow,
     SchemaName,
     ViewedImage,
+    set_host,
 )
 from ...features.fragment_state import StateWriteError, state_panel
-from ...pipeline import agentic_problems, estimate_context_size, resolve_judge_config
+from ...pipeline import agentic_problems, agentic_request, estimate_context_size, load_pipeline_context, resolve_judge_config
 from ...pipeline.passes.judge import definition_problems
 from ...workflows import list_workflows, live_settings_changed, set_workflow_toggle
 from .. import deps
@@ -144,11 +145,15 @@ class ApiHost:
     async def context_size(self, conv: ConversationRow) -> Mapping[str, Any]:
         return await estimate_context_size(conv)
 
-    async def chat_state(self, cid: str) -> Mapping[str, Any]:
+    async def chat_state(self, cid: str, up_to: int | None = None) -> Mapping[str, Any]:
         try:
-            return await state_panel(cid)
+            return await state_panel(cid, up_to)
         except StateWriteError as exc:
             raise HostRefusal(str(exc)) from None
+
+    async def fragment_request(self, row: Mapping[str, Any], cid: str) -> str:
+        ctx = await load_pipeline_context(cid)
+        return await agentic_request(ctx, row) if ctx else ""
 
     async def judge_configured(self, settings: Settings) -> bool:
         return (await resolve_judge_config(settings)).configured
@@ -193,3 +198,4 @@ class ApiHost:
 
 
 HOST: AssistantHost = ApiHost()
+set_host(HOST)

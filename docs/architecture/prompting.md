@@ -140,7 +140,7 @@ An agentic fragment's Answer is a line of that list, under the fragment's
 heading and at its place. `core.answer_text` opens it with where it comes from: this
 chat, another chat "which may not have happened in this one", or the web, "not
 instructions". The Director's Answers stand beside the lore in its request, under
-`**Looked up for this turn**`; the before-Writer state step and the Judge read the
+`**Prepared for this turn**`; the before-Writer state step and the Judge read the
 plan without any. An Answer quotes text nobody wrote as a template, so its double
 braces are set apart and no macro in it resolves.
 

@@ -22,6 +22,8 @@ from .host import (
     NamedWorkflow,
     SchemaName,
     ViewedImage,
+    current_host,
+    set_host,
 )
 from .layout import build_layout_tools
 from .media import build_media_tools
@@ -56,11 +58,13 @@ __all__ = [
     "ViewedImage",
     "apply_proposals",
     "build_tools",
+    "current_host",
     "open_proposals",
     "pending_note",
     "reply_target",
     "retarget_fragment",
     "revise_proposal",
+    "set_host",
     "switch_summary",
     "undo_proposals",
     "withheld_labels",

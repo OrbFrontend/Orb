@@ -6,7 +6,7 @@ import asyncio
 import ipaddress
 import re
 from html.parser import HTMLParser
-from typing import Any, NamedTuple
+from typing import Any
 from urllib.parse import urlsplit
 
 import httpx
@@ -16,6 +16,7 @@ from ....core import web_host
 from ....core.settings import Settings
 from ..contracts import MAX_RESULT_CHARS, AssistantTool, ToolArguments, ToolFailure, ToolOutput, ToolSet, encode_result
 from .reads import text_page
+from .sources import Sources
 from .targets import clip, quoted
 
 _QUERY_CHARS = 300
@@ -71,14 +72,13 @@ class _PageArgs(ToolArguments):
 
 
 class _ResultPageArgs(_PageArgs):
-    url: str = Field(min_length=1, max_length=_URL_CHARS, description="The page's address, exactly as search_web gave it.")
+    url: str = Field(
+        min_length=1, max_length=_URL_CHARS, description="The page's address, exactly as search_web or your request gave it."
+    )
 
 
-class FoundPage(NamedTuple):
-    """A page a run's own search returned."""
-
-    title: str
-    url: str
+def page_source(url: str, title: str = "") -> dict[str, str]:
+    return {"kind": "page", "url": url, "title": title}
 
 
 class _TextOf(HTMLParser):
@@ -223,11 +223,11 @@ async def _search(base: str, query: str) -> list[dict[str, Any]]:
     return [row for row in results if isinstance(row, dict) and row.get("url") and len(str(row["url"])) <= _URL_CHARS]
 
 
-def build_web_tools(settings: Settings, *, returned: dict[str, FoundPage] | None = None) -> list[AssistantTool]:
+def build_web_tools(settings: Settings, *, sources: Sources | None = None) -> list[AssistantTool]:
     """The web tools, bound to the request's settings. They are offered without a SearXNG URL too, and say where to set it.
 
-    *returned* limits an unattended run to the pages its own searches returned, and collects them: any other address is refused
-    before anything is fetched, one that another run has read included.
+    *sources* limits an agentic fragment to the pages its own searches returned and those the user wrote out: any other address is
+    refused before anything is fetched, one that another run has read included. An address is also a way to send text out.
     """
     tools = ToolSet()
 
@@ -241,8 +241,8 @@ def build_web_tools(settings: Settings, *, returned: dict[str, FoundPage] | None
         if not base:
             raise ToolFailure(_NOT_SET)
         found = await _search(base, args.query)
-        if returned is not None:
-            # What the run returns is a source later, which has to name a page.
+        if sources is not None:
+            # What the run read is a source later, which has to name a page.
             found = [row for row in found if web_host(str(row["url"]))]
         rows = [
             {
@@ -254,21 +254,29 @@ def build_web_tools(settings: Settings, *, returned: dict[str, FoundPage] | None
         ]
         while rows and len(encode_result(rows)) > _ROWS_BUDGET:
             rows.pop()
-        if returned is not None:
-            returned.update({row["url"]: FoundPage(row["title"], row["url"]) for row in rows})
+        if sources is not None:
+            for row in rows:
+                sources.add(row["url"], page_source(row["url"], row["title"]))
         return ToolOutput({"results": rows}, f"Searched the web for {quoted(args.query)}: {len(rows)} results.")
 
     @tools.add(
         "read",
-        _PageArgs if returned is None else _ResultPageArgs,
+        _PageArgs if sources is None else _ResultPageArgs,
         "Read a web page's text, a page at a time; find starts at a word or heading instead of the top. Some sites refuse: "
         f"read another result then. {_UNTRUSTED}",
     )
     async def read_web_page(args: _PageArgs) -> ToolOutput:
         url = args.url.strip()
-        if returned is not None and url not in returned:
-            raise ToolFailure("No search in this run returned that address, so it cannot be read. Read one search_web gave.")
+        if sources is not None and not sources.may_open(url):
+            raise ToolFailure(
+                "No search in this request returned that address and the user did not write it, so it cannot be read. Read one "
+                "search_web gave."
+            )
         title, text = await _fetch(url)
+        if sources is not None:
+            sources.add(
+                url, page_source(url, clip(title, _TITLE_CHARS) or (sources.get(url) or {}).get("title", "")), opened=True
+            )
         offset = args.offset
         if args.find:
             at = text.casefold().find(args.find.casefold(), offset)

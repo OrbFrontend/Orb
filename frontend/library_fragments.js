@@ -22,7 +22,7 @@ import {
   repaintDecisionSection,
 } from "./library_decisions.js";
 import { closeModal, closeSubModal, confirmDelete, showModal, showSubModal } from "./modal.js";
-import { S, subscribe, upgradeLegacyFragment } from "./state.js";
+import { notify, S, subscribe, upgradeLegacyFragment } from "./state.js";
 import { refreshState, updateStateTab } from "./state_panel.js";
 import { $, boolFlag, esc, escAttr, toast } from "./utils.js";
 import { validate } from "./validate.js";
@@ -234,6 +234,7 @@ function _bySortOrder(fragments) {
 
 export function renderInteractiveFragments() {
   updateStateTab();
+  notify("interactive-fragments");
   const el = document.getElementById("interactive-frag-list");
   if (!el) return;
   const cardHtml = _cardInteractiveSidepanelHtml();
@@ -411,9 +412,9 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
     label: "e.g. Long Memory",
     injection_label: "e.g. From earlier chats",
     description:
-      "What to look up for the user's new message, and when there is nothing to report, e.g. 'Find what earlier chats say about the people and places it names. Report nothing when it names none.'",
-    inj_hint: "heading of what it finds",
-    desc_hint: "what to find, and when to report nothing",
+      "What to do before each reply, what to hand over, and when to hand over nothing, e.g. 'Find what earlier chats say about the people and places the new message names. Hand over the facts that matter now, in two sentences. Hand over nothing when it names none.'",
+    inj_hint: "heading of what it hands over",
+    desc_hint: "what to do before each reply, what to hand over, and when to hand over nothing",
   },
   recast: {
     id: "e.g. tighten_dialogue",
@@ -438,7 +439,7 @@ const INTERACTIVE_FRAGMENT_EXAMPLES = {
 // What saving the open fragment as another type clears, by its stored type.
 const TYPE_CHANGE_CLEARS = {
   decision: "the question, its outcomes and its guidance",
-  agentic: "what it looks in, its Advanced settings and its permission",
+  agentic: "its tools, the chats it may read, its Advanced settings and its permission",
 };
 let _editingStoredType = "";
 
@@ -803,7 +804,7 @@ function _gatesSectionHtml(d) {
     </div>`;
 }
 
-const _descTitle = (fieldType) => (fieldType === "agentic" ? "Task" : "Description");
+const _descTitle = (fieldType) => (fieldType === "agentic" ? "Instructions" : "Description");
 
 function updateInteractiveFragmentExample(fieldType) {
   const ex = INTERACTIVE_FRAGMENT_EXAMPLES[fieldType] || INTERACTIVE_FRAGMENT_EXAMPLES.string;
@@ -976,7 +977,7 @@ function _interactiveFragFormHtml(d, lockId, { card = false } = {}) {
           <option value="recast" ${d.field_type === "recast" ? "selected" : ""}>recast (patches reply)</option>
           <option value="rewrite" ${d.field_type === "rewrite" ? "selected" : ""}>rewrite (rewrites reply)</option>
           <option value="decision" ${d.field_type === "decision" ? "selected" : ""}>decision (asks the Judge)</option>
-          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (looks things up)</option>`}
+          ${card ? "" : `<option value="agentic" ${d.field_type === "agentic" ? "selected" : ""}>agentic (works with tools)</option>`}
         </select>
       </div>
     </div>
@@ -1055,6 +1056,7 @@ function showInteractiveFragmentModal(fragId = null) {
     <div class="modal-actions">
       ${isEdit ? `<button class="btn btn-danger" data-wf-action="fragments:deleteInteractive" data-frag-id="${escAttr(d.id)}">Delete</button>` : ""}
       <button class="btn" data-wf-action="modal:close">Cancel</button>
+      <button class="btn" id="agentic-work-on" data-wf-action="assistant:saveFragment" data-frag-id="${escAttr(d.id)}" title="Save, then work with this fragment in the Assistant's panel">Save &amp; work on it</button>
       <button class="btn btn-accent" data-wf-action="fragments:saveInteractive" data-frag-id="${escAttr(d.id)}">${isEdit ? "Save" : "Create"}</button>
     </div>`,
     { size: "wide", focusFirst: !isEdit },
@@ -1078,16 +1080,17 @@ async function askPermission(id) {
   });
 }
 
-async function saveInteractiveFragment(editId) {
+/** Save the open form, as fragment *editId* or as a new one. Returns the saved row, or null when it was not saved. */
+export async function saveInteractiveFragment(editId) {
   const d = _readInteractiveFragForm();
   const validation = validate.validateInteractiveFragment(d);
   if (!validation.valid) {
     toast(validation.error, true);
-    return;
+    return null;
   }
   // Option names collapse into the JSON objects the columns are sent as, so a blank or repeated one has to be caught
   // before the request or it is caught by nobody. Routed through the same renderer as a 422.
-  if (d.field_type === "decision" && _showDecisionProblems(decisionDraftProblems())) return;
+  if (d.field_type === "decision" && _showDecisionProblems(decisionDraftProblems())) return null;
   try {
     const saved = editId
       ? await api.put(`/interactive-fragments/${editId}`, d)
@@ -1097,13 +1100,15 @@ async function saveInteractiveFragment(editId) {
     // Saving is not permission: that names the definition as it was saved.
     if (needsPermission(saved)) await askPermission(saved.id);
     else await loadInteractiveFragments();
+    return saved;
   } catch (e) {
     // The whole definition is validated on the merged row and comes back as problems joined by "; ". Render them
     // against the fields they name -- a toast would scroll a rule away from the field it is about.
-    if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return;
+    if (e.status === 422 && d.field_type === "decision" && _showDecisionProblems(e.message)) return null;
     if (e.status === 422 && d.field_type === "agentic") openAgenticAdvanced();
     if (e.status === 422 && e.message.startsWith("Condition:")) _setConditionProblem(e.message.slice(10).trim());
     toast(e.message, true);
+    return null;
   }
 }
 

@@ -3,7 +3,7 @@ const STEP_LABELS = {
   director: "Directing the scene…",
   rolling_compression: "Compressing earlier messages…",
   judge: "Judging decisions…",
-  agentic: "Looking things up…",
+  agentic: "Preparing for the reply…",
   lorebook: "Consulting the lorebook…",
   state: "Updating state…",
   writer: "Writing the reply…",
@@ -19,7 +19,7 @@ const STEP_LABELS = {
 // The verb alone, for a narrow strip that also names a fragment.
 const STEP_SHORT_LABELS = {
   director: "Directing",
-  agentic: "Looking up",
+  agentic: "Preparing",
   state: "Updating state",
   recast: "Recasting",
   rewrite: "Rewriting",
@@ -32,7 +32,7 @@ const SKIP_NAMES = {
   director: "Director",
   rolling_compression: "compression",
   judge: "Judge",
-  agentic: "lookup",
+  agentic: "agentic step",
   lorebook: "lorebook selection",
   state: "state update",
   writer: "Writer",

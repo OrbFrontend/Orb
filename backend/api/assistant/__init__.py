@@ -23,6 +23,7 @@ from ...features.assistant import (
     tools,
 )
 from ...features.assistant.tools import MediaRun, Proposal, open_proposals, pending_note, withheld_labels
+from .fragment_session import open_fragment_session
 from .host import HOST
 
 __all__ = [
@@ -38,6 +39,7 @@ __all__ = [
     "forget_transcript",
     "held_transcript",
     "hold_transcript",
+    "open_fragment_session",
     "open_proposals",
     "pending_note",
     "revise_proposal",

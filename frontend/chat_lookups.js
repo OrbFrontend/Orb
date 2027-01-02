@@ -1,5 +1,5 @@
-// The Inspector's Lookups section, in the panel and under each reply: what the turn's agentic fragments found, and why others did
-// not run.
+// The Inspector's Agentic fragments section, in the panel and under each reply: what the turn's agentic fragments handed over,
+// and why others did not run.
 import { CHEVRON_RIGHT_ICON } from "./icons.js";
 import { sectionHtml } from "./inspector_section.js";
 import { S } from "./state.js";
@@ -7,8 +7,8 @@ import { esc, escAttr } from "./utils.js";
 
 // Run status -> its pill's text and modifier.
 const STATUSES = {
-  found: ["found", " active"],
-  nothing: ["nothing found", ""],
+  found: ["handed over", " active"],
+  nothing: ["nothing to add", ""],
   limit: ["gave up", " warn"],
   late: ["too late", " warn"],
   failed: ["failed", " warn"],
@@ -21,8 +21,9 @@ const SKIP_REASONS = {
   not_allowed: "It needs your permission to run",
   resting: "Resting on cooldown",
   condition: "Its condition did not hold",
-  no_message: "There was no message to look things up for",
-  no_search_server: "No search server is set in the Assistant's options",
+  no_message: "There was no message of yours to work on",
+  no_search_server: "It only has web tools, and no search server is set in the Assistant's options",
+  // Only in the logs of replies written before the tools could be picked.
   nothing_to_look_up: "The whole chat was in view already",
   failed: "It could not be prepared",
 };
@@ -56,10 +57,18 @@ function _sourceHtml(source) {
   return `<button type="button" class="lookup-source" data-wf-action="conversations:openMessage" data-conv-id="${escAttr(source.conversation_id)}" data-msg-id="${escAttr(source.message_id)}">#${esc(source.number)} ${esc(where)}</button>${about ? ` <span class="decision-meta">${esc(about)}</span>` : ""}`;
 }
 
+/** The messages and pages behind what a run handed over, or only what it read when it named none of them. */
+function _sourcesHtml(sources) {
+  const shown = (sources || []).filter((source) => ["message", "page"].includes(source.kind));
+  if (!shown.length) return "";
+  const head = shown.every((source) => source.cited === false) ? "It named no sources. It read:" : "Sources:";
+  return `<div class="decision-meta lookup-sources-head">${head}</div><ul class="lookup-sources">${shown.map((source) => `<li>${_sourceHtml(source)}</li>`).join("")}</ul>`;
+}
+
 function _reachText(run) {
   if (!run.chats) return "";
   const left = run.chats_left_out ? `, ${run.chats_left_out.toLocaleString()} left out, played as another persona` : "";
-  return `${_count(run.chats, "chat")} searched${left}`;
+  return `${_count(run.chats, "chat")} in reach${left}`;
 }
 
 function _stepsHtml(steps) {
@@ -77,9 +86,8 @@ function _runHtml(run) {
   const answer = run.answer
     ? `<div class="decision-guidance">${esc(run.answer)}</div>`
     : run.status === "found"
-      ? `<div class="decision-guidance decision-guidance-empty">What it found is not kept here.</div>`
+      ? `<div class="decision-guidance decision-guidance-empty">What it handed over is not kept here.</div>`
       : "";
-  const sources = (run.sources || []).map((source) => `<li>${_sourceHtml(source)}</li>`).join("");
   const reach = _reachText(run);
   return `<details class="decision-eval"${run.status === "found" ? " open" : ""}>
     <summary>
@@ -91,9 +99,10 @@ function _runHtml(run) {
     <div class="decision-eval-body">
       ${reason ? `<div class="decision-reason">${esc(reason)}</div>` : ""}
       ${answer}
-      ${sources ? `<ul class="lookup-sources">${sources}</ul>` : ""}
+      ${_sourcesHtml(run.sources)}
       ${reach ? `<div class="decision-meta">${esc(reach)}</div>` : ""}
       ${_stepsHtml(run.trace?.steps)}
+      <button type="button" class="btn btn-xs lookup-work-on" data-wf-action="assistant:workOn" data-frag-id="${escAttr(run.fragment_id)}" title="Work with this fragment in the Assistant's panel">Work on it</button>
     </div>
   </details>`;
 }
@@ -111,27 +120,27 @@ function _skippedHtml(entry) {
   </div>`;
 }
 
-/** The Lookups section of *report*, an `agentic` event or a reply's log, or "" when no agentic fragment was on. *msgId* is the
- * saved reply it belongs to, which can be written again with new lookups. */
+/** The Agentic fragments section of *report*, an `agentic` event or a reply's log, or "" when no agentic fragment was on.
+ * *msgId* is the saved reply it belongs to, which can be written again with new runs. */
 export function lookupsHtml(report, msgId = null) {
   const runs = report?.runs || [];
   const skipped = report?.skipped || [];
   if (!runs.length && !skipped.length) return "";
   const again =
     msgId != null && runs.length
-      ? `<button type="button" class="btn btn-xs lookup-again" data-wf-action="chat:lookUpAgain" data-msg-id="${escAttr(msgId)}" title="Write this reply again, with new lookups in place of these">Look up again</button>`
+      ? `<button type="button" class="btn btn-xs lookup-again" data-wf-action="chat:lookUpAgain" data-msg-id="${escAttr(msgId)}" title="Write this reply again, with new runs in place of these">Run again</button>`
       : "";
   return sectionHtml({
     key: "lookups",
     open: S.lookupsOpen,
     className: "decision-block",
-    title: "Lookups",
+    title: "Agentic fragments",
     body: `${runs.map(_runHtml).join("")}
       ${skipped.length ? `<div class="decision-skipped">${skipped.map(_skippedHtml).join("")}</div>` : ""}${again}`,
   });
 }
 
-/** Keep *report* as the lookups of the turn running in the conversation *state*; null forgets those of the last one. */
+/** Keep *report* as the agentic runs of the turn running in the conversation *state*; null forgets those of the last one. */
 export function setLookups(state, report) {
   state.lastLookups = report;
 }

@@ -1,5 +1,7 @@
 """Agentic fragments: the permission a definition needs, what a backup does with grants and runs, and a turn left unchanged."""
 
+import hashlib
+import importlib
 import json
 import sqlite3
 from contextlib import closing
@@ -10,7 +12,8 @@ import backend.database as dbmod
 from backend.core import definition_digest, is_granted, parse_agentic_fragment
 from backend.features.backups import engine as backups
 from backend.pipeline import handle_turn, load_pipeline_context
-from tests.integration.test_assistant import _apply, _propose, _tools
+from tests.integration.test_agentic_runs import _chat, _reply, _script
+from tests.integration.test_assistant import RUN, _apply, _propose, _tools, frames
 
 URL = "/api/interactive-fragments"
 MEMORY = {
@@ -19,7 +22,7 @@ MEMORY = {
     "description": "Find what earlier chats say about this moment. Report nothing when none fits.",
     "field_type": "agentic",
     "injection_label": "From earlier chats",
-    "agentic": {"toolset": "character_chats"},
+    "agentic": {"tools": ["search_messages", "read_messages"], "chats": "character_chats", "search_first": True},
 }
 
 
@@ -172,7 +175,9 @@ async def test_a_cards_agentic_fragment_is_skipped_and_kept_in_the_card(client):
         ({"gate_script": "user(0).echo > 5"}, "not written yet"),
         ({"agentic": {"situation": "{{scene_guidance}}"}}, "before the Director"),
         ({"agentic": {"situation": "{{new_messages::5}}"}}, "takes no argument"),
-        ({"description": " "}, "the task"),
+        ({"description": " "}, "the instructions"),
+        ({"agentic": {"tools": ["edit_message"]}}, "there is no edit_message"),
+        ({"agentic": {"tools": ["query_library"]}}, "every_chat"),
         ({"state_inject": "off"}, "state_inject"),
     ],
 )
@@ -195,13 +200,13 @@ async def test_what_this_version_cannot_run_keeps_its_settings_and_can_be_switch
     await client.put_checked(f"{URL}/long_memory", json={"enabled": True})
     with closing(sqlite3.connect(db_path)) as conn:
         conn.execute(
-            "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.toolset', 'library') WHERE id = 'long_memory'"
+            "UPDATE interactive_fragments SET agentic = json_set(agentic, '$.trigger', 'on_sunday') WHERE id = 'long_memory'"
         )
         conn.commit()
     assert (await client.put(f"{URL}/long_memory", json={"label": "Mine"})).status_code == 422
     row = await client.put_json(f"{URL}/long_memory", json={"enabled": False})
-    assert (row["enabled"], row["agentic"]["toolset"], row["agentic_grant"]["state"]) == (0, "library", "invalid")
-    assert "toolset" in row["agentic_grant"]["problem"]
+    assert (row["enabled"], row["agentic"]["trigger"], row["agentic_grant"]["state"]) == (0, "on_sunday", "invalid")
+    assert "trigger" in row["agentic_grant"]["problem"]
 
 
 async def test_existing_profiles_gain_the_seeds_beside_the_users_own_fragments(client, db, db_path):
@@ -228,3 +233,77 @@ async def test_existing_profiles_gain_the_seeds_beside_the_users_own_fragments(c
         (1, "long_memory", "Mine", "string", 1),
     ]
     assert not await db.all("SELECT * FROM agentic_grants")
+
+
+async def test_presets_become_tools_and_only_a_seeded_task_is_rewritten(client, db_path, monkeypatch):
+    migration = importlib.import_module("backend.database.migrations.0117_agentic_tools")
+    monkeypatch.setattr(migration, "_SEEDED", {hashlib.sha256(b"The old task.").hexdigest(): "The new one."})
+    old = (("long_memory", "character_chats", "My own task."), ("canon_lookup", "web", "The old task."))
+    with closing(sqlite3.connect(db_path)) as conn:
+        for fid, toolset, task in old:
+            conn.execute(
+                "UPDATE interactive_fragments SET description = ?, "
+                "agentic = json_set(json_remove(agentic, '$.tools', '$.chats', '$.search_first'), '$.toolset', ?) WHERE id = ?",
+                (task, toolset, fid),
+            )
+        conn.execute("DELETE FROM schema_migrations WHERE id LIKE '0117%'")
+        conn.commit()
+    await dbmod.init_db()
+    memory, canon = [parse_agentic_fragment(await dbmod.get_interactive_fragment(fid)) for fid, _, _ in old]
+    assert (memory.instructions, memory.tools) == ("My own task.", ("search_messages", "read_messages"))
+    assert (memory.chats, memory.search_first) == ("character_chats", True)
+    assert (canon.instructions, canon.tools) == ("The new one.", ("search_web", "read_web_page"))
+    rows = [await dbmod.get_interactive_fragment(fid) for fid, _, _ in old]
+    assert not any("toolset" in row["agentic"] for row in rows)
+
+
+async def test_working_with_a_fragment_runs_it_as_itself_and_never_around_its_permission(client, monkeypatch):
+    await client.post_checked(URL, json={**MEMORY, "agentic": {"tools": ["read_messages"], "situation": "{{last_message}}"}})
+    card = await client.create("/api/characters", json={"name": "Mira"})
+    cid, _ = await _chat(client, card, "Where is the key?", "Under the mat.")
+
+    async def work(*replies: dict, status: int = 200, fid: str = "memory") -> tuple[list[dict], list]:
+        sent = _script(monkeypatch, *replies)
+        body = {
+            "text": "Do your job.",
+            "session": "s1",
+            "fragment_id": fid,
+            "context": {"mode": "chat", "conversation_id": cid},
+        }
+        response = await client.post(RUN, json=body)
+        assert response.status_code == status
+        return sent, frames(response) if status == 200 else []
+
+    def offered(call: dict) -> set[str]:
+        return {tool["function"]["name"] for tool in call["tools"]}
+
+    own = {"read_messages", "read_my_request"}
+    change = {"edit_my_instructions", "change_my_settings", "read_skill", "reply"}
+    done = _reply(("reply", {"message": "Done."}))
+    [call], _ = await work(done)
+    assert offered(call) == change and MEMORY["description"] in call["messages"][0]["content"]
+
+    assert await dbmod.grant_agentic_fragment("memory", await _digest())
+    sent, events = await work(
+        _reply(("read_my_request", {})),
+        _reply(("read_messages", {"count": 1})),
+        _reply(("edit_my_instructions", {"field": "instructions", "find": "", "text": "Say where things are."})),
+    )
+    assert offered(sent[0]) == own | change
+    shown = [message["content"] for message in sent[2]["messages"] if message["role"] == "tool"][-2:]
+    assert "Where is the key?" in shown[0] and "Under the mat." in shown[1]
+    # Its own text changes only once the user applies it, and then waits for their permission again.
+    assert await _granted()
+    proposal = dict(events)["confirm"]["proposal"]
+    assert [verdict["verdict"] for verdict in await _apply(client, proposal["proposal_id"])] == ["applied"]
+    assert (await dbmod.get_interactive_fragment("memory"))["description"] == "Say where things are." and not await _granted()
+
+    assert await dbmod.grant_agentic_fragment("memory", await _digest())
+    settings = {"tool_limit": 3, "tools": ["query_library", "search_messages"], "chats": "every_chat"}
+    _, events = await work(_reply(("change_my_settings", settings)), done)
+    assert dict(events)["mutation"]["resources"] == [{"kind": "interactive_fragment", "fragment_id": "memory"}]
+    row = await dbmod.get_interactive_fragment("memory")
+    assert (row["agentic"]["tool_limit"], row["agentic"]["tools"]) == (3, settings["tools"]) and not await _granted()
+
+    await work(status=404, fid="nobody")
+    await work(status=422, fid="outcome")
